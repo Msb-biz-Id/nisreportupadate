@@ -131,9 +131,12 @@ notification.self          # baca notifikasi sendiri
 1. Buka `/app/login` → input **ID Karyawan** (`employee_code`) + password.
 2. Sistem cari karyawan aktif berdasarkan `employee_code` → resolve `user_id` → autentikasi.
 3. Jika `must_change_password` (masih default) → **paksa layar ganti password** sebelum masuk beranda.
-4. Buat sesi + catat `last_login_at` / `last_login_ip` (kolom sudah ada).
-5. **Hardening**: rate limit login (throttle), lockout setelah N gagal, audit via `ActivityLogger`.
-6. **Opsi lanjut**: PIN 6-digit + biometrik (native) untuk membuka app, bukan menggantikan login pertama.
+4. **Single Active Session & Device Binding (Anti-Pinjam Akun)**:
+   - Setiap akun hanya memiliki **1 sesi aktif**; login baru otomatis me-logout sesi di perangkat lama.
+   - Saat aktivasi pertama, browser/app mendaftarkan **`device_fingerprint`** sebagai **Perangkat Terdaftar** karyawan (`hcm_employees.bound_device_id`). Login dari perangkat asing ditolak atau ditandai **`device_mismatch`** sampai admin HCM melakukan *reset perangkat* (jika karyawan ganti HP).
+5. Buat sesi + catat `last_login_at` / `last_login_ip` (kolom sudah ada).
+6. **Hardening**: rate limit login (throttle), lockout setelah N gagal, audit via `ActivityLogger`.
+7. **Opsi lanjut**: PIN 6-digit + biometrik (native) untuk membuka app, bukan menggantikan login pertama.
 
 ---
 
@@ -247,9 +250,15 @@ Aturan: **semua lulus → `VERIFIED`** (dihitung sah); ada yang gagal → **`PER
 **Gelombang 1 (PWA)**: wajibkan **QR dinamis di gerbang**, digabung geofence + cross-check IP + deteksi kecepatan.
 **Gelombang 2 (RN)**: tambah mock-location detection + Play Integrity / App Attest + BLE opsional.
 
+**Anti-Titip Absen / Pinjam Akun (Berlaku di PWA & RN):**
+- **Verifikasi Wajah + Liveness (§7.2)**: mencegah orang lain absen memakai akun temannya karena wajah tidak cocok dengan `hcm_employee_face_profiles` (otomatis flag `face` → `PERLU_VERIFIKASI`).
+- **Device Binding (1 Akun = 1 HP)**: absen dari perangkat yang tidak cocok dengan `bound_device_id` otomatis ditolak atau kena flag `device_mismatch` (butuh reset perangkat oleh admin HCM bila ganti HP).
+- **Shared Device Detection**: bila 1 `device_fingerprint` dipakai absen oleh **> 1 `employee_id`** pada hari yang sama (login-logout bergantian di 1 HP), keduanya otomatis kena flag `shared_device` (`PERLU_VERIFIKASI`) dan masuk antrean audit HCM.
+- **Single Active Session**: login baru otomatis memutus sesi perangkat lama.
+
 ### 7.5. Model Data Tambahan (Absensi)
 Kolom baru di `hcm_attendances` (berlaku **berangkat & pulang**):
-`check_in_lat, check_in_lng, check_in_accuracy_m, check_in_distance_m, check_in_method, check_in_face_score, check_in_liveness_score, check_out_lat, check_out_lng, check_out_accuracy_m, check_out_distance_m, check_out_method, check_out_face_score, check_out_liveness_score, early_leave_minutes, device_attest_status, ip_address, is_flagged, verification_status, verified_by, verified_at, flag_reasons (json)`.
+`check_in_lat, check_in_lng, check_in_accuracy_m, check_in_distance_m, check_in_method, check_in_face_score, check_in_liveness_score, check_out_lat, check_out_lng, check_out_accuracy_m, check_out_distance_m, check_out_method, check_out_face_score, check_out_liveness_score, early_leave_minutes, device_fingerprint, device_attest_status, ip_address, is_flagged, verification_status, verified_by, verified_at, flag_reasons (json)`.
 
 ### 7.6. Alur Keputusan & Audit
 Berlaku identik untuk **absen berangkat** dan **absen pulang**:
@@ -340,10 +349,10 @@ absen berangkat / absen pulang
 | `purchasing_master_options` | `+ latitude, longitude, radius_m, address, maps_url, geofence_enabled` (khusus kategori `location`) | Master lokasi **milik Purchasing sendiri** (terpisah dari HCM) — Purchasing §F |
 | `purchasing_orders` | `+ check_lat, check_lng, check_distance_m, location_check_status (LULUS/GAGAL/SKIPPED), location_checked_at` | Audit geofence purchasing (Purchasing §F) |
 | `hcm_locations` | buat: `uuid, code, name, address, latitude, longitude, radius_m, maps_url, geofence_enabled, brand_id (nullable), is_active` | Master lokasi kerja HCM (mandiri) — penempatan & geofence absensi (§6.4, §7.3) |
-| `hcm_employees` | `+ location_id` (FK `hcm_locations`) | Penempatan karyawan per lokasi (§7.3) |
+| `hcm_employees` | `+ location_id` (FK `hcm_locations`), `+ bound_device_id`, `+ bound_device_at` | Penempatan lokasi (§7.3) & Device Binding 1 akun 1 HP (§5.3, §7.4) |
 | `hcm_employee_locations` | opsional (multi-lokasi): `uuid, employee_id, location_id, is_active` | Bila karyawan berhak di >1 lokasi |
 | `hcm_employee_face_profiles` | buat: `uuid, employee_id (unique), embedding (encrypted), thumbnail_url, sample_count, quality_score, status (UNENROLLED/ENROLLED/REVOKED), consent_at, consent_version, enrolled_at, revoked_at, revoked_by` | Profil biometrik wajah (§7.2, §7.10, §7.7) |
-| `hcm_attendances` | `+ check_in_lat, check_in_lng, check_in_accuracy_m, check_in_distance_m, check_in_method, check_in_face_score, check_in_liveness_score, check_out_lat, check_out_lng, check_out_accuracy_m, check_out_distance_m, check_out_method, check_out_face_score, check_out_liveness_score, early_leave_minutes, device_attest_status, ip_address, is_flagged, verification_status, verified_by, verified_at, flag_reasons` | Keamanan absensi (§7.5) |
+| `hcm_attendances` | `+ check_in_lat, check_in_lng, check_in_accuracy_m, check_in_distance_m, check_in_method, check_in_face_score, check_in_liveness_score, check_out_lat, check_out_lng, check_out_accuracy_m, check_out_distance_m, check_out_method, check_out_face_score, check_out_liveness_score, early_leave_minutes, device_fingerprint, device_attest_status, ip_address, is_flagged, verification_status, verified_by, verified_at, flag_reasons` | Keamanan absensi & anti-titip absen (§7.4, §7.5) |
 | `hcm_attendances` | `+ shift_id (snapshot), shift_source (roster/default/company)` | Shift efektif snapshot (§7.9) |
 | `hcm_shift_change_requests` | buat: `uuid, employee_id, from_shift_id, to_shift_id, effective_date, end_date, reason, attachment_url, status, reviewed_by, reviewed_at, rejection_reason, created_by` | Perombakan shift (§7.9) |
 
@@ -376,7 +385,7 @@ absen berangkat / absen pulang
 - [ ] Command `employees:provision-accounts` (idempotent, default password = ID Karyawan).
 - [ ] Route group `/app` + `/app/login` + middleware `employee.portal`.
 - [ ] `MobileLayout.jsx` **mobile-only** (bottom tab bar ala app, tanpa sidebar desktop) + Beranda dengan widget Absen Berangkat/Pulang (§6.3).
-- [ ] Paksa ganti password saat login pertama + throttle/lockout + audit.
+- [ ] Paksa ganti password saat login pertama + Single Active Session + Device Binding (`bound_device_id` & tombol reset perangkat oleh admin HCM) + throttle/lockout + audit.
 - **Lulus**: karyawan bisa login di URL terpisah, mengganti password, dan melihat Beranda berisi data dirinya saja.
 
 ### FASE 2 — HR Self-Service (Absensi, Cuti/Izin, Gate Pass, Lembur, Uang Makan)
@@ -384,7 +393,7 @@ absen berangkat / absen pulang
 - [ ] **ShiftResolver** (roster → default → company) + perhitungan telat/pulang cepat dinamis (§7.9).
 - [ ] **Perombakan shift** (`hcm_shift_change_requests`): ajukan → approve → tulis roster; tanpa approve tetap TELAT.
 - [ ] **Absen Berangkat & Absen Pulang** mandiri: **wajah + liveness + geofence + anti-fake GPS** (lihat §7) → `HcmAttendance`.
-- [ ] Bukti fisik gelombang 1: **QR dinamis gerbang (TOTP)** + cross-check IP + deteksi *impossible travel*.
+- [ ] Bukti fisik gelombang 1: **QR dinamis gerbang (TOTP)** + cross-check IP + deteksi *impossible travel* + deteksi `device_mismatch` & `shared_device` (anti-titip absen).
 - [ ] Alur `PERLU_VERIFIKASI` + antrean review/approve HCM.
 - [ ] Riwayat harian + kalender bulanan absen.
 - [ ] Ajukan Cuti/Izin/Sakit + unggah lampiran, riwayat, batal saat pending.
@@ -450,6 +459,7 @@ absen berangkat / absen pulang
 | **v1.7** — 14 Okt 2026 | AI Agent & Developer | **Decoupling**: HCM punya master lokasi **sendiri & mandiri** (`hcm_locations`) untuk penempatan + geofence absensi; Purchasing tetap punya daftar lokasinya **sendiri** (`purchasing_master_options`). Tidak ada ketergantungan silang. | Status Progres: 0%. |
 | **v1.8** — 14 Okt 2026 | AI Agent & Developer | Tambah §7.10 **Alur Pendaftaran Wajah (Face Enrollment)**: consent, state profil, 3–5 sampel on-device, revoke/reset HCM, fallback anti-dead-end; perluas skema `hcm_employee_face_profiles`. | Status Progres: 0%. |
 | **v1.9** — 27 Nov 2026 | AI Agent & Developer | **Standardisasi ID Karyawan**: Identitas login & password default diseragamkan memakai **ID Karyawan** (`employee_code` berformat full numeric `YYYYNNNN`, bukan NIK KTP), selaras dengan modul HCM. | Status Progres: 0%. |
+| **v1.10** — 27 Nov 2026 | AI Agent & Developer | **Anti-Titip Absen / Pinjam Akun**: Tambah **Device Binding (1 Akun = 1 HP)** (`bound_device_id`), **Shared Device Detection** (flag `shared_device` bila 1 HP dipakai >1 akun), dan **Single Active Session** pada §5.3, §7.4, §7.5, §8, dan §10. | Status Progres: 0%. |
 
 ---
 
