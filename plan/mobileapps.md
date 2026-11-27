@@ -242,12 +242,12 @@ Aturan: **semua lulus → `VERIFIED`** (dihitung sah); ada yang gagal → **`PER
 | Cross-check IP geolocation vs GPS + jarak wajar | Ya | Ya | Sedang |
 | Deteksi *impossible travel* / lonjakan kecepatan | Ya (server) | Ya | Sedang |
 | Clock skew & timestamp server | Ya | Ya | Sedang |
-| **QR dinamis di gerbang** (TOTP 30 detik) di-scan saat absen | **Ya** | Ya | **Kuat** |
+| **Audit Foto Selfie (thumbnail bukti lokasi)** di antrean HCM | **Ya** | Ya | **Sedang–Kuat** |
 | `Location.isFromMockProvider()` / `isMock` | Tidak | Ya | Kuat |
 | **Play Integrity API / Apple App Attest** (root/emulator/mock) | Tidak | Ya | **Sangat kuat** |
 | **BLE beacon** di pintu (opsional) | Tidak | Ya | **Sangat kuat** |
 
-**Gelombang 1 (PWA)**: wajibkan **QR dinamis di gerbang**, digabung geofence + cross-check IP + deteksi kecepatan.
+**Gelombang 1 (PWA)**: gabungkan **Geofence + Cross-check IP + Deteksi Kecepatan + Audit Foto Selfie (thumbnail latar belakang lokasi)** (tanpa QR gerbang).
 **Gelombang 2 (RN)**: tambah mock-location detection + Play Integrity / App Attest + BLE opsional.
 
 **Anti-Titip Absen / Pinjam Akun (Berlaku di PWA & RN):**
@@ -393,7 +393,7 @@ absen berangkat / absen pulang
 - [ ] **ShiftResolver** (roster → default → company) + perhitungan telat/pulang cepat dinamis (§7.9).
 - [ ] **Perombakan shift** (`hcm_shift_change_requests`): ajukan → approve → tulis roster; tanpa approve tetap TELAT.
 - [ ] **Absen Berangkat & Absen Pulang** mandiri: **wajah + liveness + geofence + anti-fake GPS** (lihat §7) → `HcmAttendance`.
-- [ ] Bukti fisik gelombang 1: **QR dinamis gerbang (TOTP)** + cross-check IP + deteksi *impossible travel* + deteksi `device_mismatch` & `shared_device` (anti-titip absen).
+- [ ] Bukti fisik gelombang 1: **Audit Foto Selfie (thumbnail)** + cross-check IP + deteksi *impossible travel* + deteksi `device_mismatch` & `shared_device` (anti-titip absen).
 - [ ] Alur `PERLU_VERIFIKASI` + antrean review/approve HCM.
 - [ ] Riwayat harian + kalender bulanan absen.
 - [ ] Ajukan Cuti/Izin/Sakit + unggah lampiran, riwayat, batal saat pending.
@@ -460,6 +460,7 @@ absen berangkat / absen pulang
 | **v1.8** — 14 Okt 2026 | AI Agent & Developer | Tambah §7.10 **Alur Pendaftaran Wajah (Face Enrollment)**: consent, state profil, 3–5 sampel on-device, revoke/reset HCM, fallback anti-dead-end; perluas skema `hcm_employee_face_profiles`. | Status Progres: 0%. |
 | **v1.9** — 27 Nov 2026 | AI Agent & Developer | **Standardisasi ID Karyawan**: Identitas login & password default diseragamkan memakai **ID Karyawan** (`employee_code` berformat full numeric `YYYYNNNN`, bukan NIK KTP), selaras dengan modul HCM. | Status Progres: 0%. |
 | **v1.10** — 27 Nov 2026 | AI Agent & Developer | **Anti-Titip Absen / Pinjam Akun**: Tambah **Device Binding (1 Akun = 1 HP)** (`bound_device_id`), **Shared Device Detection** (flag `shared_device` bila 1 HP dipakai >1 akun), dan **Single Active Session** pada §5.3, §7.4, §7.5, §8, dan §10. | Status Progres: 0%. |
+| **v1.11** — 27 Nov 2026 | AI Agent & Developer | **Hapus QR Dinamis di Gerbang**: Hilangkan syarat scan QR TOTP 30 detik di gerbang pada fase PWA (§7.4, §10), digantikan **Audit Foto Selfie (thumbnail)** + geofence + IP + deteksi kecepatan + device binding. | Status Progres: 0%. |
 
 ---
 
