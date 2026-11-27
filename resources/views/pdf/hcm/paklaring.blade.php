@@ -79,10 +79,10 @@
         <tr>
             <td class="label">Nomor Induk Kependudukan (NIK)</td>
             <td class="colon">:</td>
-            <td class="val">{{ $employee->nik ?? '-' }}</td>
+            <td class="val">{{ $employee->nik_ktp ?? '-' }}</td>
         </tr>
         <tr>
-            <td class="label">Nomor Induk Karyawan (NIP)</td>
+            <td class="label">ID Karyawan</td>
             <td class="colon">:</td>
             <td class="val">{{ $employee->employee_code ?? '-' }}</td>
         </tr>

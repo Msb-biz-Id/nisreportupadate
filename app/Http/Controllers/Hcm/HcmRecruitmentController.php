@@ -344,10 +344,9 @@ class HcmRecruitmentController extends Controller
         ]);
 
         $newEmployee = DB::transaction(function () use ($applicant, $validated) {
-            // Generate Kode Karyawan Unik
-            $year = date('Y');
-            $lastEmp = HcmEmployee::max('id') ?? 0;
-            $code = 'EMP-' . $year . '-' . str_pad($lastEmp + 1, 3, '0', STR_PAD_LEFT);
+            // Generate ID Karyawan Unik (full numeric seperti NIK)
+            $joinYear = !empty($validated['join_date']) ? date('Y', strtotime((string) $validated['join_date'])) : date('Y');
+            $code = HcmEmployee::generateEmployeeCode($joinYear);
 
             $div = $validated['division'] ?? $validated['position'] ?? 'Umum';
 

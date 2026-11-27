@@ -210,13 +210,9 @@ class HcmEmployeeController extends Controller
             }
             $isIntern = ($category === 'INTERN');
 
-            // Generate auto employee_code
-            $prefix = $isIntern ? 'INT-' : 'EMP-';
-            $year = date('Y');
-            $count = HcmEmployee::whereYear('created_at', $year)
-                ->where('employee_code', 'like', "{$prefix}{$year}-%")
-                ->count() + 1;
-            $code = sprintf("%s%s-%03d", $prefix, $year, $count);
+            // Generate auto ID Karyawan (full numeric seperti NIK)
+            $joinYear = !empty($validated['join_date']) ? date('Y', strtotime((string) $validated['join_date'])) : date('Y');
+            $code = HcmEmployee::generateEmployeeCode($joinYear);
 
             $photoPath = null;
             $photoUrl = null;

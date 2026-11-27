@@ -346,7 +346,7 @@
             <td style="width: 28%;">
                 <div class="info-label">Nama Karyawan</div>
                 <div class="info-value">{{ $employee?->name ?? '-' }}</div>
-                <div class="info-sub">NIP: {{ $employee?->employee_code ?? '-' }} {{ $employee?->nickname ? '(' . $employee->nickname . ')' : '' }}</div>
+                <div class="info-sub">ID Karyawan: {{ $employee?->employee_code ?? '-' }} {{ $employee?->nickname ? '(' . $employee->nickname . ')' : '' }}</div>
             </td>
             <td style="width: 24%;">
                 <div class="info-label">Status Ketenagakerjaan</div>

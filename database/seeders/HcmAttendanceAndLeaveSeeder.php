@@ -147,7 +147,7 @@ class HcmAttendanceAndLeaveSeeder extends Seeder
         // 2. Pengajuan Cuti & Perizinan (Leave Requests)
         $leaveRequests = [
             [
-                'employee_code' => 'EMP-2026-003', // Danang
+                'employee_code' => '20260003', // Danang
                 'leave_type' => 'Sakit',
                 'start_date' => '2026-09-30',
                 'end_date' => '2026-10-01',
@@ -158,7 +158,7 @@ class HcmAttendanceAndLeaveSeeder extends Seeder
                 'reviewed_at' => Carbon::create(2026, 9, 30, 8, 30),
             ],
             [
-                'employee_code' => 'EMP-2026-005', // Dewi Sartika
+                'employee_code' => '20260005', // Dewi Sartika
                 'leave_type' => 'Cuti Tahunan',
                 'start_date' => '2026-10-08',
                 'end_date' => '2026-10-10',
@@ -169,7 +169,7 @@ class HcmAttendanceAndLeaveSeeder extends Seeder
                 'reviewed_at' => Carbon::create(2026, 9, 28, 14, 00),
             ],
             [
-                'employee_code' => 'EMP-2026-008', // Faisal Akbar
+                'employee_code' => '20260008', // Faisal Akbar
                 'leave_type' => 'Cuti Tahunan',
                 'start_date' => '2026-10-15',
                 'end_date' => '2026-10-17',
@@ -178,7 +178,7 @@ class HcmAttendanceAndLeaveSeeder extends Seeder
                 'status' => 'PENDING_REVIEW', // Menunggu review
             ],
             [
-                'employee_code' => 'EMP-2026-010', // Bintang
+                'employee_code' => '20260010', // Bintang
                 'leave_type' => 'Izin',
                 'start_date' => '2026-10-03',
                 'end_date' => '2026-10-03',
@@ -187,7 +187,7 @@ class HcmAttendanceAndLeaveSeeder extends Seeder
                 'status' => 'PENDING_REVIEW',
             ],
             [
-                'employee_code' => 'EMP-2026-006', // Agus Setiawan
+                'employee_code' => '20260006', // Agus Setiawan
                 'leave_type' => 'Izin',
                 'start_date' => '2026-09-20',
                 'end_date' => '2026-09-22',

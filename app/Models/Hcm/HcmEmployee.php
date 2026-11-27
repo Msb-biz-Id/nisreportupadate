@@ -442,5 +442,35 @@ class HcmEmployee extends Model
     {
         return $this->hasMany(HcmShiftRoster::class, 'employee_id')->orderBy('roster_date', 'desc');
     }
+
+    /**
+     * Generate ID Karyawan unik berformat angka penuh (full numeric ID seperti NIK: YYYYNNNN).
+     */
+    public static function generateEmployeeCode(?string $year = null): string
+    {
+        $year = $year ?: date('Y');
+
+        $maxSeq = 0;
+        $existing = self::where('employee_code', 'like', "{$year}%")
+            ->pluck('employee_code');
+
+        foreach ($existing as $code) {
+            if (preg_match('/^' . preg_quote($year, '/') . '(\d+)$/', (string) $code, $m)) {
+                $seq = (int) $m[1];
+                if ($seq > $maxSeq) {
+                    $maxSeq = $seq;
+                }
+            }
+        }
+
+        $nextSeq = $maxSeq + 1;
+        $candidate = sprintf('%s%04d', $year, $nextSeq);
+        while (self::where('employee_code', $candidate)->exists()) {
+            $nextSeq++;
+            $candidate = sprintf('%s%04d', $year, $nextSeq);
+        }
+
+        return $candidate;
+    }
 }
 

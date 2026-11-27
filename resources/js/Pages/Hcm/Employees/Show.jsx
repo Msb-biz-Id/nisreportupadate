@@ -761,7 +761,7 @@ export default function EmployeeShow({
                             </CardHeader>
                             <CardContent className="space-y-3 pt-2 text-xs">
                                 <div className="flex justify-between py-1.5 border-b border-zinc-100 dark:border-zinc-800">
-                                    <span className="text-zinc-400">Kode Karyawan</span>
+                                    <span className="text-zinc-400">ID Karyawan</span>
                                     <span className="font-mono font-semibold">{employee.employee_code}</span>
                                 </div>
                                 <div className="flex justify-between py-1.5 border-b border-zinc-100 dark:border-zinc-800">

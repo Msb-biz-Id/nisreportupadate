@@ -136,7 +136,7 @@ class HcmMealAllowanceAndRewardSeeder extends Seeder
         // 3. Rekap Reward & Apresiasi Karyawan (HcmEmployeeReward)
         $rewards = [
             [
-                'employee_code' => 'EMP-2026-001', // Bambang
+                'employee_code' => '20260001', // Bambang
                 'reward_name' => 'Karyawan Teladan Divisi Produksi Q2 2026',
                 'reward_year' => 2026,
                 'distribution_status' => 'Sudah Diterima (Serah Terima Langsung)',
@@ -147,7 +147,7 @@ class HcmMealAllowanceAndRewardSeeder extends Seeder
                 'notes' => 'Emas Antam 1 Gram diserahkan saat Townhall Meeting.',
             ],
             [
-                'employee_code' => 'EMP-2026-005', // Dewi Sartika
+                'employee_code' => '20260005', // Dewi Sartika
                 'reward_name' => 'Bonus Ketelitian Zero Defect QC Semester 1',
                 'reward_year' => 2026,
                 'distribution_status' => 'Sudah Ditransfer',
@@ -158,7 +158,7 @@ class HcmMealAllowanceAndRewardSeeder extends Seeder
                 'notes' => 'Ditransfer bersamaan dengan slip gaji Juli.',
             ],
             [
-                'employee_code' => 'EMP-2026-002', // Puji Astuti
+                'employee_code' => '20260002', // Puji Astuti
                 'reward_name' => 'Apresiasi Rekor Pencapaian Target Order 10.000 Pcs',
                 'reward_year' => 2026,
                 'distribution_status' => 'Sudah Diterima (Serah Terima Langsung)',
@@ -169,7 +169,7 @@ class HcmMealAllowanceAndRewardSeeder extends Seeder
                 'notes' => 'Mesin Cuci Polytron 2 Tabung untuk apresiasi tim potong bahan.',
             ],
             [
-                'employee_code' => 'EMP-2026-010', // Bintang Designer
+                'employee_code' => '20260010', // Bintang Designer
                 'reward_name' => 'Apresiasi Best Creative Design Sportswear',
                 'reward_year' => 2026,
                 'distribution_status' => 'Belum Diterima',
@@ -179,7 +179,7 @@ class HcmMealAllowanceAndRewardSeeder extends Seeder
                 'notes' => 'Penetapan reward Drawing Tablet Wacom untuk fasilitas kerja.',
             ],
             [
-                'employee_code' => 'EMP-2026-004', // Rahmat
+                'employee_code' => '20260004', // Rahmat
                 'reward_name' => 'Paket Wisata Gathering Akhir Tahun Karimunjawa',
                 'reward_year' => 2026,
                 'distribution_status' => 'Tertunda / Pending',

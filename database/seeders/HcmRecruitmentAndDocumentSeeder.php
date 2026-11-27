@@ -227,7 +227,7 @@ class HcmRecruitmentAndDocumentSeeder extends Seeder
             ],
         ];
 
-        $convertedEmp = HcmEmployee::where('employee_code', 'EMP-2026-003')->first();
+        $convertedEmp = HcmEmployee::where('employee_code', '20260003')->first();
 
         foreach ($applicants as $appData) {
             $posting = HcmJobPosting::where('slug', $appData['job_slug'])->first();

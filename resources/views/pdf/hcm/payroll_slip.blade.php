@@ -351,7 +351,7 @@
         <td style="width: 28%;">
             <div class="info-label">Nama Karyawan</div>
             <div class="info-value">{{ $employee?->name ?? $item->bank_account_name ?? 'Karyawan' }}</div>
-            <div class="info-sub">NIP: {{ $employee?->employee_code ?? '-' }}</div>
+            <div class="info-sub">ID Karyawan: {{ $employee?->employee_code ?? '-' }}</div>
         </td>
         <td style="width: 26%;">
             <div class="info-label">Struktur Organisasi</div>

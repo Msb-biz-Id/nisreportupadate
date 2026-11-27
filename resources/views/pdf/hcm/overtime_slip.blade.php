@@ -325,7 +325,7 @@
             <td style="width: 28%;">
                 <div class="info-label">Nama Karyawan</div>
                 <div class="info-value">{{ $employee?->name ?? '-' }}</div>
-                <div class="info-sub">NIP: {{ $employee?->employee_code ?? '-' }} {{ $employee?->nickname ? '(' . $employee->nickname . ')' : '' }}</div>
+                <div class="info-sub">ID Karyawan: {{ $employee?->employee_code ?? '-' }} {{ $employee?->nickname ? '(' . $employee->nickname . ')' : '' }}</div>
             </td>
             <td style="width: 24%;">
                 <div class="info-label">Status Ketenagakerjaan</div>
@@ -443,7 +443,7 @@
                     Pindai QR code untuk memverifikasi keabsahan data pencairan ini.
                 </div>
                 <div style="font-size: 6.5pt; font-family: monospace; color: #64748b; margin-top: 2px;">
-                    Kode Batch: {{ $batch->batch_code }} | NIK: {{ $employee?->employee_code }}
+                    Kode Batch: {{ $batch->batch_code }} | ID Karyawan: {{ $employee?->employee_code }}
                 </div>
             </td>
             <td style="width: 25%; text-align: right; border-left: 1px dashed #cbd5e1; padding-left: 8px;">

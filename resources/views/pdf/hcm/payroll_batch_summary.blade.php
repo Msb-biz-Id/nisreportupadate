@@ -226,7 +226,7 @@
             <thead>
                 <tr>
                     <th style="width: 20px; text-align: center;">No</th>
-                    <th style="width: 65px;">NIP</th>
+                    <th style="width: 65px;">ID Karyawan</th>
                     <th>Nama Karyawan</th>
                     <th style="width: 100px;">No. Rekening</th>
                     <th style="width: 65px; text-align: right;">Gaji Pokok</th>

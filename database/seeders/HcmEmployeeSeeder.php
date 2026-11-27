@@ -22,7 +22,7 @@ class HcmEmployeeSeeder extends Seeder
             // 1. Managerial / PIC Produksi (Tetap)
             [
                 'nik_ktp' => '3524012010010001',
-                'employee_code' => 'EMP-2026-001',
+                'employee_code' => '20260001',
                 'name' => 'Bambang Sadewo',
                 'nickname' => 'Bambang',
                 'department' => 'Produksi',
@@ -88,7 +88,7 @@ class HcmEmployeeSeeder extends Seeder
             // 2. Potong Bahan (Kontrak PKWT Lanjutan)
             [
                 'nik_ktp' => '3524012010020002',
-                'employee_code' => 'EMP-2026-002',
+                'employee_code' => '20260002',
                 'name' => 'Puji Astuti',
                 'nickname' => 'Puji',
                 'department' => 'Produksi',
@@ -146,7 +146,7 @@ class HcmEmployeeSeeder extends Seeder
             // 3. Jahit (Borongan)
             [
                 'nik_ktp' => '3524012010030003',
-                'employee_code' => 'EMP-2026-003',
+                'employee_code' => '20260003',
                 'name' => 'Danang Prasetyo',
                 'nickname' => 'Danang',
                 'department' => 'Produksi',
@@ -193,7 +193,7 @@ class HcmEmployeeSeeder extends Seeder
             // 4. Setting Printing & Sublime (Staff Produksi)
             [
                 'nik_ktp' => '3524012010040004',
-                'employee_code' => 'EMP-2026-004',
+                'employee_code' => '20260004',
                 'name' => 'Rahmat Hidayat',
                 'nickname' => 'Rahmat',
                 'department' => 'Produksi',
@@ -242,7 +242,7 @@ class HcmEmployeeSeeder extends Seeder
             // 5. Quality Control (Supervisor Produksi)
             [
                 'nik_ktp' => '3524012010050005',
-                'employee_code' => 'EMP-2026-005',
+                'employee_code' => '20260005',
                 'name' => 'Dewi Sartika',
                 'nickname' => 'Dewi',
                 'department' => 'Produksi',
@@ -292,7 +292,7 @@ class HcmEmployeeSeeder extends Seeder
             // 6. Finishing & Packing (Staff Produksi)
             [
                 'nik_ktp' => '3524012010060006',
-                'employee_code' => 'EMP-2026-006',
+                'employee_code' => '20260006',
                 'name' => 'Agus Setiawan',
                 'nickname' => 'Agus',
                 'department' => 'Produksi',
@@ -337,7 +337,7 @@ class HcmEmployeeSeeder extends Seeder
             // 7. Finance & Accounting (Manager Keuangan - Kantor)
             [
                 'nik_ktp' => '3524012010070007',
-                'employee_code' => 'EMP-2026-007',
+                'employee_code' => '20260007',
                 'name' => 'Nur Aini Farida',
                 'nickname' => 'Aini',
                 'department' => 'Keuangan',
@@ -387,7 +387,7 @@ class HcmEmployeeSeeder extends Seeder
             // 8. Accounting Staff (Kantor)
             [
                 'nik_ktp' => '3524012010080008',
-                'employee_code' => 'EMP-2026-008',
+                'employee_code' => '20260008',
                 'name' => 'Faisal Akbar',
                 'nickname' => 'Faisal',
                 'department' => 'Keuangan',
@@ -434,7 +434,7 @@ class HcmEmployeeSeeder extends Seeder
             // 9. Staff HR & Legalitas (HCM - Kantor)
             [
                 'nik_ktp' => '3524012010090009',
-                'employee_code' => 'EMP-2026-009',
+                'employee_code' => '20260009',
                 'name' => 'Ardiansyah Pratama',
                 'nickname' => 'Ardi',
                 'department' => 'Human Capital Management',
@@ -482,7 +482,7 @@ class HcmEmployeeSeeder extends Seeder
             // 10. Graphic Designer Sportswear (Marketing - Kantor)
             [
                 'nik_ktp' => '3524012010100010',
-                'employee_code' => 'EMP-2026-010',
+                'employee_code' => '20260010',
                 'name' => 'Bintang Ramadhan',
                 'nickname' => 'Bintang',
                 'department' => 'Marketing',
@@ -530,7 +530,7 @@ class HcmEmployeeSeeder extends Seeder
             // 11. Admin Brand & CS (Marketing - Kantor - Probation)
             [
                 'nik_ktp' => '3524012010110011',
-                'employee_code' => 'EMP-2026-011',
+                'employee_code' => '20260011',
                 'name' => 'Nadia Putri',
                 'nickname' => 'Nadia',
                 'department' => 'Marketing',
@@ -575,7 +575,7 @@ class HcmEmployeeSeeder extends Seeder
             // 12. Web Developer (Media Eksternal - Kantor)
             [
                 'nik_ktp' => '3524012010120012',
-                'employee_code' => 'EMP-2026-012',
+                'employee_code' => '20260012',
                 'name' => 'Ilham Kurniawan',
                 'nickname' => 'Ilham',
                 'department' => 'Media Eksternal',
@@ -623,7 +623,7 @@ class HcmEmployeeSeeder extends Seeder
             // 13. Video Editor & Content Creator (Media Internal - Kantor)
             [
                 'nik_ktp' => '3524012010130013',
-                'employee_code' => 'EMP-2026-013',
+                'employee_code' => '20260013',
                 'name' => 'Rizky Wahyu',
                 'nickname' => 'Rizky',
                 'department' => 'Media Internal',
@@ -669,7 +669,7 @@ class HcmEmployeeSeeder extends Seeder
             // 14. Press Sublime Specialist (Produksi)
             [
                 'nik_ktp' => '3524012010140014',
-                'employee_code' => 'EMP-2026-014',
+                'employee_code' => '20260014',
                 'name' => 'Hendra Saputra',
                 'nickname' => 'Hendra',
                 'department' => 'Produksi',
@@ -715,7 +715,7 @@ class HcmEmployeeSeeder extends Seeder
             // 15. Magang SMK 2 Lamongan 1 (Tata Busana)
             [
                 'nik_ktp' => '3524011504080004',
-                'employee_code' => 'INT-2026-001',
+                'employee_code' => '20260015',
                 'name' => 'Siti Nurhaliza',
                 'nickname' => 'Siti',
                 'department' => 'Produksi',
@@ -753,7 +753,7 @@ class HcmEmployeeSeeder extends Seeder
             // 16. Magang SMK 2 Lamongan 2 (Tata Busana)
             [
                 'nik_ktp' => '3524011504080016',
-                'employee_code' => 'INT-2026-002',
+                'employee_code' => '20260016',
                 'name' => 'Anisa Rahmawati',
                 'nickname' => 'Anisa',
                 'department' => 'Produksi',
@@ -791,7 +791,7 @@ class HcmEmployeeSeeder extends Seeder
             // 17. Magang SMK Negeri 1 Klaten (RPL / Web)
             [
                 'nik_ktp' => '3524011504080017',
-                'employee_code' => 'INT-2026-003',
+                'employee_code' => '20260017',
                 'name' => 'Dimas Arya',
                 'nickname' => 'Dimas',
                 'department' => 'Media Eksternal',
@@ -829,7 +829,7 @@ class HcmEmployeeSeeder extends Seeder
             // 18. Karyawan Offboarded 1 (Resign Baik-Baik)
             [
                 'nik_ktp' => '3524012010180018',
-                'employee_code' => 'EMP-2025-018',
+                'employee_code' => '20250018',
                 'name' => 'Budi Santoso',
                 'nickname' => 'Budi',
                 'department' => 'Produksi',
@@ -872,7 +872,7 @@ class HcmEmployeeSeeder extends Seeder
             // 19. Karyawan Offboarded 2 (Kontrak Selesai)
             [
                 'nik_ktp' => '3524012010190019',
-                'employee_code' => 'EMP-2025-019',
+                'employee_code' => '20250019',
                 'name' => 'Tri Wahyuni',
                 'nickname' => 'Yuni',
                 'department' => 'Marketing',

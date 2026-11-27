@@ -13,8 +13,8 @@
   2. **Fase lanjut: React Native** yang mengonsumsi **API JSON v1 (Sanctum)** — dirancang sejak awal agar tidak rewrite.
 - **Login (keputusan pemilik produk)**:
   - **URL login berbeda** dari portal admin (mis. `/app/login`).
-  - **Identitas login = data karyawan** (Kode Karyawan / NIK).
-  - **Password default = NIK** (`hcm_employees.nik_ktp`), **wajib ganti saat login pertama**.
+  - **Identitas login = ID Karyawan** (`hcm_employees.employee_code`, format angka penuh / *full numeric ID*).
+  - **Password default = ID Karyawan** (`hcm_employees.employee_code`), **wajib ganti saat login pertama**.
 - **Status Progres Keseluruhan**: **0% (Roadmap Disahkan, Eksekusi Belum Mulai)**.
 - **Prinsip Eksekusi**: *Strict Phase-Gate Execution* — fase harus 100% tuntas & teruji sebelum lanjut.
 - **Dokumen terkait**: [`plan/HRIS.md`](HRIS.md), [`plan/Purchasing.md`](Purchasing.md), [`plan/AUDIT_GAP_HCM.md`](AUDIT_GAP_HCM.md), [`CLAUDE.md`](../CLAUDE.md).
@@ -29,7 +29,7 @@ Mobile app **tidak dibangun dari nol** — mayoritas domain sudah ada. Yang kura
 
 | Kapabilitas | Bukti di Codebase | Dipakai untuk |
 | :--- | :--- | :--- |
-| Master Karyawan | `app/Models/Hcm/HcmEmployee.php` (route key `employee_code`, scope `regular()`/`interns()`) | Identitas login karyawan |
+| Master Karyawan | `app/Models/Hcm/HcmEmployee.php` (route key `employee_code` / ID Karyawan, scope `regular()`/`interns()`) | Identitas login karyawan |
 | Presensi harian | `HcmAttendance` (`late_minutes`, `shift()`, `scopeForMonth`) | Riwayat & kalender absen |
 | Cuti/Izin/Sakit | `HcmLeaveRequest` + `HcmLeaveRequestController` (store/approve/reject, lampiran, sinkron ke presensi) | Pengajuan izin |
 | Izin keluar kantor (Gate Pass) | `HcmOfficeExitPermit` (`markReturned`, durasi) | Izin keluar & konfirmasi kembali |
@@ -122,14 +122,14 @@ notification.self          # baca notifikasi sendiri
 ### 5.2. Penautan Akun
 - Migrasi: tambah **`hcm_employees.user_id`** (nullable, unique, FK `users`).
 - Command `php artisan employees:provision-accounts`:
-  - Untuk tiap karyawan aktif tanpa `user_id`: buat `User` (name = `name`, email = `email` atau `{employee_code}@karyawan.local`, is_active = true), assign role `karyawan`, `password` = NIK.
+  - Untuk tiap karyawan aktif tanpa `user_id`: buat `User` (name = `name`, email = `email` atau `{employee_code}@karyawan.local`, is_active = true), assign role `karyawan`, `password` = **ID Karyawan** (`hcm_employees.employee_code`).
   - Set `hcm_employees.user_id`.
   - Idempotent (aman dijalankan ulang).
-- **Bila NIK kosong** → fallback password = `employee_code`; tandai `must_change_password`.
+- **Wajib `must_change_password = true`** saat akun pertama kali dibuat agar karyawan mengganti password default.
 
 ### 5.3. Alur Login Karyawan
-1. Buka `/app/login` → input **Kode Karyawan atau NIK** + password.
-2. Sistem cari karyawan aktif → resolve `user_id` → autentikasi.
+1. Buka `/app/login` → input **ID Karyawan** (`employee_code`) + password.
+2. Sistem cari karyawan aktif berdasarkan `employee_code` → resolve `user_id` → autentikasi.
 3. Jika `must_change_password` (masih default) → **paksa layar ganti password** sebelum masuk beranda.
 4. Buat sesi + catat `last_login_at` / `last_login_ip` (kolom sudah ada).
 5. **Hardening**: rate limit login (throttle), lockout setelah N gagal, audit via `ActivityLogger`.
@@ -359,7 +359,7 @@ absen berangkat / absen pulang
 | **Otorisasi Ketat (Zero IDOR)** | Semua query di-scope `currentEmployee->id`; route model binding + policy; larang akses lintas karyawan. |
 | **Non-ID Base URL** | Route key: `employee_code` (karyawan), `uuid` (cuti/exit-permit/lembur/payroll item), `po_number` (pengajuan purchasing). Zero raw DB ID. |
 | **Zero N+1** | Eager loading eksplisit, `withCount`/`withSum`, pagination ketat di semua listing. |
-| **Keamanan Password** | Password default NIK **wajib** ganti; hash via cast `'password' => 'hashed'`; throttle + lockout; JANGAN log nilai NIK/password. |
+| **Keamanan Password** | Password default (ID Karyawan) **wajib** ganti; hash via cast `'password' => 'hashed'`; throttle + lockout; JANGAN log nilai ID/password. |
 | **Zero SQL Injection / XSS** | Eloquent/Query Builder ber-parameter; auto-escape React; validasi MIME & nama file acak pada upload. |
 | **Audit** | Semua mutasi (login, pengajuan, upload bukti) via `ActivityLogger`. |
 | **Mock Fallback** | Notifikasi tetap jalan tanpa API key Sidobe/Telegram (pola existing). |
@@ -373,7 +373,7 @@ absen berangkat / absen pulang
 ### FASE 1 — Identitas & Kerangka Portal
 - [ ] Migrasi `hcm_employees.user_id` + `users.must_change_password`.
 - [ ] Role `karyawan` + 11 permission baru di `RolePermissionSeeder` & assign.
-- [ ] Command `employees:provision-accounts` (idempotent, default password NIK).
+- [ ] Command `employees:provision-accounts` (idempotent, default password = ID Karyawan).
 - [ ] Route group `/app` + `/app/login` + middleware `employee.portal`.
 - [ ] `MobileLayout.jsx` **mobile-only** (bottom tab bar ala app, tanpa sidebar desktop) + Beranda dengan widget Absen Berangkat/Pulang (§6.3).
 - [ ] Paksa ganti password saat login pertama + throttle/lockout + audit.
@@ -415,7 +415,7 @@ absen berangkat / absen pulang
 
 ### FASE 6 — API v1 (Sanctum) & Persiapan React Native
 - [ ] `routes/api.php` + `Api/V1` controllers (reuse service Fase 2–4).
-- [ ] Login token (employee_code/NIK) + `change-password`, expiry & revoke.
+- [ ] Login token (ID Karyawan / `employee_code`) + `change-password`, expiry & revoke.
 - [ ] Endpoint mobile: beranda, absensi, cuti, gate pass, payroll, pengajuan, bukti, notifikasi.
 - [ ] Keamanan absensi native: `isFromMockProvider`, Play Integrity API / App Attest, BLE (lihat §7.4).
 - [ ] `mobile_devices` + push (FCM) opsional.
@@ -449,6 +449,7 @@ absen berangkat / absen pulang
 | **v1.6** — 14 Okt 2026 | AI Agent & Developer | Klarifikasi: master lokasi ruko/gudang ber-koordinat dipakai **untuk absensi** (bukan hanya pengajuan). `hcm_employees.work_location_id` + §7.3 diperbarui; `hcm_work_locations` jadi opsi multi-lokasi. | Status Progres: 0%. |
 | **v1.7** — 14 Okt 2026 | AI Agent & Developer | **Decoupling**: HCM punya master lokasi **sendiri & mandiri** (`hcm_locations`) untuk penempatan + geofence absensi; Purchasing tetap punya daftar lokasinya **sendiri** (`purchasing_master_options`). Tidak ada ketergantungan silang. | Status Progres: 0%. |
 | **v1.8** — 14 Okt 2026 | AI Agent & Developer | Tambah §7.10 **Alur Pendaftaran Wajah (Face Enrollment)**: consent, state profil, 3–5 sampel on-device, revoke/reset HCM, fallback anti-dead-end; perluas skema `hcm_employee_face_profiles`. | Status Progres: 0%. |
+| **v1.9** — 27 Nov 2026 | AI Agent & Developer | **Standardisasi ID Karyawan**: Identitas login & password default diseragamkan memakai **ID Karyawan** (`employee_code` berformat full numeric `YYYYNNNN`, bukan NIK KTP), selaras dengan modul HCM. | Status Progres: 0%. |
 
 ---
 
@@ -456,4 +457,4 @@ absen berangkat / absen pulang
 > **Protokol Eksekusi Bertahap (Phase-Gate Rule)**:
 > Dilarang melompat ke Fase berikutnya sebelum seluruh checklist fase aktif berstatus selesai `[x]`, teruji tanpa bug, dan terverifikasi 100% memenuhi standar *Zero IDOR*, *Zero SQL Injection*, *Zero XSS*, *Zero N+1 Query*, serta *Non-ID Base URL*.
 >
-> **Catatan Keamanan**: password default = NIK bersifat sementara. Wajib dipaksa ganti saat login pertama, dan NIK tidak boleh dicatat di log maupun dikirim ke klien.
+> **Catatan Keamanan**: password default = ID Karyawan bersifat sementara. Wajib dipaksa ganti saat login pertama, dan password/ID tidak boleh dicatat di log maupun dikirim ke klien.

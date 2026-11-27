@@ -105,7 +105,7 @@
     <thead>
         <tr>
             <th style="width: 24px; text-align: center;">No</th>
-            <th style="width: 75px;">NIP</th>
+            <th style="width: 75px;">ID Karyawan</th>
             <th>Nama Lengkap</th>
             <th>Departemen & Jabatan</th>
             <th style="width: 50px; text-align: center;">Hadir</th>

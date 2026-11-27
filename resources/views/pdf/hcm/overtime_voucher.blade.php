@@ -108,7 +108,7 @@
     <thead>
         <tr>
             <th style="width: 25px; text-align: center;">No</th>
-            <th style="width: 80px;">NIP</th>
+            <th style="width: 80px;">ID Karyawan</th>
             <th>Nama Lengkap</th>
             <th>Divisi / Jabatan</th>
             <th style="width: 70px; text-align: center;">Tgl Lembur</th>
