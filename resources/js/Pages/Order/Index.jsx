@@ -586,11 +586,11 @@ export default function OrderIndex({ orders, filters, statuses, statusCounts, ar
                             </div>
                         </div>
 
-                        <StickyTableWrapper maxHeight="calc(100vh - 280px)">
-                            <Table className="min-w-[1050px] border-collapse text-xs">
+                        <div className="relative w-full overflow-auto scrollbar-thin rounded-md border bg-white max-h-[calc(100vh-280px)]">
+                            <Table noWrapper className="min-w-[1250px] border-collapse text-xs">
                                 <TableHeader>
                                     <TableRow className="bg-slate-50">
-                                        <TableHead className="sticky top-0 left-0 z-30 bg-slate-50 font-bold text-slate-700 min-w-[200px] max-w-[280px] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)] py-3">Nama PO</TableHead>
+                                        <TableHead className="sticky top-0 left-0 z-30 bg-slate-50 font-bold text-slate-700 min-w-[300px] max-w-[400px] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)] py-3">Nama PO</TableHead>
                                         <TableHead className="sticky top-0 z-20 bg-slate-50 font-bold text-slate-700 min-w-[160px] w-[160px] py-3">No. PO</TableHead>
                                         {can?.filter_by_brand && <TableHead className="sticky top-0 z-20 bg-slate-50 font-bold text-slate-700 min-w-[65px] py-3">Brand</TableHead>}
                                         <TableHead className="sticky top-0 z-20 bg-slate-50 font-bold text-slate-700 min-w-[130px] py-3">Pelanggan</TableHead>
@@ -623,7 +623,7 @@ export default function OrderIndex({ orders, filters, statuses, statusCounts, ar
                                                 ? 'bg-emerald-50/20 hover:bg-emerald-50/40'
                                                 : ''
                                         }`}>
-                                                <TableCell className="sticky left-0 z-10 bg-white min-w-[200px] max-w-[280px] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)] group-hover:bg-slate-50 transition-colors py-2.5">
+                                                <TableCell className="sticky left-0 z-10 bg-white min-w-[300px] max-w-[400px] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)] group-hover:bg-slate-50 transition-colors py-2.5">
                                                     <div className="font-semibold text-slate-800 whitespace-normal break-words leading-snug">{o.nama_po}</div>
                                                     {o.is_repeat_order && <Badge variant="outline" className="mt-0.5 text-[9px] px-1 py-0"><RotateCw className="mr-0.5 h-2.5 w-2.5" />Repeat</Badge>}
                                                 </TableCell>
@@ -714,7 +714,7 @@ export default function OrderIndex({ orders, filters, statuses, statusCounts, ar
                                     })}
                                 </TableBody>
                             </Table>
-                        </StickyTableWrapper>
+                        </div>
 
                         <div className="mt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-muted-foreground">
                             <div className="flex items-center gap-4">
