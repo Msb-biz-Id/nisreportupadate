@@ -227,10 +227,10 @@ export default function OrderIndex({ orders, filters, statuses, statusCounts, ar
         : (can?.filter_by_brand && brands?.length > 0 ? 5 : 4);
 
     function copyToClipboard() {
-        const headers = ['No. PO', 'Nama PO', 'Brand', 'Pelanggan', 'Tgl Masuk', 'Deadline', 'Status', 'Total', 'Sisa/Tunggakan', 'Pcs'];
+        const headers = ['Nama PO', 'No. PO', 'Brand', 'Pelanggan', 'Tgl Masuk', 'Deadline', 'Status', 'Total', 'Sisa/Tunggakan', 'Pcs'];
         const rows = orders.data.map((o) => [
-            o.no_po,
             o.nama_po,
+            o.no_po,
             o.brand?.nama_brand ?? '',
             o.pelanggan?.nama ?? '',
             formatDate(o.tanggal_masuk),
@@ -590,8 +590,8 @@ export default function OrderIndex({ orders, filters, statuses, statusCounts, ar
                             <Table className="min-w-[1050px] border-collapse text-xs">
                                 <TableHeader>
                                     <TableRow className="bg-slate-50">
-                                        <TableHead className="sticky top-0 left-0 z-30 bg-slate-50 font-bold text-slate-700 min-w-[160px] w-[160px] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)] py-3">No. PO</TableHead>
-                                        <TableHead className="sticky top-0 z-20 bg-slate-50 font-bold text-slate-700 min-w-[140px] py-3">Nama PO</TableHead>
+                                        <TableHead className="sticky top-0 left-0 z-30 bg-slate-50 font-bold text-slate-700 min-w-[200px] max-w-[280px] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)] py-3">Nama PO</TableHead>
+                                        <TableHead className="sticky top-0 z-20 bg-slate-50 font-bold text-slate-700 min-w-[160px] w-[160px] py-3">No. PO</TableHead>
                                         {can?.filter_by_brand && <TableHead className="sticky top-0 z-20 bg-slate-50 font-bold text-slate-700 min-w-[65px] py-3">Brand</TableHead>}
                                         <TableHead className="sticky top-0 z-20 bg-slate-50 font-bold text-slate-700 min-w-[130px] py-3">Pelanggan</TableHead>
                                         <TableHead className="sticky top-0 z-20 bg-slate-50 font-bold text-slate-700 min-w-[90px] whitespace-nowrap py-3">Tgl Masuk</TableHead>
@@ -623,12 +623,12 @@ export default function OrderIndex({ orders, filters, statuses, statusCounts, ar
                                                 ? 'bg-emerald-50/20 hover:bg-emerald-50/40'
                                                 : ''
                                         }`}>
-                                                <TableCell className="sticky left-0 z-10 bg-white font-mono text-xs font-bold text-slate-800 min-w-[160px] w-[160px] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)] group-hover:bg-slate-50 transition-colors py-2.5">
-                                                    <div className="truncate max-w-[155px]" title={o.no_po}>{o.no_po}</div>
-                                                </TableCell>
-                                                <TableCell className="min-w-[140px] py-2.5">
-                                                    <div className="font-semibold text-slate-800 truncate max-w-[150px]" title={o.nama_po}>{o.nama_po}</div>
+                                                <TableCell className="sticky left-0 z-10 bg-white min-w-[200px] max-w-[280px] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.08)] group-hover:bg-slate-50 transition-colors py-2.5">
+                                                    <div className="font-semibold text-slate-800 whitespace-normal break-words leading-snug">{o.nama_po}</div>
                                                     {o.is_repeat_order && <Badge variant="outline" className="mt-0.5 text-[9px] px-1 py-0"><RotateCw className="mr-0.5 h-2.5 w-2.5" />Repeat</Badge>}
+                                                </TableCell>
+                                                <TableCell className="font-mono text-xs font-bold text-slate-800 min-w-[160px] w-[160px] py-2.5">
+                                                    <div className="truncate max-w-[155px]" title={o.no_po}>{o.no_po}</div>
                                                 </TableCell>
                                                 {can?.filter_by_brand && (
                                                     <TableCell className="text-xs text-muted-foreground min-w-[65px] py-2.5 font-medium">{o.brand?.kode ?? '-'}</TableCell>
