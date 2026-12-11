@@ -1,5 +1,5 @@
-# RENCANA MOBILE APPS KARYAWAN (EMPLOYEE SELF-SERVICE) NISGROUP
-## Portal Mandiri Karyawan — Absensi, Cuti/Izin, Payroll, Pengajuan Purchasing & Bukti Penyelesaian
+# RENCANA PORTAL PWA KARYAWAN (EMPLOYEE SELF-SERVICE) NISGROUP
+## Portal Browser Karyawan — Absensi, Cuti/Izin, Payroll, Pengajuan Purchasing & Bukti Penyelesaian
 ### Diselaraskan 100% dengan fakta codebase `reportlaravel` (HCM + Purchasing + PWA existing)
 
 ---
@@ -9,8 +9,7 @@
 - **Nama Produk**: NISStaff / Portal Karyawan (Employee Self-Service).
 - **Fokus**: Sisi **karyawan** (bukan admin). Karyawan mengajukan izin/cuti, melihat payroll, melihat data absen, mengajukan pengadaan, dan menyelesaikan bukti pengajuan.
 - **Platform (keputusan pemilik produk)**:
-  1. **Fase ini: PWA mobile-first** di dalam aplikasi Laravel/Inertia yang sudah ada (installable, portrait, tanpa codebase terpisah).
-  2. **Fase lanjut: React Native** yang mengonsumsi **API JSON v1 (Sanctum)** — dirancang sejak awal agar tidak rewrite.
+  - **PWA mobile-first + browser** di dalam aplikasi Laravel/Inertia yang sudah ada (installable, portrait, tanpa codebase terpisah). Tidak ada React Native.
 - **Login (keputusan pemilik produk)**:
   - **URL login berbeda** dari portal admin (mis. `/app/login`).
   - **Identitas login = ID Karyawan** (`hcm_employees.employee_code`, format angka penuh / *full numeric ID*).
@@ -23,7 +22,7 @@
 
 ## 2. Ringkasan Audit Sistem Saat Ini (Fakta Aktual Codebase)
 
-Mobile app **tidak dibangun dari nol** — mayoritas domain sudah ada. Yang kurang adalah *jalur akses karyawan* + *lapisan PWA/API mobile*.
+Portal karyawan **tidak dibangun dari nol** — mayoritas domain sudah ada. Yang kurang adalah *jalur akses karyawan* + *lapisan PWA/browser*.
 
 ### 2.1. Aset yang Bisa Dipakai Ulang Langsung
 
@@ -41,7 +40,6 @@ Mobile app **tidak dibangun dari nol** — mayoritas domain sudah ada. Yang kura
 | Bukti pembayaran | `PurchasingPayment` (`receipt_file_path`), `PurchasingOrder.invoice_file_path` | Penyelesaian bukti |
 | Notifikasi | `App\Models\Notification`, `NotificationController`, `SidobeClient`, `TelegramClient` | Notif pengajuan |
 | PWA | `ManifestController` (`/manifest.json`, `display: standalone`, portrait) | Shell installable |
-| Auth modern | Sanctum `^4.0` **sudah terinstall**, `TwoFactorController`, `OtpChallengeController` | Token API RN |
 | Storage file | `HcmFileStorageService`, route `storage/{path}` | Upload foto/surat/nota |
 
 ### 2.2. Matriks Gap (Wajib Ditutup)
@@ -50,24 +48,22 @@ Mobile app **tidak dibangun dari nol** — mayoritas domain sudah ada. Yang kura
 | :---: | :--- | :--- | :--- | :---: |
 | 1 | Tidak ada tautan `User` ↔ `HcmEmployee` | `hcm_employees` tak punya `user_id` | Karyawan tak bisa login sebagai dirinya | **Kritis** |
 | 2 | Belum ada role `karyawan` | `RolePermissionSeeder`: 11 role (superadmin…staff_purchasing), tak ada karyawan | Semua endpoint HCM di-gate `hcm.manage-*` (admin) | **Kritis** |
-| 3 | Belum ada `routes/api.php` | `bootstrap/app.php` hanya load `web` + `commands` | React Native nanti tak punya endpoint | **Kritis** |
-| 4 | Endpoint self-service tidak ada | `HcmLeaveRequestController::store` butuh `hcm.manage-attendance` & `employee_id` bebas | Karyawan tak bisa ajukan sendiri | **Kritis** |
-| 5 | Absen mandiri (clock in/out) tak ada | `HcmAttendanceController` hanya `batchStore`/`setBulk` (admin) | Tak bisa absen dari HP | Tinggi |
-| 6 | Lihat slip gaji sendiri tak ada | Hanya verifikasi QR publik (`verifySlipToken`) | Karyawan tak bisa arsip slip | Tinggi |
-| 7 | Pengajuan purchasing karyawan tak ada | `PurchasingOrderController` di-gate `purchasing.manage-orders` | Karyawan tak bisa mengajukan | Tinggi |
-| 8 | Unggah bukti pengajuan tak ada jalur karyawan | `realize()` di-gate admin | Bukti tak bisa diunggah pengaju | Tinggi |
-| 9 | Login portal ganda | `routes/auth.php` satu pintu | Staf & karyawan bercampur | Sedang |
-| 10 | Layout mobile-first belum ada | `AppLayout.jsx` desktop (sidebar) | UX HP buruk; wajib mobile-only (bottom nav ala app) sebagai acuan RN | Tinggi |
-| 11 | Device token / push native belum ada | — | Belum perlu sampai RN | Rendah |
+| 3 | Endpoint self-service tidak ada | `HcmLeaveRequestController::store` butuh `hcm.manage-attendance` & `employee_id` bebas | Karyawan tak bisa ajukan sendiri | **Kritis** |
+| 4 | Absen mandiri (clock in/out) tak ada | `HcmAttendanceController` hanya `batchStore`/`setBulk` (admin) | Tak bisa absen dari HP | Tinggi |
+| 5 | Lihat slip gaji sendiri tak ada | Hanya verifikasi QR publik (`verifySlipToken`) | Karyawan tak bisa arsip slip | Tinggi |
+| 6 | Pengajuan purchasing karyawan tak ada | `PurchasingOrderController` di-gate `purchasing.manage-orders` | Karyawan tak bisa mengajukan | Tinggi |
+| 7 | Unggah bukti pengajuan tak ada jalur karyawan | `realize()` di-gate admin | Bukti tak bisa diunggah pengaju | Tinggi |
+| 8 | Login portal ganda | `routes/auth.php` satu pintu | Staf & karyawan bercampur | Sedang |
+| 9 | Layout mobile-first belum ada | `AppLayout.jsx` desktop (sidebar) | UX HP buruk; wajib mobile-only (bottom nav ala app) | Tinggi |
 
 ---
 
 ## 3. Keputusan Arsitektur
 
-### 3.1. Strategi Bertahap (PWA → React Native)
-- **Sumber kebenaran logika = Service Layer.** Semua aturan bisnis ESS ditaruh di `app/Services/Employee/*` (mis. `EmployeeSelfService`, `PurchaseRequestService`). Controller Inertia (PWA) dan Controller API (RN) hanya pembungkus tipis → mencegah rewrite saat pindah ke React Native.
-- **Fase PWA (sekarang)**: halaman Inertia mobile-first di `resources/js/Pages/Mobile/*` + `MobileLayout.jsx`, di-serve di prefix terpisah.
-- **Fase RN (nanti)**: aktifkan `routes/api.php` + `app/Http/Controllers/Api/V1/*` (Sanctum) yang memanggil service yang sama. PWA tetap jalan.
+### 3.1. Strategi (PWA / Browser saja)
+
+- **Sumber kebenaran logika = Service Layer.** Semua aturan bisnis ESS ditaruh di `app/Services/Employee/*` (mis. `EmployeeSelfService`, `PurchaseRequestService`). Controller Inertia (PWA) hanya pembungkus tipis.
+- **Fase sekarang**: halaman Inertia mobile-first di `resources/js/Pages/Mobile/*` + `MobileLayout.jsx`, di-serve di prefix terpisah. Tidak ada React Native / API v1.
 
 ### 3.2. Portal Terpisah
 - Prefix karyawan: **`/app`** (dapat dikonfigurasi; alternatif `/staff`).
@@ -86,7 +82,7 @@ Mobile app **tidak dibangun dari nol** — mayoritas domain sudah ada. Yang kura
 | # | Modul | Isi | Sumber Backend |
 | :---: | :--- | :--- | :--- |
 | 1 | **Beranda** | **Kartu Absen hari ini (status berangkat/pulang) + tombol aksi cepat Absen Berangkat/Pulang**, sisa cuti, slip terbaru, pengajuan pending, notifikasi | agregasi services |
-| 2 | **Absensi** | **Absen Berangkat & Absen Pulang** mandiri **+ verifikasi wajah + geofence lokasi ruko/gudang + anti-fake GPS** (berlaku keduanya), **shift dinamis & aturan telat (§7.9)**, riwayat harian, kalender bulanan, rekap | `HcmAttendance`, `HcmShiftRoster`, `HcmWorkShift`, `hcm_locations`, `hcm_employee_face_profiles` |
+| 2 | **Absensi** | **Absen Berangkat & Absen Pulang** mandiri **+ verifikasi wajah + geofence lokasi ruko/gudang** (berlaku keduanya), **shift dinamis & aturan telat (§7.9)**, riwayat harian, kalender bulanan, rekap | `HcmAttendance`, `HcmShiftRoster`, `HcmWorkShift`, `hcm_locations`, `hcm_employee_face_profiles` |
 | 3 | **Cuti & Izin** | Ajukan Cuti Tahunan/Izin/Sakit/Dinas Luar/Cuti Bersama + lampiran surat dokter, riwayat, batal (selama pending) | `HcmLeaveRequest` |
 | 4 | **Izin Keluar Kantor** | Ajukan gate pass, tandai "Kembali" | `HcmOfficeExitPermit` |
 | 5 | **Lembur** | Lihat riwayat & (opsional) ajukan lembur | `HcmOvertime` |
@@ -133,31 +129,33 @@ notification.self          # baca notifikasi sendiri
 3. Jika `must_change_password` (masih default) → **paksa layar ganti password** sebelum masuk beranda.
 4. **Single Active Session & Device Binding (Anti-Pinjam Akun)**:
    - Setiap akun hanya memiliki **1 sesi aktif**; login baru otomatis me-logout sesi di perangkat lama.
-   - Saat aktivasi pertama, browser/app mendaftarkan **`device_fingerprint`** sebagai **Perangkat Terdaftar** karyawan (`hcm_employees.bound_device_id`). Login dari perangkat asing ditolak atau ditandai **`device_mismatch`** sampai admin HCM melakukan *reset perangkat* (jika karyawan ganti HP).
+   - Saat aktivasi pertama, browser mendaftarkan **`device_fingerprint`** sebagai **Perangkat Terdaftar** karyawan (`hcm_employees.bound_device_id`). Login dari perangkat asing ditolak atau ditandai **`device_mismatch`** sampai admin HCM melakukan *reset perangkat* (jika karyawan ganti HP).
 5. Buat sesi + catat `last_login_at` / `last_login_ip` (kolom sudah ada).
 6. **Hardening**: rate limit login (throttle), lockout setelah N gagal, audit via `ActivityLogger`.
-7. **Opsi lanjut**: PIN 6-digit + biometrik (native) untuk membuka app, bukan menggantikan login pertama.
+7. **Opsi lanjut**: PIN 6-digit di dalam app (session) + WebAuthn/passkey browser (biometrik perangkat) untuk membuka ulang portal, bukan menggantikan login pertama.
 
 ---
 
 ## 6. Fondasi Teknis
 
 ### 6.1. Backend
-- Aktifkan API: `bootstrap/app.php` → `->withRouting(api: __DIR__.'/../routes/api.php', apiPrefix: 'api')`.
-- Install Sanctum migration (`personal_access_tokens`) untuk kebutuhan RN (Fase 6); PWA memakai session.
+
+- **Tanpa API terpisah**: portal memakai route `web` + Inertia + session guard (sama seperti portal admin). Tidak ada `routes/api.php`, tidak ada `Api/V1/*`, tidak ada React Native.
 - Service baru: `app/Services/Employee/EmployeeSelfService.php`, `PurchaseRequestService.php`.
-- Controller: `app/Http/Controllers/Mobile/*` (PWA) dan `app/Http/Controllers/Api/V1/*` (RN).
+- Controller: `app/Http/Controllers/Mobile/*` (Inertia, prefix `/app`).
 - Form Request terdedikasi: `app/Http/Requests/Mobile/*`.
 - Middleware: `app/Http/Middleware/EnsureEmployeePortal.php` (alias `employee.portal`).
 
-### 6.2. Frontend PWA
-- `resources/js/Layouts/MobileLayout.jsx`: **mobile-only**, bottom-tab bar (Beranda, Absen, Izin, Slip, Profil), top app bar ringkas, safe-area. **Bukan** `AppLayout.jsx` (sidebar desktop).
+### 6.2. Frontend PWA / Browser
+
+- `resources/js/Layouts/MobileLayout.jsx`: **mobile-only di browser**, bottom-tab bar (Beranda, Absen, Izin, Slip, Profil), top app bar ringkas, safe-area. **Bukan** `AppLayout.jsx` (sidebar desktop).
 - Halaman: `resources/js/Pages/Mobile/{Home,Attendance/Clock,Attendance/History,Attendance/Calendar,Leaves,ExitPermits,Payroll,PurchaseRequests,PurchaseRequestDetail,Notifications,Profile}.jsx`.
 - PWA: perluas `ManifestController` (`start_url: /app`), tambah `public/sw.js` + registrasi service worker, meta `theme-color`, `apple-mobile-web-app-capable`.
 - Ikon & komponen: `lucide-react` (dilarang emoji mentah), pola `@/Components/ui/*` + komponen mobile di `@/Components/Mobile/*`.
 
-### 6.3. Spesifikasi Mobile UI/UX (Mobile-Only) — Acuan React Native
-Portal karyawan **wajib 100% mobile-only**: tidak memakai `AppLayout.jsx` (sidebar desktop), tanpa tabel lebar, tanpa layout multi-kolom. Seluruh pengalaman meniru aplikasi native (installable PWA) dan menjadi **kontrak desain** untuk React Native.
+### 6.3. Spesifikasi UI/UX Browser Mobile-First
+
+Portal karyawan **wajib 100% mobile-only di browser**: tidak memakai `AppLayout.jsx` (sidebar desktop), tanpa tabel lebar, tanpa layout multi-kolom. Seluruh pengalaman meniru aplikasi mobile lewat PWA installable, dibuka di browser HP (Chrome/Safari).
 
 **Prinsip:**
 - Satu kolom, scroll vertikal, target sentuh ≥ 44px, font ≥ 14px.
@@ -186,11 +184,6 @@ Portal karyawan **wajib 100% mobile-only**: tidak memakai `AppLayout.jsx` (sideb
 
 **Komponen bersama** (`resources/js/Components/Mobile/*`): `AppShell`, `TabBar`, `AppBar`, `BottomSheet`, `Card`, `ListItem`, `PullToRefresh`, `Skeleton`, `EmptyState`, `AmountText` (format Rupiah), `StatusBadge`, `CameraCapture` (wajah), `GeofenceNotice`.
 
-**Kontrak untuk React Native** (agar tak rewrite):
-- Nama tab, path route, dan **bentuk payload API v1** (Fase 6) dibakukan di sini.
-- Komponen dipetakan ke padanan RN (`View`/`Text`/`FlatList`/`Modal`); token warna & spacing ikut `tailwind.config.js`.
-- Kamera/geolokasi lewat abstraksi service (web `getUserMedia` → RN `react-native-vision-camera` / `expo-location`).
-
 ### 6.4. Master Lokasi Kerja HCM (`hcm_locations`) — Mandiri untuk Absensi
 
 HCM memiliki master lokasi **sendiri dan mandiri** (tidak berbagi tabel dengan Purchasing). Tiap lokasi kerja (ruko/gudang/pabrik) menyimpan `latitude, longitude, radius_m, address, maps_url, geofence_enabled`.
@@ -203,9 +196,9 @@ HCM memiliki master lokasi **sendiri dan mandiri** (tidak berbagi tabel dengan P
 
 ---
 
-## 7. Absensi Biometrik: Wajah + Geofence + Anti-Fake GPS
+## 7. Absensi Biometrik: Wajah + Geofence
 
-Absensi karyawan wajib lolos **3 lapis verifikasi**, dengan lapis ke-4 sebagai jaring pengaman manusia.
+Absensi karyawan wajib lolos **2 lapis verifikasi**, dengan jaring pengaman manual HCM.
 
 ### 7.1. Arsitektur Verifikasi (Defense in Depth)
 
@@ -213,8 +206,7 @@ Absensi karyawan wajib lolos **3 lapis verifikasi**, dengan lapis ke-4 sebagai j
 | :---: | :--- | :--- | :--- |
 | **A** | Wajah + Liveness | Clock-in/out | Flag `face` |
 | **B** | Geofence lokasi | Clock-in/out | Flag `geo` |
-| **C** | Anti-Fake GPS / integritas device | Clock-in/out | Flag `integrity` |
-| **D** | Review manual HCM | Asinkron | Antrean verifikasi |
+| **C** | Review manual HCM | Asinkron | Antrean verifikasi |
 
 Aturan: **semua lulus → `VERIFIED`** (dihitung sah); ada yang gagal → **`PERLU_VERIFIKASI`** (`is_flagged = true`) dan masuk antrean HCM. Absen tidak ditolak mentah, tetapi tidak sah sampai diverifikasi.
 
@@ -223,7 +215,7 @@ Aturan: **semua lulus → `VERIFIED`** (dihitung sah); ada yang gagal → **`PER
 - **Enrollment** (sekali, saat onboarding / menu Profil): ambil 3–5 sampel → hitung *face embedding* di **on-device** (`face-api.js` / MediaPipe / TFJS). Yang dikirim & disimpan ke server hanya **embedding + thumbnail kecil**, bukan video. **Alur lengkap: §7.10.**
 - **Verifikasi**: kamera depan → deteksi wajah → **liveness challenge** (kedip / tengok kanan-kiri / senyum acak) → embedding + foto dikirim.
 - **Pencocokan**: server hitung *cosine similarity* vs embedding terdaftar; ambang mis. `>= 0.6` lulus. Simpan `face_match_score` & `liveness_score` untuk audit.
-- **Anti-spoof wajah**: liveness aktif (challenge gerak); RN nanti + deteksi tekstur/depth.
+- **Anti-spoof wajah**: liveness aktif (challenge gerak) + deteksi tekstur/kedalaman bila browser mendukung.
 - Kamera butuh HTTPS + `getUserMedia`; bila kamera tak tersedia → absen `PERLU_VERIFIKASI`.
 
 ### 7.3. Lapis B — Geofence Lokasi
@@ -232,39 +224,25 @@ Aturan: **semua lulus → `VERIFIED`** (dihitung sah); ada yang gagal → **`PER
 - Klien kirim `latitude, longitude, accuracy_m`. **Perhitungan jarak (Haversine) dilakukan server-side** → `distance_m`, `is_within_geofence`.
 - **Batas toleransi** = `radius_m` lokasi tsb. `distance_m > radius_m` → **GAGAL** (di luar wilayah).
 - Toleransi `accuracy_m` (mis. maks 50 m); akurasi buruk → flag. Waktu **server-authoritative**, bukan dari klien.
+- **Bukti pendukung server-side**: cross-check IP geolocation vs GPS dengan jarak wajar, deteksi *impossible travel* / lonjakan kecepatan, clock skew & timestamp server, serta audit foto selfie (thumbnail bukti lokasi) di antrean HCM.
+- **Device Binding (1 Akun = 1 Perangkat)** & **Shared Device Detection**: absen dari perangkat yang tidak cocok dengan `bound_device_id` otomatis kena flag `device_mismatch`; bila satu perangkat dipakai >1 akun pada hari yang sama, keduanya kena flag `shared_device` dan masuk antrean audit HCM.
 
-### 7.4. Lapis C — Anti-Fake GPS (GPS Spoofing)
-> Tidak ada solusi tunggal 100%. Gunakan **berlapis** dan naikkan bukti fisik. PWA **tidak bisa** membaca `isMockProvider`, sehingga sinyal tambahan jadi kunci di fase ini.
+### 7.4. Lapis C — Review Manual HCM
 
-| Teknik | PWA sekarang | React Native nanti | Kekuatan |
-| :--- | :---: | :---: | :---: |
-| Geofence divalidasi server | Ya | Ya | Sedang |
-| Cross-check IP geolocation vs GPS + jarak wajar | Ya | Ya | Sedang |
-| Deteksi *impossible travel* / lonjakan kecepatan | Ya (server) | Ya | Sedang |
-| Clock skew & timestamp server | Ya | Ya | Sedang |
-| **Audit Foto Selfie (thumbnail bukti lokasi)** di antrean HCM | **Ya** | Ya | **Sedang–Kuat** |
-| `Location.isFromMockProvider()` / `isMock` | Tidak | Ya | Kuat |
-| **Play Integrity API / Apple App Attest** (root/emulator/mock) | Tidak | Ya | **Sangat kuat** |
-| **BLE beacon** di pintu (opsional) | Tidak | Ya | **Sangat kuat** |
-
-**Gelombang 1 (PWA)**: gabungkan **Geofence + Cross-check IP + Deteksi Kecepatan + Audit Foto Selfie (thumbnail latar belakang lokasi)** (tanpa QR gerbang).
-**Gelombang 2 (RN)**: tambah mock-location detection + Play Integrity / App Attest + BLE opsional.
-
-**Anti-Titip Absen / Pinjam Akun (Berlaku di PWA & RN):**
-- **Verifikasi Wajah + Liveness (§7.2)**: mencegah orang lain absen memakai akun temannya karena wajah tidak cocok dengan `hcm_employee_face_profiles` (otomatis flag `face` → `PERLU_VERIFIKASI`).
-- **Device Binding (1 Akun = 1 HP)**: absen dari perangkat yang tidak cocok dengan `bound_device_id` otomatis ditolak atau kena flag `device_mismatch` (butuh reset perangkat oleh admin HCM bila ganti HP).
-- **Shared Device Detection**: bila 1 `device_fingerprint` dipakai absen oleh **> 1 `employee_id`** pada hari yang sama (login-logout bergantian di 1 HP), keduanya otomatis kena flag `shared_device` (`PERLU_VERIFIKASI`) dan masuk antrean audit HCM.
-- **Single Active Session**: login baru otomatis memutus sesi perangkat lama.
+- Absen yang gagal lapis A/B, atau yang memicu flag `device_mismatch` / `shared_device` / anomali lokasi, masuk **antrean verifikasi HCM** (`verification_status = PERLU_VERIFIKASI`).
+- HCM melihat bukti: skor wajah & liveness, jarak geofence, koordinat & akurasi, IP, foto selfie (thumbnail), dan riwayat perangkat.
+- Aksi HCM: **approve** (`VERIFIED`) atau **tolak** (tetap tidak sah), dengan catatan alasan; semua aksi tercatat via `ActivityLogger`.
+- Bila karyawan ganti perangkat, admin HCM melakukan **reset perangkat** (`bound_device_id`) agar dapat absen kembali.
 
 ### 7.5. Model Data Tambahan (Absensi)
 Kolom baru di `hcm_attendances` (berlaku **berangkat & pulang**):
-`check_in_lat, check_in_lng, check_in_accuracy_m, check_in_distance_m, check_in_method, check_in_face_score, check_in_liveness_score, check_out_lat, check_out_lng, check_out_accuracy_m, check_out_distance_m, check_out_method, check_out_face_score, check_out_liveness_score, early_leave_minutes, device_fingerprint, device_attest_status, ip_address, is_flagged, verification_status, verified_by, verified_at, flag_reasons (json)`.
+`check_in_lat, check_in_lng, check_in_accuracy_m, check_in_distance_m, check_in_method, check_in_face_score, check_in_liveness_score, check_out_lat, check_out_lng, check_out_accuracy_m, check_out_distance_m, check_out_method, check_out_face_score, check_out_liveness_score, early_leave_minutes, device_fingerprint, ip_address, is_flagged, verification_status, verified_by, verified_at, flag_reasons (json)`.
 
 ### 7.6. Alur Keputusan & Audit
 Berlaku identik untuk **absen berangkat** dan **absen pulang**:
 ```
 absen berangkat / absen pulang
-   → [A wajah+liveness] + [B geofence] + [C integritas]
+   → [A wajah+liveness] + [B geofence & bukti pendukung]
    ├─ semua lulus → VERIFIED (dihitung sah)
    └─ ada gagal   → PERLU_VERIFIKASI + is_flagged + flag_reasons
                        → antrean HCM (approve/tolak, pola existing)
@@ -279,7 +257,8 @@ absen berangkat / absen pulang
 - Sediakan hak akses & penghapusan data (termasuk saat offboarding).
 
 ### 7.8. Offline & Jaringan Buruk
-- Antrean lokal (IndexedDB PWA / SQLite RN), sinkron saat online.
+
+- Antrean lokal (IndexedDB PWA), sinkron saat online.
 - Timestamp tetap server-authoritative saat sinkron; tandai `synced_offline` untuk review.
 
 ### 7.9. Dinamika Shift & Aturan Telat (Dynamic Shift Resolution)
@@ -333,7 +312,7 @@ absen berangkat / absen pulang
 
 **Fallback (jangan *dead-end*):** bila kamera ditolak atau enroll gagal terus → sediakan jalur absensi alternatif via persetujuan HCM (tercatat), bukan memblokir total.
 
-**UI mobile:** `Mobile/Profile/FaceEnrollment` — stepper **Intro/Consent → Camera Guide (progress sampling) → Review → Success**; memakai `CameraCapture` + `GeofenceNotice`.
+**UI browser:** `Mobile/Profile/FaceEnrollment` — stepper **Intro/Consent → Camera Guide (progress sampling) → Review → Success**; memakai `CameraCapture` + `GeofenceNotice`.
 
 ---
 
@@ -343,8 +322,6 @@ absen berangkat / absen pulang
 | :--- | :--- | :--- |
 | `hcm_employees` | `+ user_id` (nullable, unique, FK `users`) | Tautan identitas login |
 | `users` | `+ must_change_password` (boolean) | Paksa ganti password default |
-| `personal_access_tokens` | buat (Sanctum) | Token API RN (Fase 6) |
-| `mobile_devices` | buat: `user_id, platform, fcm_token, last_seen_at` | Push native (Fase 6, opsional) |
 | `purchasing_order_proofs` | buat (opsional): `uuid, order_id, type, file_path, uploaded_by, notes` | Bila bukti perlu >1 dokumen (nota + invoice + transfer) |
 | `purchasing_master_options` | `+ latitude, longitude, radius_m, address, maps_url, geofence_enabled` (khusus kategori `location`) | Master lokasi **milik Purchasing sendiri** (terpisah dari HCM) — Purchasing §F |
 | `purchasing_orders` | `+ check_lat, check_lng, check_distance_m, location_check_status (LULUS/GAGAL/SKIPPED), location_checked_at` | Audit geofence purchasing (Purchasing §F) |
@@ -364,7 +341,7 @@ absen berangkat / absen pulang
 
 | Pilar | Standar Wajib |
 | :--- | :--- |
-| **Isolasi** | Kode baru di `app/Http/Controllers/Mobile/*`, `Api/V1/*`, `Services/Employee/*`, `resources/js/Pages/Mobile/*`. Tabel baru ber-prefix jelas. |
+| **Isolasi** | Kode baru di `app/Http/Controllers/Mobile/*`, `Services/Employee/*`, `resources/js/Pages/Mobile/*`. Tabel baru ber-prefix jelas. |
 | **Otorisasi Ketat (Zero IDOR)** | Semua query di-scope `currentEmployee->id`; route model binding + policy; larang akses lintas karyawan. |
 | **Non-ID Base URL** | Route key: `employee_code` (karyawan), `uuid` (cuti/exit-permit/lembur/payroll item), `po_number` (pengajuan purchasing). Zero raw DB ID. |
 | **Zero N+1** | Eager loading eksplisit, `withCount`/`withSum`, pagination ketat di semua listing. |
@@ -392,8 +369,8 @@ absen berangkat / absen pulang
 - [ ] Master lokasi kerja HCM ber-koordinat (`hcm_locations` + `hcm_employees.location_id`) + enrollment wajah (`hcm_employee_face_profiles`).
 - [ ] **ShiftResolver** (roster → default → company) + perhitungan telat/pulang cepat dinamis (§7.9).
 - [ ] **Perombakan shift** (`hcm_shift_change_requests`): ajukan → approve → tulis roster; tanpa approve tetap TELAT.
-- [ ] **Absen Berangkat & Absen Pulang** mandiri: **wajah + liveness + geofence + anti-fake GPS** (lihat §7) → `HcmAttendance`.
-- [ ] Bukti fisik gelombang 1: **Audit Foto Selfie (thumbnail)** + cross-check IP + deteksi *impossible travel* + deteksi `device_mismatch` & `shared_device` (anti-titip absen).
+- [ ] **Absen Berangkat & Absen Pulang** mandiri: **wajah + liveness + geofence** (lihat §7) → `HcmAttendance`.
+- [ ] Bukti pendukung: **Audit Foto Selfie (thumbnail)** + cross-check IP + deteksi *impossible travel* + deteksi `device_mismatch` & `shared_device` (anti-titip absen).
 - [ ] Alur `PERLU_VERIFIKASI` + antrean review/approve HCM.
 - [ ] Riwayat harian + kalender bulanan absen.
 - [ ] Ajukan Cuti/Izin/Sakit + unggah lampiran, riwayat, batal saat pending.
@@ -422,13 +399,12 @@ absen berangkat / absen pulang
 - [ ] `npm run build` bersih (exit code 0).
 - **Lulus**: seluruh test hijau, tanpa akses lintas karyawan.
 
-### FASE 6 — API v1 (Sanctum) & Persiapan React Native
-- [ ] `routes/api.php` + `Api/V1` controllers (reuse service Fase 2–4).
-- [ ] Login token (ID Karyawan / `employee_code`) + `change-password`, expiry & revoke.
-- [ ] Endpoint mobile: beranda, absensi, cuti, gate pass, payroll, pengajuan, bukti, notifikasi.
-- [ ] Keamanan absensi native: `isFromMockProvider`, Play Integrity API / App Attest, BLE (lihat §7.4).
-- [ ] `mobile_devices` + push (FCM) opsional.
-- **Lulus**: API v1 teruji (Postman/Feature test) siap dikonsumsi React Native tanpa mengubah domain.
+### FASE 6 — Optimasi PWA / Browser
+
+- [ ] Optimasi offline browser dengan IndexedDB dan sinkronisasi saat online.
+- [ ] WebAuthn/passkey browser sebagai opsi login ulang dengan biometrik perangkat.
+- [ ] Hardening service worker, cache policy, dan keamanan upload kamera/lokasi.
+- [ ] **Lulus**: portal PWA teruji di browser desktop dan browser mobile, tanpa codebase aplikasi mobile terpisah.
 
 ---
 
@@ -437,11 +413,11 @@ absen berangkat / absen pulang
 | Fase | Lingkup | Deliverable Utama | Progres | Gerbang |
 | :---: | :--- | :--- | :---: | :---: |
 | **1** | Identitas & Kerangka Portal | user_id link, role karyawan, provisioning, `/app/login`, **MobileLayout mobile-only (bottom nav) + Beranda widget absen** | **0%** | BELUM |
-| **2** | HR Self-Service | Absensi biometrik (wajah+geofence+anti-spoof), Cuti/Izin, Gate Pass, Lembur, Uang Makan | **0%** | BELUM |
+| **2** | HR Self-Service | Absensi biometrik (wajah+geofence), Cuti/Izin, Gate Pass, Lembur, Uang Makan | **0%** | BELUM |
 | **3** | Payroll, Reward & Notifikasi | Slip payroll, reward, inbox notif | **0%** | BELUM |
 | **4** | Purchasing & Bukti | Pengajuan + tracking + unggah bukti + settlement | **0%** | BELUM |
 | **5** | Hardening & QA | Zero N+1 audit, feature test, build bersih | **0%** | BELUM |
-| **6** | API v1 (Sanctum) | routes/api.php, endpoints RN, device token | **0%** | BELUM |
+| **6** | Optimasi PWA / Browser | Offline IndexedDB, WebAuthn, service worker hardening | **0%** | BELUM |
 
 ---
 
@@ -451,7 +427,7 @@ absen berangkat / absen pulang
 | :--- | :--- | :--- | :--- |
 | **v1.0** — 14 Okt 2026 | AI Agent & Developer | Audit codebase HCM & Purchasing; penyusunan roadmap Mobile Employee Self-Service; keputusan PWA → React Native, login portal terpisah, password default NIK. | Status Progres: 0%. |
 | **v1.1** — 14 Okt 2026 | AI Agent & Developer | Tambah §7 Absensi Biometrik (wajah + geofence + anti-fake GPS berlapis), model data keamanan absensi, serta kepatuhan UU PDP. | Status Progres: 0%. |
-| **v1.2** — 14 Okt 2026 | AI Agent & Developer | Pisah **Absen Berangkat & Absen Pulang** (keduanya ber-lapis verifikasi); widget absen di Beranda; tambah §6.3 Spesifikasi **Mobile-Only UI** (bottom nav ala app) sebagai acuan React Native. | Status Progres: 0%. |
+| **v1.2** — 14 Okt 2026 | AI Agent & Developer | Pisah **Absen Berangkat & Absen Pulang** (keduanya ber-lapis verifikasi); widget absen di Beranda; tambah §6.3 Spesifikasi **Mobile-Only UI** (bottom nav ala app). | Status Progres: 0%. |
 | **v1.3** — 14 Okt 2026 | AI Agent & Developer | Tambah §7.9 **Dinamika Shift & Aturan Telat**: telat dihitung dari shift efektif (roster→default→company); absen di luar shift tanpa perombakan disetujui = TELAT; tabel `hcm_shift_change_requests`. | Status Progres: 0%. |
 | **v1.4** — 14 Okt 2026 | AI Agent & Developer | Hapus opsi NFC **dan ketergantungan Wi-Fi kantor** (kurang relevan). Anti-fake GPS fokus pada QR dinamis gerbang + geofence + cross-check IP + integritas device. | Status Progres: 0%. |
 | **v1.5** — 14 Okt 2026 | AI Agent & Developer | Tambah §6.4 **Validasi Lokasi Ruko/Gudang (Geofence + Peta)**: koordinat + radius toleransi pada `purchasing_master_options`, service Haversine bersama, status **GAGAL** bila di luar toleransi; selaras Purchasing §F. | Status Progres: 0%. |
@@ -461,6 +437,7 @@ absen berangkat / absen pulang
 | **v1.9** — 27 Nov 2026 | AI Agent & Developer | **Standardisasi ID Karyawan**: Identitas login & password default diseragamkan memakai **ID Karyawan** (`employee_code` berformat full numeric `YYYYNNNN`, bukan NIK KTP), selaras dengan modul HCM. | Status Progres: 0%. |
 | **v1.10** — 27 Nov 2026 | AI Agent & Developer | **Anti-Titip Absen / Pinjam Akun**: Tambah **Device Binding (1 Akun = 1 HP)** (`bound_device_id`), **Shared Device Detection** (flag `shared_device` bila 1 HP dipakai >1 akun), dan **Single Active Session** pada §5.3, §7.4, §7.5, §8, dan §10. | Status Progres: 0%. |
 | **v1.11** — 27 Nov 2026 | AI Agent & Developer | **Hapus QR Dinamis di Gerbang**: Hilangkan syarat scan QR TOTP 30 detik di gerbang pada fase PWA (§7.4, §10), digantikan **Audit Foto Selfie (thumbnail)** + geofence + IP + deteksi kecepatan + device binding. | Status Progres: 0%. |
+| **v1.12** — 11 Des 2026 | AI Agent & Developer | **Fokus PWA/Browser saja**: hapus rencana React Native, API v1/Sanctum, `routes/api.php`, `Api/V1/*`, `mobile_devices`, dan tabel token; portal berjalan di browser mobile via PWA installable. | Status Progres: 0%. |
 
 ---
 
