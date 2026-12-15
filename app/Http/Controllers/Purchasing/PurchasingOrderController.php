@@ -193,7 +193,7 @@ class PurchasingOrderController extends Controller
         $vendors = PurchasingVendor::where('is_active', true)
             ->with('primaryContact')
             ->orderBy('name')
-            ->get(['id', 'uuid', 'vendor_code', 'name', 'category', 'phone', 'term_days']);
+            ->get(['id', 'uuid', 'vendor_code', 'name', 'category', 'default_top_days as term_days']);
 
         $itemCategories = PurchasingMasterOption::getCategoryModels('item_category');
         $itemNames = $this->getDynamicItemNames();
@@ -272,7 +272,7 @@ class PurchasingOrderController extends Controller
         $vendors = PurchasingVendor::where('is_active', true)
             ->with('primaryContact')
             ->orderBy('name')
-            ->get(['id', 'uuid', 'vendor_code', 'name', 'category', 'phone', 'term_days']);
+            ->get(['id', 'uuid', 'vendor_code', 'name', 'category', 'default_top_days as term_days']);
 
         $itemCategories = PurchasingMasterOption::getCategoryModels('item_category');
         $itemNames = $this->getDynamicItemNames();
