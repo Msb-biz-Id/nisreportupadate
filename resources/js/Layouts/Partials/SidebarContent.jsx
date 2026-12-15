@@ -483,6 +483,16 @@ function buildMenu(user, reportsList = []) {
             });
         }
 
+        // Inventaris Material Khusus: Kain Putih, Kain Warna, Kertas, Tinta (Fase 5)
+        if (user?.is_superadmin || hasPermission(user, 'purchasing.manage-materials') || user?.roles?.includes('admin_purchasing') || user?.roles?.includes('staff_purchasing')) {
+            purchasingItems.push({
+                name: 'Stok Material Khusus',
+                href: route('purchasing.materials.index'),
+                icon: Layers,
+                active: route().current('purchasing.materials.*'),
+            });
+        }
+
         // Direktori Supplier / Vendor (Fase 1)
         if (user?.is_superadmin || hasPermission(user, 'purchasing.manage-vendors') || user?.roles?.includes('admin_purchasing') || user?.roles?.includes('staff_purchasing')) {
             purchasingItems.push({
@@ -490,6 +500,16 @@ function buildMenu(user, reportsList = []) {
                 href: route('purchasing.vendors.index'),
                 icon: Building2,
                 active: route().current('purchasing.vendors.*'),
+            });
+        }
+
+        // Laporan Performa Pengadaan & Rekapitulasi Biaya Divisi (Fase 5)
+        if (user?.is_superadmin || hasPermission(user, 'purchasing.export-reports') || user?.roles?.includes('admin_purchasing') || user?.roles?.includes('staff_purchasing')) {
+            purchasingItems.push({
+                name: 'Laporan Pengadaan',
+                href: route('purchasing.reports.index'),
+                icon: BarChart3,
+                active: route().current('purchasing.reports.*'),
             });
         }
 
