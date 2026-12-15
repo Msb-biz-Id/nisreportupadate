@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Purchasing;
 
 use App\Exports\Purchasing\PurchasingReportExport;
 use App\Http\Controllers\Controller;
+use App\Models\Hcm\HcmEmployee;
 use App\Models\Hcm\HcmMasterOption;
 use App\Models\Purchasing\PurchasingMasterOption;
 use App\Models\Purchasing\PurchasingOrder;
@@ -28,6 +29,7 @@ class PurchasingReportController extends Controller
         $department = $request->input('department');
         $division = $request->input('division');
         $locationId = $request->input('location_id');
+        $requesterEmployeeId = $request->input('requester_employee_id');
         $orderType = $request->input('order_type', 'ALL');
 
         // Normalisasi tanggal berdasarkan period
@@ -42,7 +44,7 @@ class PurchasingReportController extends Controller
             $dateTo = now()->endOfYear()->toDateString();
         }
 
-        $query = PurchasingOrder::with(['vendor', 'location', 'payments'])
+        $query = PurchasingOrder::with(['vendor', 'location', 'payments', 'requester:id,employee_code,name,department,division'])
             ->where('status', '!=', 'CANCELLED');
 
         if (!empty($dateFrom)) {
@@ -62,6 +64,9 @@ class PurchasingReportController extends Controller
         }
         if (!empty($locationId)) {
             $query->where('location_id', $locationId);
+        }
+        if (!empty($requesterEmployeeId)) {
+            $query->where('requester_employee_id', $requesterEmployeeId);
         }
 
         $allOrders = $query->orderByDesc('transaction_date')->get();
@@ -114,6 +119,31 @@ class PurchasingReportController extends Controller
             ];
         })->values()->sortByDesc('total_spending')->values()->all();
 
+        // 3b. Rekapitulasi per Karyawan / Perorangan (Pemohon)
+        $employeeGroups = $allOrders->groupBy(function ($item) {
+            if (!empty($item->requester_employee_id)) {
+                return 'emp:' . $item->requester_employee_id;
+            }
+            return 'name:' . mb_strtolower(trim($item->requester_name ?: 'Tanpa Pemohon'));
+        })->map(function ($items) use ($totalSpending) {
+            $first = $items->first();
+            $opex = (float) $items->where('order_type', 'OPEX')->sum('grand_total');
+            $capex = (float) $items->where('order_type', 'CAPEX')->sum('grand_total');
+            $total = $opex + $capex;
+
+            return [
+                'employee_code' => $first?->requester?->employee_code ?: '-',
+                'employee_name' => $first?->requester?->name ?: ($first?->requester_name ?: 'Tanpa Pemohon'),
+                'department' => $first?->department ?: ($first?->requester?->department ?: '-'),
+                'division' => $first?->division ?: ($first?->requester?->division ?: '-'),
+                'total_opex' => $opex,
+                'total_capex' => $capex,
+                'total_spending' => $total,
+                'order_count' => $items->count(),
+                'percentage' => $totalSpending > 0 ? round(($total / $totalSpending) * 100, 1) : 0,
+            ];
+        })->values()->sortByDesc('total_spending')->values()->all();
+
         // 4. Rekapitulasi per Lokasi Ruko
         $locGroups = $allOrders->groupBy(function ($item) {
             return $item->location?->name ?: 'Pusat / Head Office';
@@ -157,17 +187,22 @@ class PurchasingReportController extends Controller
         $locations = PurchasingMasterOption::byCategory('lokasi')->select(['id', 'name', 'code'])->get();
         $departments = class_exists(HcmMasterOption::class) ? HcmMasterOption::getDepartmentsWithCodes() : [];
         $divisions = class_exists(HcmMasterOption::class) ? HcmMasterOption::getOptions('divisi') : [];
+        $employees = HcmEmployee::where('is_active', true)
+            ->orderBy('name')
+            ->get(['id', 'employee_code', 'name', 'department']);
 
         return Inertia::render('Purchasing/Reports/Index', [
             'summary' => $summary,
             'dept_breakdown' => $deptGroups,
             'div_breakdown' => $divGroups,
+            'employee_breakdown' => $employeeGroups,
             'loc_breakdown' => $locGroups,
             'top_vendors' => $topVendors,
             'recent_orders' => $recentOrders,
             'locations' => $locations,
             'departments' => $departments,
             'divisions' => $divisions,
+            'employees' => $employees,
             'filters' => [
                 'period' => $period,
                 'date_from' => $dateFrom,
@@ -175,6 +210,7 @@ class PurchasingReportController extends Controller
                 'department' => $department,
                 'division' => $division,
                 'location_id' => $locationId,
+                'requester_employee_id' => $requesterEmployeeId,
                 'order_type' => $orderType,
             ],
         ]);
@@ -200,7 +236,7 @@ class PurchasingReportController extends Controller
     {
         $filters = $this->buildFilterPayload($request);
 
-        $query = PurchasingOrder::with(['vendor', 'location', 'payments'])
+        $query = PurchasingOrder::with(['vendor', 'location', 'payments', 'requester:id,employee_code,name,department,division'])
             ->where('status', '!=', 'CANCELLED');
 
         if (!empty($filters['date_from'])) {
@@ -220,6 +256,9 @@ class PurchasingReportController extends Controller
         }
         if (!empty($filters['location_id'])) {
             $query->where('location_id', $filters['location_id']);
+        }
+        if (!empty($filters['requester_employee_id'])) {
+            $query->where('requester_employee_id', $filters['requester_employee_id']);
         }
 
         $orders = $query->orderByDesc('transaction_date')->get();
@@ -279,6 +318,7 @@ class PurchasingReportController extends Controller
             'department' => $request->input('department'),
             'division' => $request->input('division'),
             'location_id' => $request->input('location_id'),
+            'requester_employee_id' => $request->input('requester_employee_id'),
         ];
     }
 }

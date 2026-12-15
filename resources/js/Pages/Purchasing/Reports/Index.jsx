@@ -30,6 +30,7 @@ import {
     Building2,
     Store,
     Users,
+    UserCheck,
     Wallet,
     CreditCard,
     AlertCircle,
@@ -41,12 +42,14 @@ export default function ReportsIndex({
     summary = {},
     dept_breakdown = [],
     div_breakdown = [],
+    employee_breakdown = [],
     loc_breakdown = [],
     top_vendors = [],
     recent_orders = [],
     locations = [],
     departments = [],
     divisions = [],
+    employees = [],
     filters = {},
 }) {
     const [period, setPeriod] = useState(filters?.period || 'this_month');
@@ -55,6 +58,7 @@ export default function ReportsIndex({
     const [department, setDepartment] = useState(filters?.department || '');
     const [division, setDivision] = useState(filters?.division || '');
     const [locationId, setLocationId] = useState(filters?.location_id ? String(filters.location_id) : '');
+    const [requesterEmployeeId, setRequesterEmployeeId] = useState(filters?.requester_employee_id ? String(filters.requester_employee_id) : '');
     const [orderType, setOrderType] = useState(filters?.order_type || 'ALL');
     const [activeTab, setActiveTab] = useState('dept');
 
@@ -68,6 +72,7 @@ export default function ReportsIndex({
                 department: department || undefined,
                 division: division || undefined,
                 location_id: locationId || undefined,
+                requester_employee_id: requesterEmployeeId || undefined,
                 order_type: orderType !== 'ALL' ? orderType : undefined,
             },
             { preserveState: true, preserveScroll: true }
@@ -81,6 +86,7 @@ export default function ReportsIndex({
         setDepartment('');
         setDivision('');
         setLocationId('');
+        setRequesterEmployeeId('');
         setOrderType('ALL');
         router.get(route('purchasing.reports.index'), {}, { preserveState: false });
     };
@@ -93,6 +99,7 @@ export default function ReportsIndex({
             department,
             division,
             location_id: locationId,
+            requester_employee_id: requesterEmployeeId,
             order_type: orderType,
         });
         window.open(`${route('purchasing.reports.export.excel')}?${params.toString()}`, '_blank');
@@ -106,6 +113,7 @@ export default function ReportsIndex({
             department,
             division,
             location_id: locationId,
+            requester_employee_id: requesterEmployeeId,
             order_type: orderType,
         });
         window.open(`${route('purchasing.reports.export.pdf')}?${params.toString()}`, '_blank');
@@ -211,6 +219,85 @@ export default function ReportsIndex({
             meta: { title: 'Total Akumulasi Biaya', cellClassName: 'text-right font-mono text-xs font-bold' },
             header: ({ column }) => <DataTableColumnHeader column={column} title="Total Akumulasi Biaya" className="justify-end" />,
             cell: ({ row }) => <span className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100">{formatRupiah(row.original.total_spending)}</span>,
+        },
+    ], []);
+
+    const employeeColumns = useMemo(() => [
+        {
+            accessorKey: 'employee_name',
+            size: 210,
+            minSize: 170,
+            meta: { title: 'Karyawan / Pemohon' },
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Karyawan / Pemohon" />,
+            cell: ({ row }) => (
+                <div>
+                    <div className="font-medium text-slate-800 dark:text-slate-200">{row.original.employee_name}</div>
+                    {row.original.employee_code && row.original.employee_code !== '-' && (
+                        <div className="text-[11px] font-mono text-slate-400">{row.original.employee_code}</div>
+                    )}
+                </div>
+            ),
+        },
+        {
+            accessorKey: 'department',
+            size: 160,
+            minSize: 130,
+            meta: { title: 'Departemen / Divisi' },
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Departemen / Divisi" />,
+            cell: ({ row }) => (
+                <div className="text-xs">
+                    <div className="text-slate-700 dark:text-slate-300">{row.original.department}</div>
+                    <div className="text-slate-400">{row.original.division}</div>
+                </div>
+            ),
+        },
+        {
+            accessorKey: 'total_opex',
+            size: 150,
+            minSize: 130,
+            meta: { title: 'Biaya Operasional', cellClassName: 'text-right font-mono text-xs' },
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Biaya Operasional" className="justify-end" />,
+            cell: ({ row }) => <span className="font-mono text-xs text-blue-600 dark:text-blue-400">{formatRupiah(row.original.total_opex)}</span>,
+        },
+        {
+            accessorKey: 'total_capex',
+            size: 150,
+            minSize: 130,
+            meta: { title: 'Pengadaan Aset', cellClassName: 'text-right font-mono text-xs' },
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Pengadaan Aset" className="justify-end" />,
+            cell: ({ row }) => <span className="font-mono text-xs text-purple-600 dark:text-purple-400">{formatRupiah(row.original.total_capex)}</span>,
+        },
+        {
+            accessorKey: 'total_spending',
+            size: 160,
+            minSize: 140,
+            meta: { title: 'Total Belanja', cellClassName: 'text-right font-mono text-xs font-bold' },
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Total Belanja" className="justify-end" />,
+            cell: ({ row }) => <span className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100">{formatRupiah(row.original.total_spending)}</span>,
+        },
+        {
+            accessorKey: 'order_count',
+            size: 110,
+            minSize: 90,
+            meta: { title: 'Jumlah PO', cellClassName: 'text-center' },
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Jumlah PO" className="justify-center" />,
+            cell: ({ row }) => <Badge variant="outline" className="text-xs font-semibold">{row.original.order_count} PO</Badge>,
+        },
+        {
+            id: 'percentage',
+            size: 130,
+            minSize: 110,
+            accessorFn: (row) => row.percentage ?? 0,
+            meta: { title: 'Porsi (%)', cellClassName: 'text-right' },
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Porsi (%)" className="justify-end" />,
+            cell: ({ row }) => (
+                <div className="flex items-center justify-end gap-2">
+                    <div className="w-14 bg-slate-100 dark:bg-slate-800 h-2 rounded-full overflow-hidden">
+                        <div className="bg-emerald-500 h-full rounded-full" style={{ width: `${Math.min(100, row.original.percentage)}%` }} />
+                    </div>
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 min-w-8">{row.original.percentage}%</span>
+                </div>
+            ),
         },
     ], []);
 
@@ -485,6 +572,24 @@ export default function ReportsIndex({
                                 </select>
                             </div>
 
+                            <div>
+                                <label className="text-xs font-medium text-slate-600 dark:text-slate-400 block mb-1.5">
+                                    Karyawan / Pemohon
+                                </label>
+                                <select
+                                    value={requesterEmployeeId}
+                                    onChange={(e) => setRequesterEmployeeId(e.target.value)}
+                                    className="w-full h-9 text-xs rounded-xl border-slate-300 dark:border-slate-700 dark:bg-slate-950 focus:ring-emerald-500"
+                                >
+                                    <option value="">Semua Karyawan</option>
+                                    {employees && employees.map((emp) => (
+                                        <option key={emp.id} value={String(emp.id)}>
+                                            {emp.name}{emp.employee_code ? ` (${emp.employee_code})` : ''}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+
                             <div className="flex items-end gap-2">
                                 <Button
                                     onClick={handleFilter}
@@ -626,6 +731,17 @@ export default function ReportsIndex({
                         Per Divisi
                     </button>
                     <button
+                        onClick={() => setActiveTab('employee')}
+                        className={`pb-3 px-4 text-sm font-semibold border-b-2 transition-colors flex items-center gap-2 ${
+                            activeTab === 'employee'
+                                ? 'border-emerald-600 text-emerald-600 dark:border-emerald-400 dark:text-emerald-400'
+                                : 'border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+                        }`}
+                    >
+                        <UserCheck className="w-4 h-4" />
+                        Per Karyawan
+                    </button>
+                    <button
                         onClick={() => setActiveTab('loc')}
                         className={`pb-3 px-4 text-sm font-semibold border-b-2 transition-colors flex items-center gap-2 ${
                             activeTab === 'loc'
@@ -704,6 +820,29 @@ export default function ReportsIndex({
                                 emptyMessage="Tidak ada data divisi pada periode ini."
                             />
 
+                        </CardContent>
+                    </Card>
+                )}
+
+                {/* Tab 2b: Perorangan / Karyawan */}
+                {activeTab === 'employee' && (
+                    <Card className="border border-slate-200 dark:border-slate-800 shadow-sm">
+                        <CardHeader className="px-6 py-4 border-b border-slate-100 dark:border-slate-800">
+                            <CardTitle className="text-base font-semibold">
+                                Rekapitulasi Pengeluaran per Karyawan (Perorangan)
+                            </CardTitle>
+                            <CardDescription className="text-xs">
+                                Akumulasi pengajuan pengadaan Opex & Capex berdasarkan masing-masing karyawan pemohon
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent className="p-0">
+                            <DataTable
+                                columns={employeeColumns}
+                                data={employee_breakdown}
+                                searchPlaceholder="Cari nama karyawan..."
+                                exportFileName={`Rekap_Karyawan_${period}`}
+                                emptyMessage="Tidak ada data pengajuan karyawan pada periode ini."
+                            />
                         </CardContent>
                     </Card>
                 )}
