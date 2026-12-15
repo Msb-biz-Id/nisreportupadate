@@ -11,10 +11,22 @@ export default function Login({ status, canResetPassword, turnstile }) {
     const turnstileEnabled = turnstile?.enabled && turnstile?.site_key;
     const turnstileRef = useRef(null);
 
-    const [showSplash, setShowSplash] = useState(true);
+    const [showSplash, setShowSplash] = useState(() => {
+        try {
+            return sessionStorage.getItem('protrack_splash_shown') !== '1';
+        } catch {
+            return true;
+        }
+    });
 
     useEffect(() => {
         if (!showSplash) return;
+
+        try {
+            sessionStorage.setItem('protrack_splash_shown', '1');
+        } catch {
+            // Ignore storage errors in restricted browsing modes
+        }
 
         const timeline = createTimeline({
             onComplete: () => {
@@ -77,6 +89,10 @@ export default function Login({ status, canResetPassword, turnstile }) {
             duration: 600,
             ease: 'inOutQuad'
         });
+
+        return () => {
+            timeline?.pause?.();
+        };
     }, []);
 
     const { data, setData, post, processing, errors, reset } = useForm({

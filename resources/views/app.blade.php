@@ -80,6 +80,8 @@
             });
 
             if ('serviceWorker' in navigator) {
+                const hadController = Boolean(navigator.serviceWorker.controller);
+
                 window.addEventListener('load', () => {
                     navigator.serviceWorker.register('/sw.js')
                         .then((reg) => {
@@ -102,7 +104,7 @@
 
                 let refreshing = false;
                 navigator.serviceWorker.addEventListener('controllerchange', () => {
-                    if (!refreshing) {
+                    if (hadController && !refreshing) {
                         refreshing = true;
                         window.location.reload();
                     }
