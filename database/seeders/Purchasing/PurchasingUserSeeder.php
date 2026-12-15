@@ -60,6 +60,6 @@ class PurchasingUserSeeder extends Seeder
             $staffPurchasing->brands()->sync($brandSync);
         }
 
-        $this->command?->info("Akun Purchasing berhasil dibuat / diperbarui: purchasing@nisgroup.id (Password: password)");
+        $this->command?->info("Akun Purchasing berhasil dibuat / diperbarui: purchasing@nisgroup.id & staff.purchasing@nisgroup.id (Password: password123)");
     }
 }

@@ -150,6 +150,15 @@ export default function Login({ status, canResetPassword, turnstile }) {
             borderHover: 'hover:border-teal-300 hover:bg-teal-50/60',
         },
         {
+            role: 'Staff Purchasing',
+            desc: 'Order, Aset, & Stok Bahan',
+            email: 'staff.purchasing@nisgroup.id',
+            password: 'password123',
+            icon: '📦',
+            badgeClass: 'bg-cyan-600 text-white',
+            borderHover: 'hover:border-cyan-300 hover:bg-cyan-50/60',
+        },
+        {
             role: 'Owner / Direksi',
             desc: 'Akses Ringkasan Eksekutif',
             email: 'owner@nisreport.local',
