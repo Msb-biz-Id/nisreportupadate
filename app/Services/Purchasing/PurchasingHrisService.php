@@ -48,7 +48,6 @@ class PurchasingHrisService
         return HcmEmployee::where('is_active', true)
             ->select([
                 'id',
-                'uuid',
                 'employee_code',
                 'name',
                 'department',

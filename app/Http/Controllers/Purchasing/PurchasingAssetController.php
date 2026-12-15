@@ -30,7 +30,7 @@ class PurchasingAssetController extends Controller
     public function index(Request $request): Response
     {
         $query = PurchasingAsset::with([
-            'picEmployee:id,uuid,employee_code,name,department,division,position',
+            'picEmployee:id,employee_code,name,department,division,position',
             'order:id,uuid,po_number,grand_total',
             'vendor:id,uuid,vendor_code,name',
             'mutations' => function ($q) {
@@ -129,7 +129,7 @@ class PurchasingAssetController extends Controller
     public function show(Request $request, PurchasingAsset $asset): JsonResponse|RedirectResponse
     {
         $asset->load([
-            'picEmployee:id,uuid,employee_code,name,department,division,position',
+            'picEmployee:id,employee_code,name,department,division,position',
             'order:id,uuid,po_number,grand_total,transaction_date',
             'vendor:id,uuid,vendor_code,name',
             'mutations' => function ($q) {
