@@ -118,7 +118,12 @@ class PurchasingAssetController extends Controller
      */
     public function store(StorePurchasingAssetRequest $request): RedirectResponse
     {
-        $asset = $this->assetService->quickRegister($request->validated(), $request->user());
+        $asset = $this->assetService->quickRegister(
+            $request->validated(),
+            $request->user(),
+            $request->file('product_photos', []),
+            $request->file('receipt_photo')
+        );
 
         return redirect()->back()->with('success', "Aset baru {$asset->asset_code} ({$asset->asset_name}) berhasil didaftarkan.");
     }
@@ -188,7 +193,13 @@ class PurchasingAssetController extends Controller
      */
     public function update(UpdatePurchasingAssetRequest $request, PurchasingAsset $asset): RedirectResponse
     {
-        $this->assetService->completeRegistration($asset, $request->validated(), $request->user());
+        $this->assetService->completeRegistration(
+            $asset,
+            $request->validated(),
+            $request->user(),
+            $request->file('product_photos', []),
+            $request->file('receipt_photo')
+        );
 
         return redirect()->back()->with('success', "Data fisik aset {$asset->asset_code} berhasil dilengkapi dan disinkronkan.");
     }

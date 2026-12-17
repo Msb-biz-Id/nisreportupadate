@@ -34,6 +34,11 @@ class StorePurchasingAssetRequest extends FormRequest
             'serial_number' => ['nullable', 'string', 'max:100'],
             'warranty_duration' => ['nullable', 'string', 'max:50'],
             'warranty_expires_at' => ['nullable', 'date'],
+            'receipt_number' => ['nullable', 'string', 'max:100'],
+            'warranty_code' => ['nullable', 'string', 'max:100'],
+            'product_photos' => ['nullable', 'array', 'max:10'],
+            'product_photos.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'receipt_photo' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ];
     }
@@ -45,6 +50,12 @@ class StorePurchasingAssetRequest extends FormRequest
             'category_code.required' => 'Kategori aset resmi wajib dipilih.',
             'department.required' => 'Departemen penanggung jawab wajib dipilih.',
             'acquisition_cost.numeric' => 'Biaya perolehan harus berupa nominal angka valid.',
+            'product_photos.max' => 'Maksimal upload 10 foto produk sekaligus.',
+            'product_photos.*.image' => 'Semua file foto produk harus berupa gambar.',
+            'product_photos.*.mimes' => 'Foto produk harus berformat JPG, JPEG, PNG, atau WEBP.',
+            'product_photos.*.max' => 'Ukuran masing-masing foto produk maksimal 5 MB.',
+            'receipt_photo.mimes' => 'Foto nota/kwitansi harus berformat JPG, JPEG, PNG, WEBP, atau PDF.',
+            'receipt_photo.max' => 'Ukuran foto nota/kwitansi maksimal 5 MB.',
         ];
     }
 }

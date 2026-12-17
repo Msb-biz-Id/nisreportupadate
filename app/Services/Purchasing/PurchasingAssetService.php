@@ -12,7 +12,10 @@ use App\Models\User;
 use App\Services\ActivityLogger;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 class PurchasingAssetService
@@ -23,10 +26,16 @@ class PurchasingAssetService
 
     /**
      * Registrasi Aset Tahap 1: Quick Registration.
+     *
+     * @param  array<int, UploadedFile>  $productPhotos
      */
-    public function quickRegister(array $data, ?User $user = null): PurchasingAsset
-    {
-        return DB::transaction(function () use ($data, $user) {
+    public function quickRegister(
+        array $data,
+        ?User $user = null,
+        array $productPhotos = [],
+        ?UploadedFile $receiptPhoto = null
+    ): PurchasingAsset {
+        return DB::transaction(function () use ($data, $user, $productPhotos, $receiptPhoto) {
             $purchaseDate = !empty($data['purchase_date']) ? Carbon::parse($data['purchase_date']) : Carbon::today();
             $deptName = $data['department'] ?? 'Umum';
             $deptCode = $data['department_code'] ?? $this->codeService->resolveDepartmentCode($deptName);
@@ -77,11 +86,21 @@ class PurchasingAssetService
                 'acquisition_cost' => (float) ($data['acquisition_cost'] ?? 0.00),
                 'warranty_duration' => $data['warranty_duration'] ?? null,
                 'warranty_expires_at' => $data['warranty_expires_at'] ?? null,
+                'receipt_number' => $data['receipt_number'] ?? null,
+                'warranty_code' => $data['warranty_code'] ?? null,
                 'serial_number' => $data['serial_number'] ?? null,
                 'barcode_qr_code' => $data['barcode_qr_code'] ?? $codeResult['asset_code'],
                 'status' => 'ACTIVE',
                 'notes' => $data['notes'] ?? null,
             ]);
+
+            $storedFiles = $this->storeAssetFiles($asset, $productPhotos, $receiptPhoto);
+            if (!empty($storedFiles['product_photos']) || !empty($storedFiles['receipt_photo_path'])) {
+                $asset->update(array_filter([
+                    'product_photos' => !empty($storedFiles['product_photos']) ? $storedFiles['product_photos'] : null,
+                    'receipt_photo_path' => $storedFiles['receipt_photo_path'],
+                ], fn ($val) => $val !== null));
+            }
 
             ActivityLogger::log(
                 'create',
@@ -96,10 +115,17 @@ class PurchasingAssetService
 
     /**
      * Registrasi Aset Tahap 2: Deep Registration (Lengkapi spesifikasi fisik, serial number, garansi, dll).
+     *
+     * @param  array<int, UploadedFile>  $productPhotos
      */
-    public function completeRegistration(PurchasingAsset $asset, array $data, ?User $user = null): PurchasingAsset
-    {
-        return DB::transaction(function () use ($asset, $data) {
+    public function completeRegistration(
+        PurchasingAsset $asset,
+        array $data,
+        ?User $user = null,
+        array $productPhotos = [],
+        ?UploadedFile $receiptPhoto = null
+    ): PurchasingAsset {
+        return DB::transaction(function () use ($asset, $data, $productPhotos, $receiptPhoto) {
             $updates = [
                 'registration_stage' => 'COMPLETED',
             ];
@@ -119,6 +145,12 @@ class PurchasingAssetService
             if (array_key_exists('warranty_expires_at', $data)) {
                 $updates['warranty_expires_at'] = $data['warranty_expires_at'];
             }
+            if (array_key_exists('receipt_number', $data)) {
+                $updates['receipt_number'] = $data['receipt_number'];
+            }
+            if (array_key_exists('warranty_code', $data)) {
+                $updates['warranty_code'] = $data['warranty_code'];
+            }
             if (array_key_exists('location_id', $data)) {
                 $updates['location_id'] = $data['location_id'];
             }
@@ -132,6 +164,34 @@ class PurchasingAssetService
                 $updates['pic_employee_id'] = $data['pic_employee_id'];
                 $emp = HcmEmployee::find($data['pic_employee_id']);
                 $updates['pic_employee_name'] = $emp?->name;
+            }
+
+            // Kelola daftar foto produk (hapus parsial + tambah foto baru)
+            $existingPhotos = is_array($asset->product_photos) ? $asset->product_photos : [];
+            $removedPhotos = is_array($data['removed_product_photos'] ?? null) ? $data['removed_product_photos'] : [];
+
+            if (!empty($removedPhotos)) {
+                foreach ($removedPhotos as $removePath) {
+                    if (is_string($removePath) && in_array($removePath, $existingPhotos, true)) {
+                        if (Storage::disk('public')->exists($removePath)) {
+                            Storage::disk('public')->delete($removePath);
+                        }
+                    }
+                }
+                $existingPhotos = array_values(array_diff($existingPhotos, $removedPhotos));
+            }
+
+            $storedFiles = $this->storeAssetFiles($asset, $productPhotos, $receiptPhoto);
+
+            if (!empty($storedFiles['product_photos']) || !empty($removedPhotos)) {
+                $updates['product_photos'] = array_values(array_merge($existingPhotos, $storedFiles['product_photos']));
+            }
+
+            if (!empty($storedFiles['receipt_photo_path'])) {
+                if ($asset->receipt_photo_path && Storage::disk('public')->exists($asset->receipt_photo_path)) {
+                    Storage::disk('public')->delete($asset->receipt_photo_path);
+                }
+                $updates['receipt_photo_path'] = $storedFiles['receipt_photo_path'];
             }
 
             $asset->update($updates);
@@ -289,5 +349,51 @@ class PurchasingAssetService
             ->get(['code as category_code', 'name as category_name']);
 
         return $masterCategories->toArray();
+    }
+
+    /**
+     * Tentukan nama folder direktori penyimpanan yang aman berdasarkan nama aset.
+     */
+    protected function resolveAssetFolder(PurchasingAsset $asset): string
+    {
+        $slug = Str::slug((string) $asset->asset_name);
+
+        return $slug !== '' ? $slug : 'asset-' . ($asset->id ?? 'item');
+    }
+
+    /**
+     * Simpan file foto produk (multi-upload) dan foto nota/kwitansi ke folder nama aset.
+     *
+     * @param  array<int, UploadedFile>  $productPhotos
+     * @return array{product_photos: array<int, string>, receipt_photo_path: ?string}
+     */
+    protected function storeAssetFiles(
+        PurchasingAsset $asset,
+        array $productPhotos = [],
+        ?UploadedFile $receiptPhoto = null
+    ): array {
+        $folder = $this->resolveAssetFolder($asset);
+        $baseDir = "purchasing/assets/{$folder}";
+        $storedProducts = [];
+
+        foreach ($productPhotos as $idx => $file) {
+            if ($file instanceof UploadedFile && $file->isValid()) {
+                $ext = $file->getClientOriginalExtension() ?: 'jpg';
+                $filename = time() . "_{$idx}_" . Str::random(6) . ".{$ext}";
+                $storedProducts[] = $file->storeAs("{$baseDir}/products", $filename, 'public');
+            }
+        }
+
+        $storedReceipt = null;
+        if ($receiptPhoto instanceof UploadedFile && $receiptPhoto->isValid()) {
+            $ext = $receiptPhoto->getClientOriginalExtension() ?: 'jpg';
+            $filename = time() . '_nota_' . Str::random(6) . ".{$ext}";
+            $storedReceipt = $receiptPhoto->storeAs("{$baseDir}/receipts", $filename, 'public');
+        }
+
+        return [
+            'product_photos' => $storedProducts,
+            'receipt_photo_path' => $storedReceipt,
+        ];
     }
 }

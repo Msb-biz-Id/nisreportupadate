@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useForm } from '@inertiajs/react';
-import { X, Plus, Sparkles, Building2, User, DollarSign, Calendar, Save } from 'lucide-react';
+import { X, Plus, Sparkles, Save, ShieldCheck, Camera, Receipt, Eye, Trash2, FileText } from 'lucide-react';
+import AssetPhotoPreviewModal from './AssetPhotoPreviewModal';
 
 export default function CreateAssetModal({ 
     isOpen, 
@@ -16,6 +17,9 @@ export default function CreateAssetModal({
 
     const [suggestions, setSuggestions] = useState([]);
     const [isSuggesting, setIsSuggesting] = useState(false);
+    const [productPreviews, setProductPreviews] = useState([]);
+    const [receiptPreview, setReceiptPreview] = useState(null);
+    const [previewModal, setPreviewModal] = useState({ open: false, photos: [], index: 0, title: '' });
 
     const form = useForm({
         asset_name: '',
@@ -32,7 +36,19 @@ export default function CreateAssetModal({
         acquisition_cost: '',
         specification: '',
         notes: '',
+        receipt_number: '',
+        warranty_code: '',
+        warranty_expires_at: '',
+        product_photos: [],
+        receipt_photo: null,
     });
+
+    useEffect(() => {
+        return () => {
+            productPreviews.forEach((p) => URL.revokeObjectURL(p.url));
+            if (receiptPreview?.url) URL.revokeObjectURL(receiptPreview.url);
+        };
+    }, []);
 
     // Smart Suggestion Debounce saat mengetik nama barang
     useEffect(() => {
@@ -80,11 +96,65 @@ export default function CreateAssetModal({
         setSuggestions([]);
     };
 
+    const handleProductPhotosChange = (e) => {
+        const files = Array.from(e.target.files || []);
+        if (!files.length) return;
+
+        const newPreviews = files.map((file) => ({
+            url: URL.createObjectURL(file),
+            title: file.name,
+        }));
+
+        const mergedFiles = [...(form.data.product_photos || []), ...files].slice(0, 10);
+        const mergedPreviews = [...productPreviews, ...newPreviews].slice(0, 10);
+
+        form.setData('product_photos', mergedFiles);
+        setProductPreviews(mergedPreviews);
+        e.target.value = '';
+    };
+
+    const handleRemoveProductPhoto = (index) => {
+        const target = productPreviews[index];
+        if (target?.url) URL.revokeObjectURL(target.url);
+
+        form.setData(
+            'product_photos',
+            (form.data.product_photos || []).filter((_, i) => i !== index)
+        );
+        setProductPreviews((prev) => prev.filter((_, i) => i !== index));
+    };
+
+    const handleReceiptPhotoChange = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+
+        if (receiptPreview?.url) URL.revokeObjectURL(receiptPreview.url);
+
+        form.setData('receipt_photo', file);
+        setReceiptPreview({
+            url: URL.createObjectURL(file),
+            title: file.name,
+            isPdf: file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf'),
+        });
+        e.target.value = '';
+    };
+
+    const handleRemoveReceiptPhoto = () => {
+        if (receiptPreview?.url) URL.revokeObjectURL(receiptPreview.url);
+        form.setData('receipt_photo', null);
+        setReceiptPreview(null);
+    };
+
     const handleSubmit = (e) => {
         e.preventDefault();
         form.post(route('purchasing.assets.store'), {
+            forceFormData: true,
             preserveScroll: true,
             onSuccess: () => {
+                productPreviews.forEach((p) => URL.revokeObjectURL(p.url));
+                if (receiptPreview?.url) URL.revokeObjectURL(receiptPreview.url);
+                setProductPreviews([]);
+                setReceiptPreview(null);
                 form.reset();
                 onClose();
             }
@@ -93,7 +163,7 @@ export default function CreateAssetModal({
 
     return (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="w-full max-w-xl bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="w-full max-w-2xl max-h-[90vh] flex flex-col bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
                 {/* Header */}
                 <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/50">
                     <div className="flex items-center gap-2.5">
@@ -110,7 +180,7 @@ export default function CreateAssetModal({
                     </button>
                 </div>
 
-                <form onSubmit={handleSubmit} className="p-5 space-y-4">
+                <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto">
                     {/* Nama Barang & Smart Suggestion Engine */}
                     <div>
                         <div className="flex items-center justify-between mb-1">
@@ -344,6 +414,186 @@ export default function CreateAssetModal({
                         />
                     </div>
 
+                    {/* Section Khusus: Informasi Garansi & Bukti Pembelian */}
+                    <div className="p-4 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-900/50 space-y-3">
+                        <div className="flex items-center gap-2">
+                            <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                            <div>
+                                <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                                    Informasi Garansi Produk &amp; Bukti Pembelian
+                                </h4>
+                                <p className="text-[11px] text-slate-500">
+                                    Foto akan tersimpan otomatis di folder berdasarkan nama aset.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                    Nomor Nota
+                                </label>
+                                <input
+                                    type="text"
+                                    placeholder="No. bukti pembelian..."
+                                    value={form.data.receipt_number}
+                                    onChange={(e) => form.setData('receipt_number', e.target.value)}
+                                    className="w-full text-xs rounded-lg border-slate-300 dark:border-slate-700 dark:bg-slate-800"
+                                />
+                                {form.errors.receipt_number && (
+                                    <p className="text-[11px] text-rose-500 mt-1">{form.errors.receipt_number}</p>
+                                )}
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                    Kode Garansi
+                                </label>
+                                <input
+                                    type="text"
+                                    placeholder="Kode / registrasi garansi..."
+                                    value={form.data.warranty_code}
+                                    onChange={(e) => form.setData('warranty_code', e.target.value)}
+                                    className="w-full text-xs rounded-lg border-slate-300 dark:border-slate-700 dark:bg-slate-800"
+                                />
+                                {form.errors.warranty_code && (
+                                    <p className="text-[11px] text-rose-500 mt-1">{form.errors.warranty_code}</p>
+                                )}
+                            </div>
+
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                    Tanggal Maksimal Garansi
+                                </label>
+                                <input
+                                    type="date"
+                                    value={form.data.warranty_expires_at}
+                                    onChange={(e) => form.setData('warranty_expires_at', e.target.value)}
+                                    className="w-full text-xs rounded-lg border-slate-300 dark:border-slate-700 dark:bg-slate-800"
+                                />
+                                {form.errors.warranty_expires_at && (
+                                    <p className="text-[11px] text-rose-500 mt-1">{form.errors.warranty_expires_at}</p>
+                                )}
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                            {/* Multi Upload Foto Produk */}
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                    Foto Produk (Bisa &gt; 1 foto)
+                                </label>
+                                <label className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-indigo-400 cursor-pointer text-xs text-slate-600 dark:text-slate-300 transition">
+                                    <Camera className="w-4 h-4 text-indigo-500" />
+                                    <span>Tambah Foto Produk ({productPreviews.length}/10)</span>
+                                    <input
+                                        type="file"
+                                        multiple
+                                        accept="image/jpeg,image/png,image/webp"
+                                        onChange={handleProductPhotosChange}
+                                        className="hidden"
+                                    />
+                                </label>
+                                {(form.errors.product_photos || form.errors['product_photos.0']) && (
+                                    <p className="text-[11px] text-rose-500 mt-1">
+                                        {form.errors.product_photos || form.errors['product_photos.0']}
+                                    </p>
+                                )}
+
+                                {productPreviews.length > 0 && (
+                                    <div className="grid grid-cols-4 gap-2 mt-2">
+                                        {productPreviews.map((p, idx) => (
+                                            <div key={idx} className="relative group aspect-square rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-white">
+                                                <img
+                                                    src={p.url}
+                                                    alt={p.title}
+                                                    className="w-full h-full object-cover cursor-pointer"
+                                                    onClick={() => setPreviewModal({ open: true, photos: productPreviews, index: idx, title: 'Foto Produk' })}
+                                                />
+                                                <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center gap-1">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setPreviewModal({ open: true, photos: productPreviews, index: idx, title: 'Foto Produk' })}
+                                                        className="p-1 rounded bg-white/90 text-slate-800 hover:bg-white"
+                                                        title="Lihat Foto"
+                                                    >
+                                                        <Eye className="w-3 h-3" />
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleRemoveProductPhoto(idx)}
+                                                        className="p-1 rounded bg-rose-600 text-white hover:bg-rose-700"
+                                                        title="Hapus"
+                                                    >
+                                                        <Trash2 className="w-3 h-3" />
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Upload Foto Nota / Kwitansi */}
+                            <div>
+                                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                    Foto Nota / Kwitansi
+                                </label>
+                                <label className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-emerald-400 cursor-pointer text-xs text-slate-600 dark:text-slate-300 transition">
+                                    <Receipt className="w-4 h-4 text-emerald-500" />
+                                    <span>{receiptPreview ? 'Ganti Foto Nota' : 'Upload Nota / Kwitansi'}</span>
+                                    <input
+                                        type="file"
+                                        accept="image/jpeg,image/png,image/webp,application/pdf"
+                                        onChange={handleReceiptPhotoChange}
+                                        className="hidden"
+                                    />
+                                </label>
+                                {form.errors.receipt_photo && (
+                                    <p className="text-[11px] text-rose-500 mt-1">{form.errors.receipt_photo}</p>
+                                )}
+
+                                {receiptPreview && (
+                                    <div className="mt-2 flex items-center justify-between gap-2 p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900">
+                                        <div className="flex items-center gap-2 min-w-0">
+                                            {receiptPreview.isPdf ? (
+                                                <FileText className="w-6 h-6 text-rose-500 shrink-0" />
+                                            ) : (
+                                                <img
+                                                    src={receiptPreview.url}
+                                                    alt={receiptPreview.title}
+                                                    className="w-9 h-9 rounded object-cover border cursor-pointer shrink-0"
+                                                    onClick={() => setPreviewModal({ open: true, photos: [receiptPreview], index: 0, title: 'Foto Nota / Kwitansi' })}
+                                                />
+                                            )}
+                                            <span className="text-[11px] text-slate-700 dark:text-slate-300 truncate">{receiptPreview.title}</span>
+                                        </div>
+                                        <div className="flex items-center gap-1 shrink-0">
+                                            {!receiptPreview.isPdf && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setPreviewModal({ open: true, photos: [receiptPreview], index: 0, title: 'Foto Nota / Kwitansi' })}
+                                                    className="p-1 text-indigo-600 hover:bg-indigo-50 rounded"
+                                                    title="Lihat Foto"
+                                                >
+                                                    <Eye className="w-3.5 h-3.5" />
+                                                </button>
+                                            )}
+                                            <button
+                                                type="button"
+                                                onClick={handleRemoveReceiptPhoto}
+                                                className="p-1 text-rose-600 hover:bg-rose-50 rounded"
+                                                title="Hapus"
+                                            >
+                                                <Trash2 className="w-3.5 h-3.5" />
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+
                     <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2">
                         <button
                             type="button"
@@ -363,6 +613,14 @@ export default function CreateAssetModal({
                     </div>
                 </form>
             </div>
+
+            <AssetPhotoPreviewModal
+                isOpen={previewModal.open}
+                onClose={() => setPreviewModal((prev) => ({ ...prev, open: false }))}
+                photos={previewModal.photos}
+                initialIndex={previewModal.index}
+                title={previewModal.title}
+            />
         </div>
     );
 }

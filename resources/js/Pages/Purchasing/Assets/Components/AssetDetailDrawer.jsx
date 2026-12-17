@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useForm, router } from '@inertiajs/react';
 import { 
     X, 
@@ -18,9 +18,14 @@ import {
     Wrench,
     Plus,
     DollarSign,
-    ExternalLink
+    ExternalLink,
+    Camera,
+    Receipt,
+    Eye,
+    Trash2
 } from 'lucide-react';
 import { formatDate, formatDateTime, formatRupiah } from '@/lib/utils';
+import AssetPhotoPreviewModal from './AssetPhotoPreviewModal';
 
 export default function AssetDetailDrawer({ 
     asset, 
@@ -34,6 +39,10 @@ export default function AssetDetailDrawer({
     if (!isOpen || !asset) return null;
 
     const [activeTab, setActiveTab] = useState(asset.registration_stage === 'QUICK_REGISTERED' ? 'deep_reg' : 'overview');
+    const [previewModal, setPreviewModal] = useState({ open: false, photos: [], index: 0, title: '' });
+    const [newProductPreviews, setNewProductPreviews] = useState([]);
+    const [newReceiptPreview, setNewReceiptPreview] = useState(null);
+    const [isSavingDeep, setIsSavingDeep] = useState(false);
 
     const deepForm = useForm({
         specification: asset.specification || '',
@@ -41,20 +50,102 @@ export default function AssetDetailDrawer({
         barcode_qr_code: asset.barcode_qr_code || asset.asset_code,
         warranty_duration: asset.warranty_duration || '',
         warranty_expires_at: asset.warranty_expires_at || '',
+        receipt_number: asset.receipt_number || '',
+        warranty_code: asset.warranty_code || '',
+        product_photos: [],
+        removed_product_photos: [],
+        receipt_photo: null,
         location_id: asset.location_id || '',
         pic_employee_id: asset.pic_employee_id || '',
         unit: asset.unit || 'Unit',
         notes: asset.notes || '',
     });
 
+    useEffect(() => {
+        deepForm.setData({
+            specification: asset.specification || '',
+            serial_number: asset.serial_number || '',
+            barcode_qr_code: asset.barcode_qr_code || asset.asset_code,
+            warranty_duration: asset.warranty_duration || '',
+            warranty_expires_at: asset.warranty_expires_at || '',
+            receipt_number: asset.receipt_number || '',
+            warranty_code: asset.warranty_code || '',
+            product_photos: [],
+            removed_product_photos: [],
+            receipt_photo: null,
+            location_id: asset.location_id || '',
+            pic_employee_id: asset.pic_employee_id || '',
+            unit: asset.unit || 'Unit',
+            notes: asset.notes || '',
+        });
+        setNewProductPreviews([]);
+        setNewReceiptPreview(null);
+    }, [asset.id]);
+
+    const existingProductPhotos = (asset.product_photo_urls || []).filter(
+        (p) => !(deepForm.data.removed_product_photos || []).includes(p.path)
+    );
+    const isReceiptPdf = (url) => typeof url === 'string' && url.toLowerCase().includes('.pdf');
+
+    const handleDeepProductPhotosChange = (e) => {
+        const files = Array.from(e.target.files || []);
+        if (!files.length) return;
+        const previews = files.map((file) => ({ url: URL.createObjectURL(file), title: file.name }));
+        deepForm.setData('product_photos', [...(deepForm.data.product_photos || []), ...files].slice(0, 10));
+        setNewProductPreviews((prev) => [...prev, ...previews].slice(0, 10));
+        e.target.value = '';
+    };
+
+    const handleRemoveNewProductPhoto = (idx) => {
+        if (newProductPreviews[idx]?.url) URL.revokeObjectURL(newProductPreviews[idx].url);
+        deepForm.setData('product_photos', (deepForm.data.product_photos || []).filter((_, i) => i !== idx));
+        setNewProductPreviews((prev) => prev.filter((_, i) => i !== idx));
+    };
+
+    const handleToggleRemoveExistingPhoto = (path) => {
+        const current = deepForm.data.removed_product_photos || [];
+        if (!current.includes(path)) {
+            deepForm.setData('removed_product_photos', [...current, path]);
+        }
+    };
+
+    const handleDeepReceiptChange = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        if (newReceiptPreview?.url) URL.revokeObjectURL(newReceiptPreview.url);
+        deepForm.setData('receipt_photo', file);
+        setNewReceiptPreview({
+            url: URL.createObjectURL(file),
+            title: file.name,
+            isPdf: file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf'),
+        });
+        e.target.value = '';
+    };
+
     const handleDeepSubmit = (e) => {
         e.preventDefault();
-        deepForm.put(route('purchasing.assets.update', asset.asset_code), {
-            preserveScroll: true,
-            onSuccess: () => {
-                setActiveTab('overview');
+        setIsSavingDeep(true);
+        router.post(
+            route('purchasing.assets.update', asset.asset_code),
+            {
+                _method: 'put',
+                ...deepForm.data,
+            },
+            {
+                forceFormData: true,
+                preserveScroll: true,
+                onSuccess: () => {
+                    newProductPreviews.forEach((p) => URL.revokeObjectURL(p.url));
+                    if (newReceiptPreview?.url) URL.revokeObjectURL(newReceiptPreview.url);
+                    setNewProductPreviews([]);
+                    setNewReceiptPreview(null);
+                    setActiveTab('overview');
+                },
+                onFinish: () => {
+                    setIsSavingDeep(false);
+                },
             }
-        });
+        );
     };
 
     const [isAddingMaintenance, setIsAddingMaintenance] = useState(false);
@@ -246,17 +337,117 @@ export default function AssetDetailDrawer({
                                     </div>
                                     <div className="grid grid-cols-2 gap-4 pt-3 border-t border-slate-100 dark:border-slate-700/50">
                                         <div>
+                                            <span className="text-[11px] text-slate-400">Nomor Nota:</span>
+                                            <p className="text-xs font-medium font-mono text-slate-800 dark:text-slate-200 mt-0.5">
+                                                {asset.receipt_number || '-'}
+                                            </p>
+                                        </div>
+                                        <div>
+                                            <span className="text-[11px] text-slate-400">Kode Garansi:</span>
+                                            <p className="text-xs font-medium font-mono text-slate-800 dark:text-slate-200 mt-0.5">
+                                                {asset.warranty_code || '-'}
+                                            </p>
+                                        </div>
+                                        <div>
                                             <span className="text-[11px] text-slate-400">Durasi Garansi:</span>
                                             <p className="text-xs font-medium text-slate-800 dark:text-slate-200 mt-0.5">
                                                 {asset.warranty_duration || '-'}
                                             </p>
                                         </div>
                                         <div>
-                                            <span className="text-[11px] text-slate-400">Berlaku Sampai:</span>
+                                            <span className="text-[11px] text-slate-400">Tanggal Maksimal Garansi:</span>
                                             <p className="text-xs font-medium text-slate-800 dark:text-slate-200 mt-0.5 flex items-center gap-1">
                                                 <Calendar className="w-3.5 h-3.5 text-slate-400" />
                                                 {asset.warranty_expires_at ? formatDate(asset.warranty_expires_at) : '-'}
                                             </p>
+                                        </div>
+                                    </div>
+
+                                    {/* Galeri Foto Produk & Foto Nota */}
+                                    <div className="pt-3 border-t border-slate-100 dark:border-slate-700/50 space-y-3">
+                                        <div>
+                                            <span className="text-[11px] text-slate-400 block mb-1.5">
+                                                Foto Produk ({(asset.product_photo_urls || []).length})
+                                            </span>
+                                            {(asset.product_photo_urls || []).length > 0 ? (
+                                                <div className="grid grid-cols-4 gap-2">
+                                                    {asset.product_photo_urls.map((p, idx) => (
+                                                        <button
+                                                            key={p.path}
+                                                            type="button"
+                                                            onClick={() =>
+                                                                setPreviewModal({
+                                                                    open: true,
+                                                                    photos: asset.product_photo_urls.map((item, i) => ({
+                                                                        url: item.url,
+                                                                        title: `${asset.asset_name} — Foto ${i + 1}`,
+                                                                    })),
+                                                                    index: idx,
+                                                                    title: asset.asset_name,
+                                                                })
+                                                            }
+                                                            className="relative group aspect-square rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900"
+                                                        >
+                                                            <img
+                                                                src={p.url}
+                                                                alt={`${asset.asset_name} ${idx + 1}`}
+                                                                className="w-full h-full object-cover group-hover:scale-105 transition duration-200"
+                                                            />
+                                                            <div className="absolute inset-0 bg-slate-900/35 opacity-0 group-hover:opacity-100 transition flex items-center justify-center">
+                                                                <Eye className="w-4 h-4 text-white" />
+                                                            </div>
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            ) : (
+                                                <p className="text-xs text-slate-400 italic">Belum ada foto produk.</p>
+                                            )}
+                                        </div>
+
+                                        <div>
+                                            <span className="text-[11px] text-slate-400 block mb-1.5">Foto Nota / Kwitansi</span>
+                                            {asset.receipt_photo_url ? (
+                                                isReceiptPdf(asset.receipt_photo_url) ? (
+                                                    <a
+                                                        href={asset.receipt_photo_url}
+                                                        target="_blank"
+                                                        rel="noreferrer"
+                                                        className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline"
+                                                    >
+                                                        <FileText className="w-4 h-4 text-rose-500" />
+                                                        Lihat Dokumen Nota (PDF)
+                                                        <ExternalLink className="w-3 h-3" />
+                                                    </a>
+                                                ) : (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setPreviewModal({
+                                                                open: true,
+                                                                photos: [{ url: asset.receipt_photo_url, title: `Nota / Kwitansi — ${asset.asset_name}` }],
+                                                                index: 0,
+                                                                title: 'Foto Nota / Kwitansi',
+                                                            })
+                                                        }
+                                                        className="relative group inline-flex items-center gap-2.5 p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:border-indigo-400 transition"
+                                                    >
+                                                        <img
+                                                            src={asset.receipt_photo_url}
+                                                            alt="Nota Pembelian"
+                                                            className="w-12 h-12 rounded object-cover border border-slate-200 dark:border-slate-700"
+                                                        />
+                                                        <div className="text-left">
+                                                            <div className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                                                                <Eye className="w-3.5 h-3.5 text-indigo-500" />
+                                                                Lihat Foto Nota
+                                                            </div>
+                                                            <div className="text-[10px] text-slate-400">Klik untuk perbesar</div>
+                                                        </div>
+                                                    </button>
+                                                )
+                                            ) : (
+                                                <p className="text-xs text-slate-400 italic">Belum ada foto nota/kwitansi.</p>
+                                            )}
                                         </div>
                                     </div>
                                 </div>
@@ -382,6 +573,29 @@ export default function AssetDetailDrawer({
 
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
+                                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Nomor Nota</label>
+                                    <input
+                                        type="text"
+                                        value={deepForm.data.receipt_number}
+                                        onChange={(e) => deepForm.setData('receipt_number', e.target.value)}
+                                        placeholder="No. bukti pembelian..."
+                                        className="w-full text-xs rounded-lg border-slate-300 dark:border-slate-700 dark:bg-slate-800"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Kode Garansi</label>
+                                    <input
+                                        type="text"
+                                        value={deepForm.data.warranty_code}
+                                        onChange={(e) => deepForm.setData('warranty_code', e.target.value)}
+                                        placeholder="Kode / registrasi garansi..."
+                                        className="w-full text-xs rounded-lg border-slate-300 dark:border-slate-700 dark:bg-slate-800"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3">
+                                <div>
                                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Durasi Garansi</label>
                                     <input
                                         type="text"
@@ -392,13 +606,107 @@ export default function AssetDetailDrawer({
                                     />
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Tanggal Habis Garansi</label>
+                                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Tanggal Maksimal Garansi</label>
                                     <input
                                         type="date"
                                         value={deepForm.data.warranty_expires_at}
                                         onChange={(e) => deepForm.setData('warranty_expires_at', e.target.value)}
                                         className="w-full text-xs rounded-lg border-slate-300 dark:border-slate-700 dark:bg-slate-800"
                                     />
+                                </div>
+                            </div>
+
+                            {/* Kelola Multi-Foto Produk & Foto Nota */}
+                            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-700/60 space-y-3">
+                                <div>
+                                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                        Foto Produk (Bisa &gt; 1 foto)
+                                    </label>
+                                    <label className="flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-indigo-400 cursor-pointer text-xs text-slate-600 dark:text-slate-300 transition">
+                                        <Camera className="w-4 h-4 text-indigo-500" />
+                                        <span>Tambah Foto Produk</span>
+                                        <input
+                                            type="file"
+                                            multiple
+                                            accept="image/jpeg,image/png,image/webp"
+                                            onChange={handleDeepProductPhotosChange}
+                                            className="hidden"
+                                        />
+                                    </label>
+
+                                    {(existingProductPhotos.length > 0 || newProductPreviews.length > 0) && (
+                                        <div className="grid grid-cols-4 gap-2 mt-2">
+                                            {existingProductPhotos.map((p, idx) => (
+                                                <div key={p.path} className="relative group aspect-square rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-white">
+                                                    <img
+                                                        src={p.url}
+                                                        alt={`Foto ${idx + 1}`}
+                                                        className="w-full h-full object-cover cursor-pointer"
+                                                        onClick={() =>
+                                                            setPreviewModal({
+                                                                open: true,
+                                                                photos: existingProductPhotos.map((item, i) => ({
+                                                                    url: item.url,
+                                                                    title: `${asset.asset_name} — Foto ${i + 1}`,
+                                                                })),
+                                                                index: idx,
+                                                                title: asset.asset_name,
+                                                            })
+                                                        }
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleToggleRemoveExistingPhoto(p.path)}
+                                                        className="absolute top-1 right-1 p-1 rounded bg-rose-600 text-white opacity-0 group-hover:opacity-100 transition"
+                                                        title="Hapus foto ini"
+                                                    >
+                                                        <Trash2 className="w-3 h-3" />
+                                                    </button>
+                                                </div>
+                                            ))}
+                                            {newProductPreviews.map((p, idx) => (
+                                                <div key={`new-${idx}`} className="relative group aspect-square rounded-lg overflow-hidden border-2 border-indigo-400 bg-white">
+                                                    <img
+                                                        src={p.url}
+                                                        alt={p.title}
+                                                        className="w-full h-full object-cover cursor-pointer"
+                                                        onClick={() =>
+                                                            setPreviewModal({
+                                                                open: true,
+                                                                photos: newProductPreviews,
+                                                                index: idx,
+                                                                title: 'Foto Baru',
+                                                            })
+                                                        }
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleRemoveNewProductPhoto(idx)}
+                                                        className="absolute top-1 right-1 p-1 rounded bg-rose-600 text-white opacity-0 group-hover:opacity-100 transition"
+                                                        title="Batal tambah"
+                                                    >
+                                                        <Trash2 className="w-3 h-3" />
+                                                    </button>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                        Foto Nota / Kwitansi
+                                    </label>
+                                    <label className="flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-emerald-400 cursor-pointer text-xs text-slate-600 dark:text-slate-300 transition">
+                                        <Receipt className="w-4 h-4 text-emerald-500" />
+                                        <span>{asset.receipt_photo_url || newReceiptPreview ? 'Ganti Foto Nota / Kwitansi' : 'Upload Nota / Kwitansi'}</span>
+                                        <input
+                                            type="file"
+                                            accept="image/jpeg,image/png,image/webp,application/pdf"
+                                            onChange={handleDeepReceiptChange}
+                                            className="hidden"
+                                        />
+                                    </label>
                                 </div>
                             </div>
 
@@ -451,11 +759,11 @@ export default function AssetDetailDrawer({
                             <div className="pt-2 flex justify-end">
                                 <button
                                     type="submit"
-                                    disabled={deepForm.processing}
+                                    disabled={isSavingDeep}
                                     className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold shadow-sm flex items-center gap-1.5 disabled:opacity-50"
                                 >
                                     <Save className="w-4 h-4" />
-                                    Simpan & Selesaikan Pendaftaran
+                                    Simpan &amp; Selesaikan Pendaftaran
                                 </button>
                             </div>
                         </form>
@@ -720,6 +1028,14 @@ export default function AssetDetailDrawer({
                     )}
                 </div>
             </div>
+
+            <AssetPhotoPreviewModal
+                isOpen={previewModal.open}
+                onClose={() => setPreviewModal((prev) => ({ ...prev, open: false }))}
+                photos={previewModal.photos}
+                initialIndex={previewModal.index}
+                title={previewModal.title}
+            />
         </div>
     );
 }

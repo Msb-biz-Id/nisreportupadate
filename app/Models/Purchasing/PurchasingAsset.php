@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -85,10 +86,19 @@ class PurchasingAsset extends Model
         'acquisition_cost',
         'warranty_duration',
         'warranty_expires_at',
+        'receipt_number',
+        'warranty_code',
+        'product_photos',
+        'receipt_photo_path',
         'serial_number',
         'barcode_qr_code',
         'status',
         'notes',
+    ];
+
+    protected $appends = [
+        'product_photo_urls',
+        'receipt_photo_url',
     ];
 
     protected static function booted(): void
@@ -122,7 +132,36 @@ class PurchasingAsset extends Model
             'received_date' => 'date:Y-m-d',
             'warranty_expires_at' => 'date:Y-m-d',
             'acquisition_cost' => 'decimal:2',
+            'product_photos' => 'array',
         ];
+    }
+
+    /**
+     * Daftar URL foto produk beserta relative path untuk manajemen hapus parsial.
+     *
+     * @return array<int, array{path: string, url: string}>
+     */
+    public function getProductPhotoUrlsAttribute(): array
+    {
+        $photos = is_array($this->product_photos) ? $this->product_photos : [];
+
+        return collect($photos)
+            ->filter(fn ($path) => is_string($path) && $path !== '')
+            ->values()
+            ->map(fn (string $path) => [
+                'path' => $path,
+                'url' => Storage::disk('public')->url($path),
+            ])
+            ->all();
+    }
+
+    public function getReceiptPhotoUrlAttribute(): ?string
+    {
+        if (empty($this->receipt_photo_path)) {
+            return null;
+        }
+
+        return Storage::disk('public')->url($this->receipt_photo_path);
     }
 
     public function order(): BelongsTo
