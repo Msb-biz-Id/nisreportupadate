@@ -1064,7 +1064,7 @@ export default function OrderPreview({ order, can, dp_info = null, printings = [
                                     </Button>
                                 )}
 
-                                {order.status_po === 'sudah_dikirim' && (user?.roles?.includes('admin_brand') || user?.roles?.includes('owner') || user?.roles?.includes('superadmin')) && (
+                                {order.status_po === 'sudah_dikirim' && (user?.roles?.includes('admin_brand') || user?.roles?.includes('admin_reseller') || user?.roles?.includes('owner') || user?.roles?.includes('superadmin')) && (
                                     <Button
                                         onClick={completeOrder}
                                         size="sm"

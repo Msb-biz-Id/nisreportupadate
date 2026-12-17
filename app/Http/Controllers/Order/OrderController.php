@@ -1044,8 +1044,8 @@ class OrderController extends Controller
         $this->guardBrandOwnership($request, $order);
 
         $user = $request->user();
-        if (!$user->hasRole(['admin_brand', 'owner', 'superadmin'])) {
-            return back()->with('error', 'Hanya Admin Brand yang dapat menyelesaikan pesanan.');
+        if (!$user->hasRole(['admin_brand', 'admin_reseller', 'owner', 'superadmin'])) {
+            return back()->with('error', 'Hanya Admin Brand atau Admin Reseller yang dapat menyelesaikan pesanan.');
         }
 
         if ($order->status_po !== 'sudah_dikirim') {
