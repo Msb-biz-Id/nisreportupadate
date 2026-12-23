@@ -81,7 +81,7 @@ export default function ApplicantsIndex({
 
     // Form 1-Klik Konversi ke Karyawan
     const convertForm = useForm({
-        employment_status: 'Probation',
+        employment_status: 'Trainee (Probation)',
         job_level: 'Staff',
         department: '',
         position: '',
@@ -155,8 +155,9 @@ export default function ApplicantsIndex({
 
     const openConvertModal = (app) => {
         setSelectedApplicant(app);
+        const defaultTrainingStatus = dropdowns.employment_statuses?.find((s) => /trainee|probation|training/i.test(s)) || 'Trainee (Probation)';
         convertForm.setData({
-            employment_status: dropdowns.employment_statuses?.[0] || 'Probation',
+            employment_status: defaultTrainingStatus,
             job_level: dropdowns.job_levels?.[0] || 'Staff',
             department: app.job_posting?.department || dropdowns.departments?.[0] || 'Produksi',
             position: app.job_posting?.position || dropdowns.positions?.[0] || 'Operator',

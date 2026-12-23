@@ -316,9 +316,23 @@ class HcmRecruitmentController extends Controller
             'rejection_reason' => ['nullable', 'string'],
         ]);
 
-        $applicant->update($validated);
+        $newEmployee = DB::transaction(function () use ($applicant, $validated) {
+            $applicant->update($validated);
+
+            if ($validated['status'] === 'ACCEPTED' && !$applicant->converted_employee_id) {
+                return $this->convertApplicantToEmployee($applicant);
+            }
+
+            return null;
+        });
 
         ActivityLogger::log('update', 'hcm', $applicant, "Memperbarui status pelamar {$applicant->name} menjadi {$validated['status']}");
+
+        if ($newEmployee) {
+            ActivityLogger::log('create', 'hcm', $newEmployee, "Konversi otomatis pelamar {$applicant->name} (ACCEPTED) menjadi karyawan Training ({$newEmployee->employee_code})");
+
+            return redirect()->back()->with('success', "Status pelamar {$applicant->name} diperbarui menjadi ACCEPTED dan otomatis terdaftar sebagai karyawan Trainee (Probation) dengan NIK {$newEmployee->employee_code}.");
+        }
 
         return redirect()->back()->with('success', "Status pelamar {$applicant->name} berhasil diperbarui menjadi {$validated['status']}.");
     }
@@ -343,67 +357,77 @@ class HcmRecruitmentController extends Controller
             'join_date' => ['required', 'date'],
         ]);
 
-        $newEmployee = DB::transaction(function () use ($applicant, $validated) {
-            // Generate ID Karyawan Unik (full numeric seperti NIK)
-            $joinYear = !empty($validated['join_date']) ? date('Y', strtotime((string) $validated['join_date'])) : date('Y');
-            $code = HcmEmployee::generateEmployeeCode($joinYear);
-
-            $div = $validated['division'] ?? $validated['position'] ?? 'Umum';
-
-            // Buat Record Karyawan Baru
-            $employee = HcmEmployee::create([
-                'employee_code' => $code,
-                'name' => $applicant->name,
-                'nickname' => $applicant->nickname ?? Str::before($applicant->name, ' '),
-                'gender' => $applicant->gender,
-                'birth_place' => $applicant->birth_place,
-                'birth_date' => $applicant->birth_date,
-                'phone_number' => $applicant->phone_number,
-                'email' => $applicant->email,
-                'education' => $applicant->education,
-                'address' => $applicant->address,
-                'nik_ktp' => $applicant->nik_ktp ?? ('AUTO-' . Str::random(10)),
-                'marital_status' => $applicant->marital_status ?? 'Belum Menikah',
-                'shirt_size' => $applicant->shirt_size ?? 'L',
-                'department' => $validated['department'],
-                'division' => $div,
-                'position' => $div,
-                'job_level' => $validated['job_level'],
-                'employment_status' => $validated['employment_status'],
-                'join_date' => $validated['join_date'],
-                'original_join_date' => $validated['join_date'],
-                'is_active' => true,
-                'photo' => $applicant->photo,
-                'photo_url' => $applicant->photo_url,
-                'notes' => "Dikonversi otomatis dari rekrutmen pelamar #{$applicant->applicant_code}. Posisi lamaran: {$applicant->jobPosting?->title}",
-            ]);
-
-            // Tandai pelamar telah dikonversi
-            $applicant->update([
-                'status' => 'ACCEPTED',
-                'converted_employee_id' => $employee->id,
-                'converted_at' => now(),
-            ]);
-
-            // Tambah counter kuota terpenuhi & tutup loker bila kuota terpenuhi.
-            if ($posting = $applicant->jobPosting) {
-                $posting->increment('fulfilled_count');
-                $posting->refresh();
-                if ($posting->fulfilled_count >= $posting->quota) {
-                    $posting->update(['status' => 'Terpenuhi', 'is_active' => false]);
-                }
-            }
-
-            // Modul 12: buat rekap onboarding karyawan baru.
-            HcmOnboarding::syncFor($employee);
-
-            return $employee;
-        });
+        $newEmployee = DB::transaction(fn () => $this->convertApplicantToEmployee($applicant, $validated));
 
         ActivityLogger::log('create', 'hcm', $newEmployee, "Konversi pelamar {$applicant->name} menjadi karyawan ({$newEmployee->employee_code})");
 
         return redirect()->route('hcm.employees.show', $newEmployee->employee_code)
             ->with('success', "Pelamar {$applicant->name} berhasil dikonversi menjadi Karyawan Baru dengan NIK {$newEmployee->employee_code}.");
+    }
+
+    /**
+     * Helper bersama untuk mengonversi data pelamar menjadi record HcmEmployee + sinkronisasi kuota & onboarding.
+     */
+    private function convertApplicantToEmployee(HcmJobApplicant $applicant, array $overrides = []): HcmEmployee
+    {
+        $applicant->loadMissing('jobPosting');
+        $posting = $applicant->jobPosting;
+
+        $joinDate = $overrides['join_date']
+            ?? $applicant->available_start_date?->toDateString()
+            ?? now()->toDateString();
+
+        $joinYear = date('Y', strtotime((string) $joinDate));
+        $code = HcmEmployee::generateEmployeeCode($joinYear);
+
+        $department = $overrides['department'] ?? ($posting?->department ?: 'Umum');
+        $div = $overrides['division'] ?? $overrides['position'] ?? ($posting?->position ?: ($posting?->title ?: 'Umum'));
+
+        $employee = HcmEmployee::create([
+            'employee_code' => $code,
+            'name' => $applicant->name,
+            'nickname' => $applicant->nickname ?? Str::before($applicant->name, ' '),
+            'gender' => $applicant->gender ?: 'Laki Laki',
+            'birth_place' => $applicant->birth_place,
+            'birth_date' => $applicant->birth_date,
+            'phone_number' => $applicant->phone_number ?: '-',
+            'email' => $applicant->email,
+            'education' => $applicant->education ?: 'SMA Sederajat',
+            'address' => $applicant->address,
+            'nik_ktp' => $applicant->nik_ktp ?: ('AUTO-' . Str::random(10)),
+            'marital_status' => $applicant->marital_status ?? 'Belum Menikah',
+            'shirt_size' => $applicant->shirt_size ?? 'L',
+            'department' => $department,
+            'division' => $div,
+            'position' => $div,
+            'job_level' => $overrides['job_level'] ?? 'Staff',
+            'employment_status' => $overrides['employment_status'] ?? 'Trainee (Probation)',
+            'legal_entity' => $posting?->legal_entity,
+            'join_date' => $joinDate,
+            'original_join_date' => $joinDate,
+            'is_active' => true,
+            'photo' => $applicant->photo,
+            'photo_url' => $applicant->photo_url,
+            'notes' => "Dikonversi otomatis dari rekrutmen pelamar #{$applicant->applicant_code}. Posisi lamaran: {$posting?->title}",
+        ]);
+
+        $applicant->update([
+            'status' => 'ACCEPTED',
+            'converted_employee_id' => $employee->id,
+            'converted_at' => now(),
+        ]);
+
+        if ($posting) {
+            $posting->increment('fulfilled_count');
+            $posting->refresh();
+            if ($posting->fulfilled_count >= $posting->quota) {
+                $posting->update(['status' => 'Terpenuhi', 'is_active' => false]);
+            }
+        }
+
+        HcmOnboarding::syncFor($employee);
+
+        return $employee;
     }
 
     /**
