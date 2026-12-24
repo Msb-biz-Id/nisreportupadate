@@ -370,7 +370,7 @@ class HcmEmployeeController extends Controller
         )
         ->where('employee_id', $employee->id)
         ->whereBetween('attendance_date', [$yearStart->toDateString(), $yearEnd->toDateString()])
-        ->groupBy(DB::raw($monthFormatExpr))
+        ->groupBy(DB::raw("CAST({$monthFormatExpr} AS UNSIGNED)"))
         ->get()
         ->keyBy('month_num');
 
