@@ -181,7 +181,7 @@
         <td style="width: 25%;">
             <div class="m-label">Periode Penggajian</div>
             <div class="m-val">{{ $payroll->period_code }}</div>
-            <div class="m-sub">Kinerja: {{ $payroll->work_period_month }} &bull; Cair: {{ $payroll->payout_period_month }}</div>
+            <div class="m-sub">Kinerja: {{ $payroll->work_period_month }} - Cair: {{ $payroll->payout_period_month }}</div>
         </td>
         <td style="width: 25%;">
             <div class="m-label">Tanggal Transfer &amp; Metode</div>
@@ -214,12 +214,12 @@
 {{-- TABEL MULTI-LEVEL GROUPING DEPARTEMEN -> DIVISI --}}
 @foreach($departmentGrouping as $dept)
     <div class="dept-banner">
-        DEPARTEMEN: {{ strtoupper($dept['department_name']) }} &bull; Total {{ $dept['total_employees'] }} Karyawan &bull; Subtotal Kas: Rp {{ number_format($dept['total_net_salary'], 0, ',', '.') }}
+        DEPARTEMEN: {{ strtoupper($dept['department_name']) }} - Total {{ $dept['total_employees'] }} Karyawan - Subtotal Kas: Rp {{ number_format($dept['total_net_salary'], 0, ',', '.') }}
     </div>
 
     @foreach($dept['divisions'] as $div)
         <div class="div-banner">
-            &bull; Divisi: {{ $div['division_name'] }} ({{ $div['total_employees'] }} Karyawan — Subtotal: Rp {{ number_format($div['total_net_salary'], 0, ',', '.') }})
+            - Divisi: {{ $div['division_name'] }} ({{ $div['total_employees'] }} Karyawan — Subtotal: Rp {{ number_format($div['total_net_salary'], 0, ',', '.') }})
         </div>
 
         <table class="data-table">

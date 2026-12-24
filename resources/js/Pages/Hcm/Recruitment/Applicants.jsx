@@ -320,7 +320,7 @@ export default function ApplicantsIndex({
                                 {app.name}
                             </div>
                             <div className="text-[10px] text-zinc-400 font-mono">
-                                {app.applicant_code} • {app.job_posting?.title || 'Umum'}
+                                {app.applicant_code} - {app.job_posting?.title || 'Umum'}
                             </div>
                         </div>
                     );
@@ -995,7 +995,7 @@ export default function ApplicantsIndex({
                                         {selectedApplicant.name}
                                     </div>
                                     <div className="text-[11px] text-zinc-500 font-mono">
-                                        {selectedApplicant.applicant_code} • {selectedApplicant.gender}
+                                        {selectedApplicant.applicant_code} - {selectedApplicant.gender}
                                     </div>
                                     <div className="text-[11px] font-semibold text-emerald-600">
                                         Ekspektasi Gaji:{' '}
@@ -1080,7 +1080,7 @@ export default function ApplicantsIndex({
                                                 <div className="flex items-center justify-between gap-2">
                                                     <span className="font-semibold text-zinc-800">
                                                         {iv.interview_round || 'Wawancara'}
-                                                        {iv.interviewer_name ? ` • ${iv.interviewer_name}` : ''}
+                                                        {iv.interviewer_name ? ` - ${iv.interviewer_name}` : ''}
                                                     </span>
                                                     <div className="flex items-center gap-2">
                                                         <span className="text-[10px] text-zinc-400">

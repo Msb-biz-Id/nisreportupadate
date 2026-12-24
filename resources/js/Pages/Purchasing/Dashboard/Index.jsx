@@ -303,7 +303,7 @@ export default function Index({
                                 </p>
                                 <div className="text-[10px] text-slate-400 space-x-1.5">
                                     <span>Operasional: <strong className="text-slate-600 dark:text-slate-300 font-semibold">{formatRupiah(metrics.monthly_opex || 0)}</strong></span>
-                                    <span>•</span>
+                                    <span>-</span>
                                     <span>Aset: <strong className="text-slate-600 dark:text-slate-300 font-semibold">{formatRupiah(metrics.monthly_capex || 0)}</strong></span>
                                 </div>
                             </div>
@@ -345,7 +345,7 @@ export default function Index({
                                     )}
                                 </div>
                                 <p className="text-[10px] text-slate-400">
-                                    Hari ini: {metrics.due_today_count || 0} • Overdue: {metrics.overdue_count || 0}
+                                    Hari ini: {metrics.due_today_count || 0} - Overdue: {metrics.overdue_count || 0}
                                 </p>
                             </div>
                             <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-600">
@@ -362,7 +362,7 @@ export default function Index({
                                     {(metrics.pending_pic_count || 0) + (metrics.pending_finance_count || 0)}
                                 </p>
                                 <p className="text-[10px] text-slate-400">
-                                    PIC: {metrics.pending_pic_count || 0} • Finance: {metrics.pending_finance_count || 0}
+                                    PIC: {metrics.pending_pic_count || 0} - Finance: {metrics.pending_finance_count || 0}
                                 </p>
                             </div>
                             <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600">
@@ -424,7 +424,7 @@ export default function Index({
                                                         </span>
                                                     </div>
                                                     <p className="text-[11px] text-slate-500">
-                                                        {item.vendor_name} • {item.term_name}
+                                                        {item.vendor_name} - {item.term_name}
                                                     </p>
                                                     <div className="flex items-center justify-between pt-1">
                                                         <span className="text-[10px] text-rose-600 font-medium">Jatuh tempo hari ini</span>
@@ -481,7 +481,7 @@ export default function Index({
                                                     </p>
                                                     <div className="flex items-center justify-between pt-1">
                                                         <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-rose-300 text-rose-700 bg-rose-100/60 font-semibold">
-                                                            {item.days_late} Hari Terlambat • Perlu Segera Dilunasi
+                                                            {item.days_late} Hari Terlambat - Perlu Segera Dilunasi
                                                         </Badge>
                                                         <Link href={item.target_url}>
                                                             <Button
@@ -535,7 +535,7 @@ export default function Index({
                                                         {item.item_name}
                                                     </p>
                                                     <p className="text-[10px] text-slate-400">
-                                                        {item.requester_name} • {item.department}
+                                                        {item.requester_name} - {item.department}
                                                     </p>
                                                     <div className="flex items-center justify-between pt-1">
                                                         <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-amber-300 text-amber-700 bg-amber-50">
@@ -619,7 +619,7 @@ export default function Index({
                                                         {item.asset_name}
                                                     </p>
                                                     <p className="text-[11px] text-slate-400">
-                                                        {item.department} ({item.location_name}) • Habis: {item.expiry_date}
+                                                        {item.department} ({item.location_name}) - Habis: {item.expiry_date}
                                                     </p>
                                                 </div>
                                             ))
@@ -660,7 +660,7 @@ export default function Index({
                                                         </span>
                                                     </div>
                                                     <p className="text-[11px] text-slate-500">
-                                                        {item.vendor_name} ({item.department}) • Siklus {item.expiry_date}
+                                                        {item.vendor_name} ({item.department}) - Siklus {item.expiry_date}
                                                     </p>
                                                     <div className="flex items-center justify-between pt-1">
                                                         <Badge variant="outline" className="text-[10px] px-1.5 py-0 border-purple-200 text-purple-700 bg-purple-50">

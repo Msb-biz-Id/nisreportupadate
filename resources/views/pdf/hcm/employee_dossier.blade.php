@@ -335,13 +335,13 @@
     <table class="footer-table">
       <tr>
         <td style="text-align:left;">
-          {{ $footerText }} &bull; {{ strtoupper($employee->name) }} &bull; {{ $employee->employee_code }}
+          {{ $footerText }} - {{ strtoupper($employee->name) }} - {{ $employee->employee_code }}
         </td>
         <td style="text-align:center;">
           <span class="fuel">Ref: {{ $verifyCode }}</span>
         </td>
         <td style="text-align:right;">
-          <span class="page-no"></span> &bull; {{ now()->isoFormat('D MMM Y, HH:mm') }} WIB
+          <span class="page-no"></span> - {{ now()->isoFormat('D MMM Y, HH:mm') }} WIB
         </td>
       </tr>
     </table>
@@ -372,7 +372,7 @@
             </tr>
           </table>
           @if(count($contacts))
-            <div class="brand-contact">{{ $companyAddr }}@if(count($contacts)) &bull; {{ implode(' • ', $contacts) }}@endif</div>
+            <div class="brand-contact">{{ $companyAddr }}@if(count($contacts)) - {{ implode(' - ', $contacts) }}@endif</div>
           @endif
         </td>
         <td style="width: 42%; text-align: right;">
@@ -629,9 +629,9 @@
 
       <table class="rows" style="margin-top:10px;">
         {!! $row('banknote', 'Status Pengupahan', $comp->salary_status) !!}
-        {!! $row('trending', 'Jumlah Kenaikan', ($comp->salary_increment_count ?? count($increments)) . ' kali' . ($comp->evaluation_cycle_months ? ' • siklus evaluasi ' . $comp->evaluation_cycle_months . ' bulan' : '')) !!}
+        {!! $row('trending', 'Jumlah Kenaikan', ($comp->salary_increment_count ?? count($increments)) . ' kali' . ($comp->evaluation_cycle_months ? ' - siklus evaluasi ' . $comp->evaluation_cycle_months . ' bulan' : '')) !!}
         @if(count($increments))
-          {!! $row('award', 'Riwayat Nominal Kenaikan', collect($increments)->map(fn($v) => $rp($v))->implode('  •  ')) !!}
+          {!! $row('award', 'Riwayat Nominal Kenaikan', collect($increments)->map(fn($v) => $rp($v))->implode('  -  ')) !!}
         @endif
       </table>
 
@@ -907,7 +907,7 @@
             {{ $hcmName ?: '( ___________________________ )' }}
           </div>
           <div class="sign-role" style="font-weight: 600; color: #475569;">
-            {{ $hcmRole }} @if($hcmNik) &bull; NIK: {{ $hcmNik }} @endif
+            {{ $hcmRole }} @if($hcmNik) - NIK: {{ $hcmNik }} @endif
           </div>
         </td>
       </tr>

@@ -57,8 +57,10 @@ import {
     SelectValue,
 } from '@/Components/ui/select';
 import { SearchableSelect } from '@/Components/ui/searchable-select';
+import RegionPicker from '@/Components/RegionPicker';
 import OffboardEmployeeDialog from '@/Components/Hcm/OffboardEmployeeDialog';
 import { DataTable, DataTableColumnHeader } from '@/Components/DataTable';
+import { compressImageForUpload } from '@/lib/imageCompression';
 
 export default function EmployeeIndex({ employees, filters, metrics, dropdowns, schools = [] }) {
     const [activeCategory, setActiveCategory] = useState(filters.category || 'regular');
@@ -76,8 +78,18 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
     const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
     const [targetEmployee, setTargetEmployee] = useState(null);
     const [offboardTarget, setOffboardTarget] = useState(null);
+    const [isCompressingPhoto, setIsCompressingPhoto] = useState(false);
 
     const toOptions = (arr) => (arr || []).map((v) => (typeof v === 'string' ? { value: v, label: v } : v));
+    const weeklyOffOptions = [
+        { value: 'Sunday', label: 'Minggu' },
+        { value: 'Monday', label: 'Senin' },
+        { value: 'Tuesday', label: 'Selasa' },
+        { value: 'Wednesday', label: 'Rabu' },
+        { value: 'Thursday', label: 'Kamis' },
+        { value: 'Friday', label: 'Jumat' },
+        { value: 'Saturday', label: 'Sabtu' },
+    ];
     const genderOptions = useMemo(() => toOptions(dropdowns.genders?.length ? dropdowns.genders : ['Laki-Laki', 'Perempuan']), [dropdowns.genders]);
     const sizeOptions = useMemo(() => toOptions(dropdowns.shirt_sizes?.length ? dropdowns.shirt_sizes : ['S', 'M', 'L', 'XL', 'XXL', 'XXXL']), [dropdowns.shirt_sizes]);
     const maritalOptions = useMemo(() => toOptions(dropdowns.marital_statuses?.length ? dropdowns.marital_statuses : ['Belum Menikah', 'Menikah', 'Cerai Hidup', 'Cerai Mati']), [dropdowns.marital_statuses]);
@@ -115,7 +127,19 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
         bpjs_kesehatan_no: '',
         bpjs_ketenagakerjaan_no: '',
         shirt_size: dropdowns.shirt_sizes?.[0] || 'L',
+        weekly_off_day: 'Sunday',
         address: '',
+        rt: '',
+        rw: '',
+        provinsi_code: '',
+        provinsi_nama: '',
+        kabupaten_code: '',
+        kabupaten_nama: '',
+        kecamatan_code: '',
+        kecamatan_nama: '',
+        desa_code: '',
+        desa_nama: '',
+        kodepos: '',
         bank_account_no: '',
         bank_name: 'Bank BRI',
         email: '',
@@ -165,7 +189,19 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
         bpjs_kesehatan_no: '',
         bpjs_ketenagakerjaan_no: '',
         shirt_size: 'L',
+        weekly_off_day: 'Sunday',
         address: '',
+        rt: '',
+        rw: '',
+        provinsi_code: '',
+        provinsi_nama: '',
+        kabupaten_code: '',
+        kabupaten_nama: '',
+        kecamatan_code: '',
+        kecamatan_nama: '',
+        desa_code: '',
+        desa_nama: '',
+        kodepos: '',
         bank_account_no: '',
         bank_name: 'Bank BRI',
         email: '',
@@ -274,7 +310,19 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
             bpjs_kesehatan_no: emp.bpjs_kesehatan_no || '',
             bpjs_ketenagakerjaan_no: emp.bpjs_ketenagakerjaan_no || '',
             shirt_size: emp.shirt_size || 'L',
+            weekly_off_day: emp.weekly_off_day || 'Sunday',
             address: emp.address || '',
+            rt: emp.rt || '',
+            rw: emp.rw || '',
+            provinsi_code: emp.provinsi_code || '',
+            provinsi_nama: emp.provinsi_nama || '',
+            kabupaten_code: emp.kabupaten_code || '',
+            kabupaten_nama: emp.kabupaten_nama || '',
+            kecamatan_code: emp.kecamatan_code || '',
+            kecamatan_nama: emp.kecamatan_nama || '',
+            desa_code: emp.desa_code || '',
+            desa_nama: emp.desa_nama || '',
+            kodepos: emp.kodepos || '',
             bank_account_no: emp.bank_account_no || '',
             bank_name: emp.bank_name || 'Bank BRI',
             email: emp.email || '',
@@ -312,14 +360,18 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
     const handleEditSubmit = (e) => {
         e.preventDefault();
         if (!targetEmployee) return;
+        editForm.transform((data) => ({
+            ...data,
+            _method: 'PUT',
+        }));
         editForm.post(route('hcm.employees.update', targetEmployee.employee_code || targetEmployee.id), {
             forceFormData: true,
-            data: {
-                ...editForm.data,
-                _method: 'PUT',
-            },
             onSuccess: () => {
                 setIsEditModalOpen(false);
+                editForm.transform((data) => data);
+            },
+            onError: () => {
+                editForm.transform((data) => data);
             },
         });
     };
@@ -1347,6 +1399,19 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                                 </div>
 
                                 <div className="space-y-1">
+                                    <Label className="text-xs font-medium">Hari Libur Mingguan</Label>
+                                    <SearchableSelect
+                                        value={createForm.data.weekly_off_day}
+                                        onValueChange={(val) => createForm.setData('weekly_off_day', val)}
+                                        options={weeklyOffOptions}
+                                        placeholder="Pilih Hari Libur"
+                                        clearable={false}
+                                        className="text-xs"
+                                    />
+                                    <p className="text-[10px] text-zinc-400">Libur rutin 1 hari/minggu, bisa berbeda tiap karyawan.</p>
+                                </div>
+
+                                <div className="space-y-1">
                                     <Label className="text-xs font-medium">Tempat Lahir</Label>
                                     <Input
                                         value={createForm.data.birth_place}
@@ -1402,13 +1467,72 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                             </div>
 
                             <div className="space-y-1">
-                                <Label className="text-xs font-medium">Alamat Domisili Lengkap</Label>
-                                <Textarea
-                                    rows={2}
-                                    value={createForm.data.address}
-                                    onChange={(e) => createForm.setData('address', e.target.value)}
-                                    placeholder="RT/RW, Desa/Kelurahan, Kecamatan, Kab/Kota..."
+                                <Label className="text-xs font-medium">Email Pribadi <span className="text-rose-500">*</span></Label>
+                                <Input
+                                    type="email"
+                                    value={createForm.data.email}
+                                    onChange={(e) => createForm.setData('email', e.target.value)}
+                                    placeholder="nama@email.com"
+                                    className="text-xs"
                                 />
+                                {createForm.errors.email && <p className="text-[11px] text-rose-500">{createForm.errors.email}</p>}
+                                <p className="text-[10px] text-zinc-400">Diperlukan untuk portal karyawan.</p>
+                            </div>
+
+                            <div className="space-y-1">
+                                <Label className="text-xs font-medium">Alamat Domisili</Label>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div className="sm:col-span-2">
+                                        <Input
+                                            value={createForm.data.address}
+                                            onChange={(e) => createForm.setData('address', e.target.value)}
+                                            placeholder="Nama Jalan & No. Rumah / Kompleks (contoh: Jl. Raya Kenjeran No. 100)"
+                                            className="text-xs"
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label className="text-xs font-medium">RT</Label>
+                                        <Input
+                                            value={createForm.data.rt}
+                                            onChange={(e) => createForm.setData('rt', e.target.value)}
+                                            placeholder="001"
+                                            className="text-xs"
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label className="text-xs font-medium">RW</Label>
+                                        <Input
+                                            value={createForm.data.rw}
+                                            onChange={(e) => createForm.setData('rw', e.target.value)}
+                                            placeholder="002"
+                                            className="text-xs"
+                                        />
+                                    </div>
+                                    <div className="sm:col-span-2">
+                                        <RegionPicker
+                                            value={{
+                                                provinsi_code: createForm.data.provinsi_code,
+                                                provinsi_nama: createForm.data.provinsi_nama,
+                                                kabupaten_code: createForm.data.kabupaten_code,
+                                                kabupaten_nama: createForm.data.kabupaten_nama,
+                                                kecamatan_code: createForm.data.kecamatan_code,
+                                                kecamatan_nama: createForm.data.kecamatan_nama,
+                                                desa_code: createForm.data.desa_code,
+                                                desa_nama: createForm.data.desa_nama,
+                                            }}
+                                            onChange={(patch) => Object.keys(patch).forEach((k) => createForm.setData(k, patch[k]))}
+                                        />
+                                    </div>
+                                    <div className="sm:col-span-2">
+                                        <Label className="text-xs font-medium">Kode Pos</Label>
+                                        <Input
+                                            value={createForm.data.kodepos}
+                                            onChange={(e) => createForm.setData('kodepos', e.target.value)}
+                                            placeholder="60128"
+                                            className="text-xs"
+                                        />
+                                    </div>
+                                </div>
                             </div>
 
                             <div className="space-y-1">
@@ -1416,10 +1540,23 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                                 <Input
                                     type="file"
                                     accept=".jpg,.jpeg,.png,.webp"
-                                    onChange={(e) => createForm.setData('photo', e.target.files[0])}
+                                    onChange={async (e) => {
+                                        const file = e.target.files?.[0];
+                                        if (!file) return;
+                                        setIsCompressingPhoto(true);
+                                        try {
+                                            const compressed = await compressImageForUpload(file);
+                                            createForm.setData('photo', compressed);
+                                        } finally {
+                                            setIsCompressingPhoto(false);
+                                        }
+                                    }}
                                     className="text-xs file:mr-3 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100"
                                 />
-                                <p className="text-[10px] text-zinc-400">Format gambar JPG, PNG, atau WebP (Maksimal 3MB)</p>
+                                {createForm.errors.photo && <p className="text-[11px] text-rose-500">{createForm.errors.photo}</p>}
+                                <p className="text-[10px] text-zinc-400">
+                                    {isCompressingPhoto ? 'Memproses & mengompres foto...' : 'Format JPG, PNG, atau WebP — otomatis dikompres agar cepat disimpan.'}
+                                </p>
                             </div>
                         </div>
 
@@ -1732,10 +1869,12 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                             </Button>
                             <Button
                                 type="submit"
-                                disabled={createForm.processing}
+                                disabled={createForm.processing || isCompressingPhoto}
                                 className="bg-indigo-600 hover:bg-indigo-700 text-white"
                             >
-                                {createForm.processing
+                                {isCompressingPhoto
+                                    ? 'Memproses Foto...'
+                                    : createForm.processing
                                     ? 'Menyimpan...'
                                     : createForm.data.employee_category === 'INTERN'
                                     ? 'Simpan Peserta Magang'
@@ -1836,19 +1975,26 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                                     <Input
                                         type="file"
                                         accept=".jpg,.jpeg,.png,.webp"
-                                        onChange={(e) => {
-                                            if (e.target.files && e.target.files[0]) {
-                                                editForm.setData({
-                                                    ...editForm.data,
-                                                    photo: e.target.files[0],
+                                        onChange={async (e) => {
+                                            const file = e.target.files?.[0];
+                                            if (!file) return;
+                                            setIsCompressingPhoto(true);
+                                            try {
+                                                const compressed = await compressImageForUpload(file);
+                                                editForm.setData((prev) => ({
+                                                    ...prev,
+                                                    photo: compressed,
                                                     remove_photo: false,
-                                                });
+                                                }));
+                                            } finally {
+                                                setIsCompressingPhoto(false);
                                             }
                                         }}
                                         className="text-xs file:mr-3 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100"
                                     />
+                                    {editForm.errors.photo && <p className="text-[11px] text-rose-500">{editForm.errors.photo}</p>}
                                     <div className="flex items-center justify-between text-[11px] text-zinc-500">
-                                        <span>JPG, PNG, atau WebP (Maks 3MB)</span>
+                                        <span>{isCompressingPhoto ? 'Memproses & mengompres foto...' : 'JPG, PNG, atau WebP — otomatis dikompres'}</span>
                                         {targetEmployee?.photo_url && !editForm.data.remove_photo && (
                                             <button
                                                 type="button"
@@ -1904,12 +2050,17 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                                 </div>
 
                                 <div className="space-y-1">
-                                    <Label className="text-xs font-medium">Email Pribadi</Label>
+                                    <Label className="text-xs font-medium">Email Pribadi <span className="text-rose-500">*</span></Label>
                                     <Input
                                         type="email"
+                                        required
                                         value={editForm.data.email}
                                         onChange={(e) => editForm.setData('email', e.target.value)}
+                                        placeholder="nama@email.com"
+                                        className="text-xs"
                                     />
+                                    {editForm.errors.email && <p className="text-[11px] text-rose-500">{editForm.errors.email}</p>}
+                                    <p className="text-[10px] text-zinc-400">Diperlukan untuk portal karyawan.</p>
                                 </div>
 
                                 <div className="space-y-1">
@@ -1934,6 +2085,19 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                                         clearable={false}
                                         className="text-xs"
                                     />
+                                </div>
+
+                                <div className="space-y-1">
+                                    <Label className="text-xs font-medium">Hari Libur Mingguan</Label>
+                                    <SearchableSelect
+                                        value={editForm.data.weekly_off_day}
+                                        onValueChange={(val) => editForm.setData('weekly_off_day', val)}
+                                        options={weeklyOffOptions}
+                                        placeholder="Pilih Hari Libur..."
+                                        clearable={false}
+                                        className="text-xs"
+                                    />
+                                    <p className="text-[10px] text-zinc-400">Libur rutin 1 hari/minggu, bisa berbeda tiap karyawan.</p>
                                 </div>
 
                                 <div className="space-y-1">
@@ -1992,13 +2156,59 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                             </div>
 
                             <div className="space-y-1">
-                                <Label className="text-xs font-medium">Alamat Domisili Lengkap</Label>
-                                <Textarea
-                                    rows={2}
-                                    value={editForm.data.address}
-                                    onChange={(e) => editForm.setData('address', e.target.value)}
-                                    placeholder="RT/RW, Desa, Kecamatan, Kab/Kota..."
-                                />
+                                <Label className="text-xs font-medium">Alamat Domisili</Label>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div className="sm:col-span-2">
+                                        <Input
+                                            value={editForm.data.address}
+                                            onChange={(e) => editForm.setData('address', e.target.value)}
+                                            placeholder="Nama Jalan & No. Rumah / Kompleks (contoh: Jl. Raya Kenjeran No. 100)"
+                                            className="text-xs"
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label className="text-xs font-medium">RT</Label>
+                                        <Input
+                                            value={editForm.data.rt}
+                                            onChange={(e) => editForm.setData('rt', e.target.value)}
+                                            placeholder="001"
+                                            className="text-xs"
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label className="text-xs font-medium">RW</Label>
+                                        <Input
+                                            value={editForm.data.rw}
+                                            onChange={(e) => editForm.setData('rw', e.target.value)}
+                                            placeholder="002"
+                                            className="text-xs"
+                                        />
+                                    </div>
+                                    <div className="sm:col-span-2">
+                                        <RegionPicker
+                                            value={{
+                                                provinsi_code: editForm.data.provinsi_code,
+                                                provinsi_nama: editForm.data.provinsi_nama,
+                                                kabupaten_code: editForm.data.kabupaten_code,
+                                                kabupaten_nama: editForm.data.kabupaten_nama,
+                                                kecamatan_code: editForm.data.kecamatan_code,
+                                                kecamatan_nama: editForm.data.kecamatan_nama,
+                                                desa_code: editForm.data.desa_code,
+                                                desa_nama: editForm.data.desa_nama,
+                                            }}
+                                            onChange={(patch) => Object.keys(patch).forEach((k) => editForm.setData(k, patch[k]))}
+                                        />
+                                    </div>
+                                    <div className="sm:col-span-2">
+                                        <Label className="text-xs font-medium">Kode Pos</Label>
+                                        <Input
+                                            value={editForm.data.kodepos}
+                                            onChange={(e) => editForm.setData('kodepos', e.target.value)}
+                                            placeholder="60128"
+                                            className="text-xs"
+                                        />
+                                    </div>
+                                </div>
                             </div>
                         </div>
 
@@ -2299,10 +2509,10 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                             </Button>
                             <Button
                                 type="submit"
-                                disabled={editForm.processing}
+                                disabled={editForm.processing || isCompressingPhoto}
                                 className="bg-indigo-600 hover:bg-indigo-700 text-white"
                             >
-                                {editForm.processing ? 'Menyimpan...' : 'Perbarui Profil'}
+                                {isCompressingPhoto ? 'Memproses Foto...' : editForm.processing ? 'Menyimpan...' : 'Perbarui Profil'}
                             </Button>
                         </DialogFooter>
                     </form>

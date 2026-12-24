@@ -352,7 +352,7 @@ class HcmPayrollController extends Controller
         if ($request->hasFile('payment_proof')) {
             $uploaded = HcmFileStorageService::uploadFile(
                 $request->file('payment_proof'),
-                'HCM_PAYROLL_PROOFS'
+                HcmFileStorageService::FOLDER_PAYROLL_PROOFS
             );
             $proofUrl = $uploaded['url'];
         }

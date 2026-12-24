@@ -198,7 +198,7 @@ export default function AssetDetailDrawer({
                         </div>
                         <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">{asset.asset_name}</h2>
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                            Kategori: {asset.category_code} • Dept: {asset.department} ({asset.department_code})
+                            Kategori: {asset.category_code} - Dept: {asset.department} ({asset.department_code})
                         </p>
                     </div>
                     <button 
@@ -310,7 +310,7 @@ export default function AssetDetailDrawer({
                                         <p className="text-sm font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
                                             {asset.department} ({asset.department_code})
                                         </p>
-                                        <p className="text-xs text-slate-500">{asset.division || '-'} • {asset.position}</p>
+                                        <p className="text-xs text-slate-500">{asset.division || '-'} - {asset.position}</p>
                                     </div>
                                     <div className="p-3.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-800">
                                         <span className="text-[11px] text-slate-400">Pemegang Fisik (PIC)</span>

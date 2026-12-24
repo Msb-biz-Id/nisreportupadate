@@ -65,7 +65,7 @@ class SystemSetting extends Model
     {
         if (! $value) return null;
         $len = strlen($value);
-        if ($len <= 8) return str_repeat('•', $len);
-        return substr($value, 0, 4) . str_repeat('•', max(4, $len - 8)) . substr($value, -4);
+        if ($len <= 8) return str_repeat('-', $len);
+        return substr($value, 0, 4) . str_repeat('-', max(4, $len - 8)) . substr($value, -4);
     }
 }

@@ -447,7 +447,7 @@ function DetailRefundDialog({ refund, open, onOpenChange, can, onPublish, onReje
                         <div>
                             <DialogTitle className="text-lg font-bold font-mono">{refund.refund_number}</DialogTitle>
                             <DialogDescription className="text-xs text-muted-foreground mt-0.5">
-                                Diajukan oleh: <span className="font-medium text-foreground">{refund.creator?.name || '—'}</span> &bull; {formatDate(refund.created_at)}
+                                Diajukan oleh: <span className="font-medium text-foreground">{refund.creator?.name || '—'}</span> - {formatDate(refund.created_at)}
                             </DialogDescription>
                         </div>
                         <Badge variant={STATUS_VARIANT[refund.status] ?? 'outline'} className="text-xs px-2.5 py-0.5 uppercase">
@@ -577,7 +577,7 @@ function DetailRefundDialog({ refund, open, onOpenChange, can, onPublish, onReje
                                         {refund.rejected_reason && <p className="font-normal italic text-xs">Alasan: "{refund.rejected_reason}"</p>}
                                         {refund.reviewed_by && (
                                             <p className="text-[10px] text-rose-600 font-medium">
-                                                Oleh: {refund.reviewer?.name || 'Sistem'} &bull; {formatDate(refund.reviewed_at)}
+                                                Oleh: {refund.reviewer?.name || 'Sistem'} - {formatDate(refund.reviewed_at)}
                                             </p>
                                         )}
                                     </div>
@@ -589,7 +589,7 @@ function DetailRefundDialog({ refund, open, onOpenChange, can, onPublish, onReje
                                         </div>
                                         {refund.published_by && (
                                             <p className="text-[10px] text-emerald-600 font-medium">
-                                                Oleh: {refund.publisher?.name || 'Sistem'} &bull; {formatDate(refund.published_at)}
+                                                Oleh: {refund.publisher?.name || 'Sistem'} - {formatDate(refund.published_at)}
                                             </p>
                                         )}
                                     </div>

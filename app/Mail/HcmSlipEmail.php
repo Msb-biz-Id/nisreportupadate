@@ -54,7 +54,7 @@ class HcmSlipEmail extends Mailable
                 <!-- HEADER RESMI -->
                 <div style='background: linear-gradient(135deg, #a8001c 0%, #7e0015 100%); padding: 26px 30px; color: #ffffff;'>
                     <div style='font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; opacity: 0.85; font-weight: 700;'>
-                        {$companyName} &bull; {$divisionName}
+                        {$companyName} - {$divisionName}
                     </div>
                     <h1 style='margin: 6px 0 0 0; font-size: 22px; font-weight: 800; letter-spacing: -0.02em;'>
                         {$this->slipTitle}
@@ -102,7 +102,7 @@ class HcmSlipEmail extends Mailable
                     <p style='margin: 0; font-weight: 600; color: #334155;'>
                         Hormat kami,<br>
                         {$signerName}<br>
-                        <span style='font-size: 11px; font-weight: normal; color: #64748b;'>{$divisionName} &bull; {$companyName}</span>
+                        <span style='font-size: 11px; font-weight: normal; color: #64748b;'>{$divisionName} - {$companyName}</span>
                     </p>
                     <p style='margin: 12px 0 0 0; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 8px;'>
                         Email ini dikirimkan secara otomatis oleh Sistem HRIS & Payroll {$companyName}. Mohon tidak membalas langsung ke alamat email sistem ini.

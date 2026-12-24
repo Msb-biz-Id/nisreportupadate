@@ -5,6 +5,7 @@ namespace App\Exports;
 use App\Models\Hcm\HcmAttendance;
 use App\Models\Hcm\HcmEmployee;
 use App\Models\Hcm\HcmLeaveRequest;
+use App\Support\HcmDateHelper;
 use Carbon\Carbon;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
@@ -72,12 +73,12 @@ class HcmAttendanceDailyExport implements FromArray, WithTitle, ShouldAutoSize, 
         $output[] = ['PT NIS INDONESIA (NISGROUP)'];
         $output[] = ['DAFTAR PRESENSI DAN DISIPLIN HARIAN'];
         $output[] = [
-            'Hari, Tanggal: ' . $carbonDate->translatedFormat('l, d F Y') .
+            'Hari, Tanggal: ' . HcmDateHelper::formatDate($carbonDate) .
             '  |  Kategori: ' . $catLabel .
             '  |  Departemen: ' . $deptLabel
         ];
         $output[] = [
-            'Waktu Unduh: ' . now()->translatedFormat('d M Y, H:i') . ' WIB' .
+            'Waktu Unduh: ' . HcmDateHelper::formatDateShort(now()) . ', ' . now()->format('H:i') . ' WIB' .
             ($this->userName ? '  |  Petugas: ' . $this->userName : '') .
             '  |  Total Personel: ' . $employees->count() . ' Orang'
         ];
@@ -108,6 +109,7 @@ class HcmAttendanceDailyExport implements FromArray, WithTitle, ShouldAutoSize, 
         $cntCuti = 0;
         $cntAlpha = 0;
         $cntBelum = 0;
+        $cntLibur = 0;
         $totalLateMin = 0;
         $totalOvertime = 0.0;
 
@@ -146,7 +148,7 @@ class HcmAttendanceDailyExport implements FromArray, WithTitle, ShouldAutoSize, 
                 elseif (in_array($rawCat, ['SICK', 'SAKIT'])) $cntSakit++;
                 elseif (in_array($rawCat, ['LEAVE', 'CUTI']) || str_contains($rawCat, 'CUTI')) $cntCuti++;
                 elseif (in_array($rawCat, ['ALPHA', 'ALPHA/MANGKIR'])) $cntAlpha++;
-            } elseif ($leave) {
+            } elseif ($leave && !$emp->isWeeklyOffDay($this->date)) {
                 $statusText = match ($leave->leave_type) {
                     'SAKIT' => 'Sakit (Cuti)',
                     'IZIN' => 'Izin (Cuti)',
@@ -158,14 +160,16 @@ class HcmAttendanceDailyExport implements FromArray, WithTitle, ShouldAutoSize, 
                 else $cntCuti++;
             } else {
                 $isPastOrToday = $this->date <= Carbon::today()->toDateString();
-                $isWeekend = $carbonDate->isWeekend();
+                $isOffForEmp = $emp->isWeeklyOffDay($this->date);
 
-                if ($isPastOrToday && !$isWeekend) {
-                    $statusText = 'Hadir (Auto)';
+                if ($isPastOrToday && !$isOffForEmp) {
+                    $statusText = 'Hadir (Otomatis)';
                     $cntHadir++;
                 } else {
-                    $statusText = $isWeekend ? 'Libur Akhir Pekan' : 'Belum Diabsen';
-                    if (!$isWeekend) {
+                    $statusText = $isOffForEmp ? 'Libur Rutin Mingguan' : 'Belum Diabsen';
+                    if ($isOffForEmp) {
+                        $cntLibur++;
+                    } else {
                         $cntBelum++;
                     }
                 }
@@ -191,7 +195,7 @@ class HcmAttendanceDailyExport implements FromArray, WithTitle, ShouldAutoSize, 
         }
 
         // 7. Total Row
-        $summaryText = "TOTAL: {$employees->count()} Personel (Hadir: {$cntHadir}, Telat: {$cntTerlambat}, Izin: {$cntIzin}, Sakit: {$cntSakit}, Cuti: {$cntCuti}, Alpha: {$cntAlpha}, Belum: {$cntBelum})";
+        $summaryText = "TOTAL: {$employees->count()} Personel (Hadir: {$cntHadir}, Telat: {$cntTerlambat}, Izin: {$cntIzin}, Sakit: {$cntSakit}, Cuti: {$cntCuti}, Alpha: {$cntAlpha}, Libur: {$cntLibur}, Belum: {$cntBelum})";
         $totalRow = [
             $summaryText, '', '', '', '', '', '', '', '',
             $totalLateMin > 0 ? $totalLateMin : '-',

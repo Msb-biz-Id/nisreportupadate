@@ -231,7 +231,7 @@ export default function RewardsIndex({
                             {item.employee?.name}
                         </div>
                         <div className="text-[10px] text-zinc-400">
-                            {item.employee?.employee_code} • {item.employee?.department || '-'}
+                            {item.employee?.employee_code} - {item.employee?.department || '-'}
                         </div>
                     </div>
                 );

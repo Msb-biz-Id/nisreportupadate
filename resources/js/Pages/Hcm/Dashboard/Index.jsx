@@ -156,7 +156,7 @@ export default function HcmDashboardIndex({
                                     {overtimeReminder?.latest_batch && (
                                         <div className="mt-2 text-xs font-mono font-medium flex items-center gap-3">
                                             <span>Batch: {overtimeReminder.latest_batch.batch_code}</span>
-                                            <span>• Total: {overtimeReminder.latest_batch.total_hours} Jam ({formatRp(overtimeReminder.latest_batch.total_amount)})</span>
+                                            <span>- Total: {overtimeReminder.latest_batch.total_hours} Jam ({formatRp(overtimeReminder.latest_batch.total_amount)})</span>
                                             <span className="font-semibold text-rose-600 dark:text-rose-400">Status: Belum Divalidasi</span>
                                         </div>
                                     )}
@@ -207,7 +207,7 @@ export default function HcmDashboardIndex({
                                     {payrollCutoffReminder?.latest_batch && (
                                         <div className="mt-2 text-xs font-mono font-medium flex items-center gap-3">
                                             <span>Batch: {payrollCutoffReminder.latest_batch.batch_code}</span>
-                                            <span>• Nominal: {formatRp(payrollCutoffReminder.latest_batch.total_amount)}</span>
+                                            <span>- Nominal: {formatRp(payrollCutoffReminder.latest_batch.total_amount)}</span>
                                             <span className="font-semibold text-amber-700 dark:text-amber-400">Status: Pending Check</span>
                                         </div>
                                     )}
@@ -529,7 +529,7 @@ export default function HcmDashboardIndex({
                                                                 {p.name}
                                                             </div>
                                                             <div className="text-[10px] text-zinc-500">
-                                                                {p.employee_code} • {p.department}
+                                                                {p.employee_code} - {p.department}
                                                             </div>
                                                         </div>
                                                         <div className="text-right">
@@ -646,7 +646,7 @@ export default function HcmDashboardIndex({
                                                                 </Badge>
                                                             </div>
                                                             <div className="text-[10px] text-zinc-500 font-mono mt-0.5">
-                                                                {s.contract_sequence} • Gaji: {formatRp(s.current_salary)}
+                                                                {s.contract_sequence} - Gaji: {formatRp(s.current_salary)}
                                                             </div>
                                                             <div className="text-[10px] text-indigo-600 dark:text-indigo-400 font-medium">
                                                                 Status: {s.decision_status}
@@ -709,7 +709,7 @@ export default function HcmDashboardIndex({
                                                             </span>
                                                         </div>
                                                         <div className="text-[10px] text-zinc-500 italic mt-0.5">
-                                                            "{leave.reason}" • <span className="font-mono">Diajukan: {formatDateTime(leave.applied_at)}</span>
+                                                            "{leave.reason}" - <span className="font-mono">Diajukan: {formatDateTime(leave.applied_at)}</span>
                                                         </div>
                                                     </div>
                                                     <div className="flex items-center gap-2 self-end sm:self-center">
@@ -777,7 +777,7 @@ export default function HcmDashboardIndex({
                                                             {u.name}
                                                         </div>
                                                         <div className="text-[10px] text-zinc-500">
-                                                            {u.department} • {u.division || '-'}
+                                                            {u.department} - {u.division || '-'}
                                                         </div>
                                                     </div>
                                                     <Badge className="bg-rose-100 text-rose-700 dark:bg-rose-900/50 dark:text-rose-300 text-[10px] font-mono">
@@ -994,7 +994,7 @@ export default function HcmDashboardIndex({
                                                     <span>
                                                         {formatDate(ev.start_date)} {ev.start_date !== ev.end_date ? `s.d ${formatDate(ev.end_date)}` : ''}
                                                     </span>
-                                                    {ev.start_time && <span>• Pukul {ev.start_time} WIB</span>}
+                                                    {ev.start_time && <span>- Pukul {ev.start_time} WIB</span>}
                                                     {ev.location && (
                                                         <span className="flex items-center gap-0.5 text-zinc-600 dark:text-zinc-400">
                                                             <MapPin className="w-3 h-3" />

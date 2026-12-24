@@ -128,7 +128,7 @@ export default function MealAllowanceShow({ batch, settings }) {
                 <div>
                     <div className="font-semibold text-xs text-zinc-900 dark:text-zinc-100">{row.original.employee?.name}</div>
                     <div className="text-[10px] text-zinc-400">
-                        {row.original.employee?.employee_code} &bull; {row.original.employee?.department}
+                        {row.original.employee?.employee_code} - {row.original.employee?.department}
                     </div>
                 </div>
             ),
@@ -367,9 +367,9 @@ export default function MealAllowanceShow({ batch, settings }) {
                             </div>
                             <p className="text-xs sm:text-sm text-zinc-500 mt-1 flex items-center gap-2">
                                 <span>Periode: <strong>{monthNames[batch.period_month]} {batch.period_year}</strong></span>
-                                <span>•</span>
+                                <span>-</span>
                                 <span>Rencana Bayar: <strong>{formatDate(batch.payout_date)}</strong></span>
-                                <span>•</span>
+                                <span>-</span>
                                 <span>COA: <strong className="font-mono">{batch.coa_code || settings.coa_code}</strong></span>
                             </p>
                         </div>
@@ -464,7 +464,7 @@ export default function MealAllowanceShow({ batch, settings }) {
                                 </div>
                                 <div>
                                     <div className="text-xs font-medium text-zinc-400 uppercase tracking-wider">
-                                        Tahap 1 • Otorisasi HCM
+                                        Tahap 1 - Otorisasi HCM
                                     </div>
                                     <div className="font-semibold text-sm text-zinc-900 dark:text-zinc-100">
                                         {batch.hcm_signed_at ? (
@@ -501,7 +501,7 @@ export default function MealAllowanceShow({ batch, settings }) {
                                 </div>
                                 <div>
                                     <div className="text-xs font-medium text-zinc-400 uppercase tracking-wider">
-                                        Tahap 2 • Otorisasi Keuangan
+                                        Tahap 2 - Otorisasi Keuangan
                                     </div>
                                     <div className="font-semibold text-sm text-zinc-900 dark:text-zinc-100">
                                         {batch.finance_signed_at ? (

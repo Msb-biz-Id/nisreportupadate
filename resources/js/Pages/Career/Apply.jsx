@@ -145,7 +145,7 @@ export default function CareerApply({ job, company = {}, flash = {} }) {
                     <div className="flex flex-wrap gap-y-2 gap-x-4 text-xs sm:text-sm text-slate-300 mb-6">
                         <div className="flex items-center gap-1.5">
                             <Briefcase className="w-4 h-4 text-sky-400" />
-                            <span>{job.department} {job.position ? `• ${job.position}` : ''}</span>
+                            <span>{job.department} {job.position ? `- ${job.position}` : ''}</span>
                         </div>
                         <div className="flex items-center gap-1.5">
                             <MapPin className="w-4 h-4 text-rose-400" />

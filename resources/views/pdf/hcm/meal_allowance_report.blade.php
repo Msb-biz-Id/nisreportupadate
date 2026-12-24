@@ -123,7 +123,7 @@
             <td class="center">{{ $idx + 1 }}</td>
             <td><strong>{{ $item->employee?->employee_code ?? '-' }}</strong></td>
             <td><strong>{{ $item->employee?->name ?? $item->employee_name }}</strong></td>
-            <td>{{ $item->employee?->department ?? '-' }} &bull; {{ $item->employee?->position ?? '-' }}</td>
+            <td>{{ $item->employee?->department ?? '-' }} - {{ $item->employee?->position ?? '-' }}</td>
             <td class="center">{{ $item->attendance_days ?? '-' }} hr</td>
             <td class="center {{ ($item->alpha_count ?? 0) > 0 ? 'text-alpha-bold' : '' }}">
                 {{ $item->alpha_count ?? 0 }}
@@ -197,7 +197,7 @@
                 </div>
 
                 <div class="sign-tri-name">{{ $hcmName ?: '( ______________________ )' }}</div>
-                <div class="sign-tri-role">{{ $hcmRole }} @if($hcmNik) &bull; NIK: {{ $hcmNik }} @endif</div>
+                <div class="sign-tri-role">{{ $hcmRole }} @if($hcmNik) - NIK: {{ $hcmNik }} @endif</div>
             </div>
         </td>
 

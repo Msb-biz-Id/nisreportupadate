@@ -78,6 +78,17 @@ class HcmEmployee extends Model
         'bpjs_ketenagakerjaan_no',
         'shirt_size',
         'address',
+        'rt',
+        'rw',
+        'provinsi_code',
+        'provinsi_nama',
+        'kabupaten_code',
+        'kabupaten_nama',
+        'kecamatan_code',
+        'kecamatan_nama',
+        'desa_code',
+        'desa_nama',
+        'kodepos',
         'bank_account_no',
         'bank_name',
         'email',
@@ -88,6 +99,7 @@ class HcmEmployee extends Model
         'photo_url',
         'notes',
         'default_shift_id',
+        'weekly_off_day',
     ];
 
     protected $casts = [
@@ -412,6 +424,14 @@ class HcmEmployee extends Model
     }
 
     /**
+     * Riwayat perubahan divisi, departemen, dan posisi fungsional karyawan.
+     */
+    public function fieldHistories(): HasMany
+    {
+        return $this->hasMany(HcmEmployeeFieldHistory::class, 'employee_id')->orderByDesc('changed_at');
+    }
+
+    /**
      * Riwayat penyesuaian dan pemotongan gaji bulanan.
      */
     public function salaryDeductions(): HasMany
@@ -471,6 +491,50 @@ class HcmEmployee extends Model
         }
 
         return $candidate;
+    }
+
+    public const WEEKLY_OFF_DAYS = [
+        'Sunday' => ['label' => 'Minggu', 'short' => 'Min', 'day_of_week' => 0],
+        'Monday' => ['label' => 'Senin', 'short' => 'Sen', 'day_of_week' => 1],
+        'Tuesday' => ['label' => 'Selasa', 'short' => 'Sel', 'day_of_week' => 2],
+        'Wednesday' => ['label' => 'Rabu', 'short' => 'Rab', 'day_of_week' => 3],
+        'Thursday' => ['label' => 'Kamis', 'short' => 'Kam', 'day_of_week' => 4],
+        'Friday' => ['label' => 'Jumat', 'short' => 'Jum', 'day_of_week' => 5],
+        'Saturday' => ['label' => 'Sabtu', 'short' => 'Sab', 'day_of_week' => 6],
+    ];
+
+    /**
+     * Nama hari libur rutin mingguan karyawan (format Inggris untuk database, default Minggu).
+     */
+    public function getWeeklyOffDayName(): string
+    {
+        $day = $this->weekly_off_day ?: 'Sunday';
+
+        return array_key_exists($day, self::WEEKLY_OFF_DAYS) ? $day : 'Sunday';
+    }
+
+    /**
+     * Label hari libur rutin mingguan dalam bahasa Indonesia.
+     */
+    public function getWeeklyOffDayLabel(): string
+    {
+        return self::WEEKLY_OFF_DAYS[$this->getWeeklyOffDayName()]['label'];
+    }
+
+    /**
+     * Nomor hari libur rutin mingguan (0=Minggu ... 6=Sabtu).
+     */
+    public function getWeeklyOffDayNumber(): int
+    {
+        return self::WEEKLY_OFF_DAYS[$this->getWeeklyOffDayName()]['day_of_week'];
+    }
+
+    /**
+     * Apakah tanggal tertentu adalah hari libur rutin mingguan karyawan ini.
+     */
+    public function isWeeklyOffDay(string|\DateTimeInterface $date): bool
+    {
+        return Carbon::parse($date)->dayOfWeek === $this->getWeeklyOffDayNumber();
     }
 }
 

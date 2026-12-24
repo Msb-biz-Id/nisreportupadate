@@ -129,7 +129,9 @@ class HcmPublicCareerController extends Controller
         if ($request->hasFile('resume_file')) {
             $uploadedResume = \App\Services\HcmFileStorageService::uploadFile(
                 $request->file('resume_file'),
-                \App\Services\HcmFileStorageService::FOLDER_RECRUITMENT
+                \App\Services\HcmFileStorageService::FOLDER_RECRUITMENT,
+                $validated['name'],
+                'pelamar'
             );
             $resumeUrl = $uploadedResume['url'];
         }
@@ -138,7 +140,9 @@ class HcmPublicCareerController extends Controller
         if ($request->hasFile('ktp_file')) {
             $uploadedKtp = \App\Services\HcmFileStorageService::uploadFile(
                 $request->file('ktp_file'),
-                \App\Services\HcmFileStorageService::FOLDER_RECRUITMENT
+                \App\Services\HcmFileStorageService::FOLDER_RECRUITMENT,
+                $validated['name'],
+                'pelamar'
             );
             $ktpUrl = $uploadedKtp['url'];
         }
@@ -146,8 +150,14 @@ class HcmPublicCareerController extends Controller
         $photoPath = null;
         $photoUrl = null;
         if ($request->hasFile('photo_file')) {
-            $photoPath = $request->file('photo_file')->store('recruitment/photos', 'public');
-            $photoUrl = '/storage/' . $photoPath;
+            $uploadedPhoto = \App\Services\HcmFileStorageService::uploadFile(
+                $request->file('photo_file'),
+                \App\Services\HcmFileStorageService::FOLDER_APPLICANT_PHOTOS,
+                $validated['name'],
+                'pelamar'
+            );
+            $photoPath = $uploadedPhoto['path'];
+            $photoUrl = $uploadedPhoto['url'];
         }
 
         $applicant = HcmJobApplicant::create([

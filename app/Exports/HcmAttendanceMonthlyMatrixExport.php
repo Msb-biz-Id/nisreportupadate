@@ -5,6 +5,7 @@ namespace App\Exports;
 use App\Models\Hcm\HcmAttendance;
 use App\Models\Hcm\HcmEmployee;
 use App\Models\Hcm\HcmLeaveRequest;
+use App\Support\HcmDateHelper;
 use Carbon\Carbon;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
@@ -22,6 +23,7 @@ class HcmAttendanceMonthlyMatrixExport implements FromArray, WithTitle, ShouldAu
     private int $dataStartRow = 7;
     private int $totalRow = 0;
     private array $weekendColIndexes = [];
+    private array $employeeOffDayCells = [];
     private int $dayStartColIdx = 7; // G
     private int $dayEndColIdx = 7;
     private int $summaryStartColIdx = 8;
@@ -100,13 +102,14 @@ class HcmAttendanceMonthlyMatrixExport implements FromArray, WithTitle, ShouldAu
             }
         }
 
-        // Days metadata
+        // Days metadata (default libur rutin: Minggu)
         $effectiveWorkDays = 0;
         $this->weekendColIndexes = [];
+        $this->employeeOffDayCells = [];
         for ($d = 1; $d <= $daysInMonth; $d++) {
             $currDate = $startOfMonth->copy()->day($d);
-            $isWeekend = $currDate->isWeekend();
-            if ($isWeekend) {
+            $isDefaultOff = $currDate->dayOfWeek === Carbon::SUNDAY;
+            if ($isDefaultOff) {
                 $this->weekendColIndexes[] = $this->dayStartColIdx + ($d - 1);
             } else {
                 $effectiveWorkDays++;
@@ -130,13 +133,13 @@ class HcmAttendanceMonthlyMatrixExport implements FromArray, WithTitle, ShouldAu
         $output[] = ['PT NIS INDONESIA (NISGROUP)'];
         $output[] = ['MATRIKS PRESENSI DAN DISIPLIN BULANAN'];
         $output[] = [
-            'Periode: ' . $carbonMonth->translatedFormat('F Y') .
+            'Periode: ' . HcmDateHelper::monthYear($carbonMonth) .
             '  |  Kategori: ' . $catLabel .
             '  |  Departemen: ' . $deptLabel .
-            '  |  Hari Kerja Efektif: ' . $effectiveWorkDays . ' Hari'
+            '  |  Hari Kerja Efektif (default): ' . $effectiveWorkDays . ' Hari'
         ];
         $output[] = [
-            'Waktu Unduh: ' . now()->translatedFormat('d M Y, H:i') . ' WIB' .
+            'Waktu Unduh: ' . HcmDateHelper::formatDateShort(now()) . ', ' . now()->format('H:i') . ' WIB' .
             ($this->userName ? '  |  Petugas: ' . $this->userName : '') .
             '  |  Total Personel: ' . $employees->count() . ' Orang'
         ];
@@ -162,7 +165,9 @@ class HcmAttendanceMonthlyMatrixExport implements FromArray, WithTitle, ShouldAu
         $no = 1;
         $sumH = 0; $sumT = 0; $sumI = 0; $sumS = 0; $sumC = 0; $sumA = 0; $sumLembur = 0.0; $sumRates = [];
 
+        $today = Carbon::today();
         foreach ($employees as $emp) {
+            $rowIndex = $this->dataStartRow + ($no - 1);
             $row = [
                 $no++,
                 $emp->employee_code ?? '-',
@@ -173,13 +178,20 @@ class HcmAttendanceMonthlyMatrixExport implements FromArray, WithTitle, ShouldAu
             ];
 
             $cntH = 0; $cntT = 0; $cntI = 0; $cntS = 0; $cntC = 0; $cntA = 0; $totalOt = 0.0;
+            $empOffDayNumber = $emp->getWeeklyOffDayNumber();
+            $empWorkDays = 0;
 
             for ($d = 1; $d <= $daysInMonth; $d++) {
                 $currDate = $startOfMonth->copy()->day($d);
-                $isWeekend = $currDate->isWeekend();
+                $isOffForEmp = $currDate->dayOfWeek === $empOffDayNumber;
+                $isPastOrToday = $currDate->lte($today);
+                if ($isPastOrToday && !$isOffForEmp) { $empWorkDays++; }
+
+                if ($isOffForEmp) {
+                    $this->employeeOffDayCells[] = [$rowIndex, $this->dayStartColIdx + ($d - 1)];
+                }
 
                 $cellVal = '-';
-                $isPastOrToday = $currDate->lte(Carbon::today());
 
                 if (isset($attKeyed[$emp->id][$d])) {
                     $rawCat = strtoupper(trim((string) $attKeyed[$emp->id][$d]['category']));
@@ -205,18 +217,18 @@ class HcmAttendanceMonthlyMatrixExport implements FromArray, WithTitle, ShouldAu
                         $cellVal = 'A';
                         $cntA++;
                     }
-                } elseif (isset($leaveKeyed[$emp->id][$d])) {
+                } elseif (!$isOffForEmp && isset($leaveKeyed[$emp->id][$d])) {
                     $cellVal = $leaveKeyed[$emp->id][$d];
                     if ($cellVal === 'S') $cntS++;
                     elseif ($cellVal === 'I') $cntI++;
                     elseif ($cellVal === 'C') $cntC++;
                 } else {
                     // Kebijakan: Hanya yang tidak masuk/izin/sakit yang dicatat; hari kerja aktif auto masuk
-                    if ($isPastOrToday && !$isWeekend) {
+                    if ($isPastOrToday && !$isOffForEmp) {
                         $cellVal = 'H';
                         $cntH++;
                     } else {
-                        $cellVal = $isWeekend ? '-' : '';
+                        $cellVal = $isOffForEmp ? '-' : '';
                     }
                 }
 
@@ -225,7 +237,7 @@ class HcmAttendanceMonthlyMatrixExport implements FromArray, WithTitle, ShouldAu
 
             // Summary calculations
             $actualPresent = $cntH + $cntT;
-            $rate = round(($actualPresent / $effectiveWorkDays) * 100, 1);
+            $rate = $empWorkDays > 0 ? round(($actualPresent / $empWorkDays) * 100, 1) : 0;
             if ($rate > 100) $rate = 100.0;
 
             $row[] = $cntH;
@@ -270,14 +282,14 @@ class HcmAttendanceMonthlyMatrixExport implements FromArray, WithTitle, ShouldAu
         // 7. Legend Info
         $output[] = [''];
         $output[] = ['KETERANGAN KODE PRESENSI:'];
-        $output[] = ['H = Hadir Tepat Waktu  |  T = Terlambat  |  I = Izin  |  S = Sakit  |  C = Cuti  |  A = Alpha (Tanpa Keterangan)  |  - = Hari Libur / Akhir Pekan'];
+        $output[] = ['H = Hadir Tepat Waktu  |  T = Terlambat  |  I = Izin  |  S = Sakit  |  C = Cuti  |  A = Alpha (Tanpa Keterangan)  |  - = Libur Rutin Mingguan'];
 
         return $output;
     }
 
     public function title(): string
     {
-        return 'Matriks ' . Carbon::parse($this->month . '-01')->format('M Y');
+        return 'Matriks ' . HcmDateHelper::monthYear(Carbon::parse($this->month . '-01'), true);
     }
 
     public function registerEvents(): array
@@ -319,26 +331,26 @@ class HcmAttendanceMonthlyMatrixExport implements FromArray, WithTitle, ShouldAu
                 // Left align employee name in header row
                 $sheet->getStyle("C{$this->headerRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
 
-                // 3. Shading Weekend Columns
+                // 3. Shading Header Kolom Libur Default (Minggu) & Sel Libur Per Karyawan
                 foreach ($this->weekendColIndexes as $colIdx) {
                     $colLetter = Coordinate::stringFromColumnIndex($colIdx);
-                    // Header weekend background
                     $sheet->getStyle("{$colLetter}{$this->headerRow}")->applyFromArray([
                         'fill' => [
                             'fillType' => Fill::FILL_SOLID,
-                            'startColor' => ['rgb' => '334155'], // Darker shade for weekend header
+                            'startColor' => ['rgb' => '334155'],
                         ],
                     ]);
-                    // Data cells weekend background
-                    if ($totalRowIdx >= $this->dataStartRow) {
-                        $sheet->getStyle("{$colLetter}{$this->dataStartRow}:{$colLetter}" . ($totalRowIdx - 1))->applyFromArray([
-                            'fill' => [
-                                'fillType' => Fill::FILL_SOLID,
-                                'startColor' => ['rgb' => 'F1F5F9'], // Soft gray for weekend cells
-                            ],
-                            'font' => ['color' => ['rgb' => '94A3B8']],
-                        ]);
-                    }
+                }
+
+                foreach ($this->employeeOffDayCells as [$rowIdx, $colIdx]) {
+                    $colLetter = Coordinate::stringFromColumnIndex($colIdx);
+                    $sheet->getStyle("{$colLetter}{$rowIdx}")->applyFromArray([
+                        'fill' => [
+                            'fillType' => Fill::FILL_SOLID,
+                            'startColor' => ['rgb' => 'F1F5F9'],
+                        ],
+                        'font' => ['color' => ['rgb' => '94A3B8']],
+                    ]);
                 }
 
                 // 4. Data Rows Alignment & Borders

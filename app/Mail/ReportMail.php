@@ -110,9 +110,9 @@ class ReportMail extends Mailable
                 continue;
             }
 
-            // Bullet Point / Key-Value Pair (e.g. • Total PO: 12)
-            if (str_starts_with($trimmed, '•') || str_starts_with($trimmed, '-')) {
-                $cleanLine = ltrim($trimmed, '•- ');
+            // Bullet Point / Key-Value Pair (e.g. - Total PO: 12)
+            if (str_starts_with($trimmed, '-') || str_starts_with($trimmed, '-')) {
+                $cleanLine = ltrim($trimmed, '-- ');
                 $parts = explode(':', $cleanLine, 2);
 
                 if (count($parts) === 2) {

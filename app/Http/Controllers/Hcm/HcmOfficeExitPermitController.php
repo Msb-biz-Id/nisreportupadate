@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Hcm;
 
 use App\Http\Controllers\Controller;
+use App\Models\Hcm\HcmEmployee;
 use App\Models\Hcm\HcmOfficeExitPermit;
 use App\Services\ActivityLogger;
 use App\Services\HcmFileStorageService;
@@ -35,16 +36,19 @@ class HcmOfficeExitPermitController extends Controller
             'status' => ['nullable', 'string', 'max:50'],
         ]);
 
+        $employee = HcmEmployee::find($validated['employee_id']);
         $fileUrl = $validated['attachment_url'] ?? null;
         if ($request->hasFile('file_attachment')) {
+            $directory = HcmFileStorageService::directory(HcmFileStorageService::FOLDER_GATEPASS, $employee?->name);
             try {
                 $uploaded = HcmFileStorageService::uploadFile(
                     $request->file('file_attachment'),
-                    HcmFileStorageService::FOLDER_DOCUMENTS ?? 'hcm/gatepass'
+                    HcmFileStorageService::FOLDER_GATEPASS,
+                    $employee?->name
                 );
                 $fileUrl = $uploaded['url'];
             } catch (\Throwable $e) {
-                $path = $request->file('file_attachment')->store('hcm/gatepass', 'public');
+                $path = $request->file('file_attachment')->store($directory, 'public');
                 $fileUrl = Storage::url($path);
             }
             $validated['attachment_status'] = 'Terlampir';
@@ -94,16 +98,19 @@ class HcmOfficeExitPermitController extends Controller
             'status' => ['required', 'string', 'max:50'],
         ]);
 
+        $exitPermit->loadMissing('employee');
         $fileUrl = $exitPermit->attachment_url;
         if ($request->hasFile('file_attachment')) {
+            $directory = HcmFileStorageService::directory(HcmFileStorageService::FOLDER_GATEPASS, $exitPermit->employee?->name);
             try {
                 $uploaded = HcmFileStorageService::uploadFile(
                     $request->file('file_attachment'),
-                    HcmFileStorageService::FOLDER_DOCUMENTS ?? 'hcm/gatepass'
+                    HcmFileStorageService::FOLDER_GATEPASS,
+                    $exitPermit->employee?->name
                 );
                 $fileUrl = $uploaded['url'];
             } catch (\Throwable $e) {
-                $path = $request->file('file_attachment')->store('hcm/gatepass', 'public');
+                $path = $request->file('file_attachment')->store($directory, 'public');
                 $fileUrl = Storage::url($path);
             }
             $validated['attachment_status'] = 'Terlampir';

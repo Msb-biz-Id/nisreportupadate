@@ -360,11 +360,12 @@ export default function AttendanceIndex({
     }, [bulkTargetMode, bulkShiftForm.data.employee_ids, bulkEligibleEmployees]);
 
     // Helper Badge Matriks Bulanan
-    const getCategoryBadge = (record, isWeekend) => {
-        if (!record) {
+    const getCategoryBadge = (record, isOffDay = false) => {
+        const offDay = record?.is_off_day ?? isOffDay;
+        if (!record || (!record.category && offDay)) {
             return (
-                <span className={`inline-block text-[11px] font-mono select-none ${isWeekend ? 'text-zinc-300 dark:text-zinc-700' : 'text-zinc-300 dark:text-zinc-700'}`}>
-                    {isWeekend ? '•' : '-'}
+                <span className={`inline-block text-[11px] font-mono select-none ${offDay ? 'text-zinc-400 dark:text-zinc-500 font-semibold' : 'text-zinc-300 dark:text-zinc-600'}`} title={offDay ? 'Libur Rutin Mingguan' : 'Belum Tercatat'}>
+                    {offDay ? 'L' : '-'}
                 </span>
             );
         }
@@ -566,7 +567,7 @@ export default function AttendanceIndex({
 
             if (dailyStatusFilter === 'all') return true;
             if (dailyStatusFilter === 'unmarked') {
-                return !row.attendance_category && !row.has_active_leave;
+                return !row.attendance_category && !row.has_active_leave && !row.is_off_day;
             }
             if (dailyStatusFilter === 'Hadir') {
                 return row.attendance_category === 'Hadir' || row.attendance_category === 'PRESENT';
@@ -661,7 +662,7 @@ export default function AttendanceIndex({
                             onChange={(e) => handleDailyRowChange(r.employee_id, 'attendance_category', e.target.value)}
                             className="w-full h-8 text-xs rounded-md border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 focus:ring-indigo-500 focus:border-indigo-500 font-medium"
                         >
-                            <option value="">-- Belum Diabsen --</option>
+                            <option value="">{r.is_off_day ? '-- Libur Rutin Mingguan --' : '-- Belum Diabsen --'}</option>
                             <option value="Hadir">Hadir Tepat</option>
                             <option value="Terlambat">Terlambat</option>
                             <option value="Izin">Izin</option>
@@ -1231,7 +1232,7 @@ export default function AttendanceIndex({
                                 <TrendingUp className="h-4 w-4 text-indigo-500" />
                             </div>
                             <span className="text-[10px] text-indigo-600/80 block mt-0.5">
-                                {currentTab === 'gatepass' ? 'Periode Harian' : 'Senin – Sabtu'}
+                                {currentTab === 'gatepass' ? 'Periode Harian' : 'Rata-rata 1 hari libur/minggu per karyawan'}
                             </span>
                         </CardContent>
                     </Card>
@@ -1377,6 +1378,7 @@ export default function AttendanceIndex({
                                             {daysList.map((d) => (
                                                 <th
                                                     key={d.day}
+                                                    title={d.is_weekend ? `${d.day_name_full} (libur default)` : d.day_name_full}
                                                     className={`p-1 text-center font-bold min-w-[28px] max-w-[32px] border-l border-zinc-200/60 dark:border-zinc-700/60 ${
                                                         d.is_weekend
                                                             ? 'bg-rose-50/70 dark:bg-rose-950/20 text-rose-600 dark:text-rose-400'
@@ -1419,7 +1421,7 @@ export default function AttendanceIndex({
                                                                 {emp.name}
                                                             </span>
                                                             <span className="text-[10px] text-zinc-400 font-mono">
-                                                                {emp.employee_code}
+                                                                {emp.employee_code} - Libur: {emp.weekly_off_day_label || 'Minggu'}
                                                             </span>
                                                         </div>
                                                     </td>
@@ -1439,15 +1441,17 @@ export default function AttendanceIndex({
                                                     {/* Kolom Tanggal 1 s.d. 31 */}
                                                     {daysList.map((d) => {
                                                         const record = emp.days?.[d.day];
+                                                        const isOffDayCell = record?.is_off_day ?? d.is_weekend;
                                                         return (
                                                             <td
                                                                 key={d.day}
                                                                 onClick={() => handleCellClick(emp, d, record)}
+                                                                title={isOffDayCell ? `Libur rutin ${emp.name} (${emp.weekly_off_day_label || 'Minggu'})` : d.day_name_full}
                                                                 className={`p-1 text-center border-l border-zinc-200/60 dark:border-zinc-800/60 cursor-pointer hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors ${
-                                                                    d.is_weekend ? 'bg-rose-50/20 dark:bg-rose-950/10' : ''
+                                                                    isOffDayCell ? 'bg-zinc-50/70 dark:bg-zinc-800/30' : ''
                                                                 }`}
                                                             >
-                                                                {getCategoryBadge(record, d.is_weekend)}
+                                                                {getCategoryBadge(record, isOffDayCell)}
                                                             </td>
                                                         );
                                                     })}
@@ -1491,7 +1495,7 @@ export default function AttendanceIndex({
                                     <span className="flex items-center gap-1.5"><span className="w-4 h-4 rounded bg-purple-500 text-white font-semibold inline-flex items-center justify-center text-[9px]">S</span> Sakit</span>
                                     <span className="flex items-center gap-1.5"><span className="w-4 h-4 rounded bg-teal-500 text-white font-semibold inline-flex items-center justify-center text-[9px]">C</span> Cuti Tahunan</span>
                                     <span className="flex items-center gap-1.5"><span className="w-4 h-4 rounded bg-rose-500 text-white font-bold inline-flex items-center justify-center text-[9px]">A</span> Alpha</span>
-                                    <span className="flex items-center gap-1.5"><span className="text-zinc-400 font-mono">•</span> Akhir Pekan</span>
+                                    <span className="flex items-center gap-1.5"><span className="text-zinc-400 font-mono font-semibold">L</span> Libur Rutin</span>
                                 </div>
                                 <div className="text-[11px] text-zinc-400">
                                     * Klik sel tanggal untuk melihat detail log atau mengubah presensi dengan cepat.
@@ -1590,12 +1594,7 @@ export default function AttendanceIndex({
                                         <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
                                             {filteredDossierEmployees.map((emp) => {
                                                 const isOpen = !!expandedDossierIds[emp.employee_id];
-                                                const totalWorkDays = allMonthsInYear.reduce((acc, m) => acc + m.work_days, 0);
-                                                const attendanceRate = Math.round(
-                                                    (((emp.annual_totals?.hadir || 0) + (emp.annual_totals?.terlambat || 0)) /
-                                                        Math.max(1, totalWorkDays)) *
-                                                        100
-                                                );
+                                                const attendanceRate = Math.round(emp.annual_totals?.rate ?? 0);
 
                                                 return (
                                                     <Fragment key={emp.employee_id}>
@@ -1610,7 +1609,7 @@ export default function AttendanceIndex({
                                                                             <span className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">{emp.name}</span>
                                                                             <Badge variant="outline" className="text-[9px] font-mono py-0 px-1">{emp.employee_code}</Badge>
                                                                         </div>
-                                                                        <div className="text-[10px] text-zinc-500 truncate">{emp.department} &bull; {emp.division || '-'}</div>
+                                                                        <div className="text-[10px] text-zinc-500 truncate">{emp.department} - {emp.division || '-'}</div>
                                                                     </div>
                                                                 </div>
                                                             </td>
@@ -1964,7 +1963,7 @@ export default function AttendanceIndex({
                             Detail & Edit Log Presensi
                         </DialogTitle>
                         <DialogDescription className="text-xs">
-                            Karyawan: <strong>{cellDetailModal.employee?.name}</strong> &bull; Tanggal: <strong>{cellDetailModal.dayInfo?.date}</strong>
+                            Karyawan: <strong>{cellDetailModal.employee?.name}</strong> - Tanggal: <strong>{cellDetailModal.dayInfo?.date}</strong>
                         </DialogDescription>
                     </DialogHeader>
 

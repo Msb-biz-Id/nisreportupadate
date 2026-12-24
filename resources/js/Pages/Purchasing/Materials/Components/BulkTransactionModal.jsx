@@ -307,7 +307,7 @@ export default function BulkTransactionModal({
                                                         {po.item_name} {po.items && po.items.length > 1 ? `(+${po.items.length - 1} item lain)` : ''}
                                                     </span>
                                                     <span className="text-slate-400 font-mono text-[11px]">({po.quantity} {po.unit})</span>
-                                                    <span className="text-slate-500 font-medium text-[11px] truncate max-w-[120px]">• {po.vendor_name}</span>
+                                                    <span className="text-slate-500 font-medium text-[11px] truncate max-w-[120px]">- {po.vendor_name}</span>
                                                 </div>
                                             </SelectItem>
                                         ))}
@@ -637,7 +637,7 @@ export default function BulkTransactionModal({
                         <div className="text-xs text-slate-500">
                             Mode: <strong className={isInbound ? 'text-emerald-600' : 'text-rose-600'}>
                                 {isInbound ? 'Penerimaan Masuk (Inbound)' : 'Pemakaian Keluar (Outbound)'}
-                            </strong> • Ref: <strong>{data.production_ref || '-'}</strong>
+                            </strong> - Ref: <strong>{data.production_ref || '-'}</strong>
                         </div>
 
                         <div className="flex items-center gap-2">

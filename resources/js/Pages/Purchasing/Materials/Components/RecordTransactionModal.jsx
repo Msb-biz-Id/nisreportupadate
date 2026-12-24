@@ -293,7 +293,7 @@ export default function RecordTransactionModal({
                                             Berhasil menarik data PO {selectedPO.po_number}
                                         </div>
                                         <p className="text-slate-600 dark:text-slate-300">
-                                            Barang: <strong>{selectedPO.item_name}</strong> • Kuantitas: <strong>{selectedPO.quantity} {selectedPO.unit}</strong> • Suplier: <strong>{selectedPO.vendor_name}</strong>
+                                            Barang: <strong>{selectedPO.item_name}</strong> - Kuantitas: <strong>{selectedPO.quantity} {selectedPO.unit}</strong> - Suplier: <strong>{selectedPO.vendor_name}</strong>
                                         </p>
                                     </div>
                                 )}

@@ -192,7 +192,7 @@
         </div>
 
         <div class="sign-duo-name">{{ $hcmName ?: '( ______________________ )' }}</div>
-        <div style="font-size: 6.8pt; color: #64748b; margin-top: 1px;">{{ $hcmRole }} @if($hcmNik) &bull; NIK: {{ $hcmNik }} @endif</div>
+        <div style="font-size: 6.8pt; color: #64748b; margin-top: 1px;">{{ $hcmRole }} @if($hcmNik) - NIK: {{ $hcmNik }} @endif</div>
       </div>
     </td>
   </tr>

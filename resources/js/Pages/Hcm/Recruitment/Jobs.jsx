@@ -258,8 +258,8 @@ export default function JobsIndex({
                                 {job.title}
                             </div>
                             <div className="text-[10px] text-zinc-400 mt-0.5">
-                                {job.job_code ? <span className="font-mono text-indigo-600 font-semibold">{job.job_code} • </span> : ''}
-                                {job.job_type} • Min. {job.min_education}
+                                {job.job_code ? <span className="font-mono text-indigo-600 font-semibold">{job.job_code} - </span> : ''}
+                                {job.job_type} - Min. {job.min_education}
                             </div>
                         </div>
                     );

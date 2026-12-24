@@ -424,7 +424,7 @@ export default function OvertimeIndex({
                             <span className="text-zinc-600 dark:text-zinc-400">
                                 Hari Kerja: <strong>{formatRp(rates.weekday_hourly_rate)}/jam</strong> (30m awal: {formatRp(rates.weekday_first_half_rate)})
                             </span>
-                            <span className="text-zinc-300 dark:text-zinc-700">•</span>
+                            <span className="text-zinc-300 dark:text-zinc-700">-</span>
                             <span className="text-zinc-600 dark:text-zinc-400">
                                 Weekend/Libur: <strong>{formatRp(rates.weekend_hourly_rate)}/jam</strong> (30m awal: {formatRp(rates.weekend_first_half_rate)})
                             </span>

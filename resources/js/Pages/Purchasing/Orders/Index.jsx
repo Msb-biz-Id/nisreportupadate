@@ -419,7 +419,7 @@ export default function Index({
                                 </p>
                                 <div className="text-[11px] text-slate-500 dark:text-slate-400 space-x-1.5 mt-1">
                                     <span>PIC: <strong className="text-blue-600 font-semibold">{metrics.pending_pic || 0}</strong></span>
-                                    <span>•</span>
+                                    <span>-</span>
                                     <span>Finance: <strong className="text-amber-600 font-semibold">{metrics.pending_finance || 0}</strong></span>
                                 </div>
                             </div>
@@ -500,16 +500,16 @@ export default function Index({
                                     </div>
                                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-amber-900/80 dark:text-amber-300/80">
                                         <span>
-                                            • Nota Belum Diunggah: <strong>{metrics.pending_receipt_count || 0}</strong>
+                                            - Nota Belum Diunggah: <strong>{metrics.pending_receipt_count || 0}</strong>
                                             {(metrics.overdue_receipt_count || 0) > 0 && (
                                                 <span className="text-rose-600 font-bold ml-1">({metrics.overdue_receipt_count} Terlambat &gt; H+3)</span>
                                             )}
                                         </span>
                                         <span>
-                                            • Sisa Kembalian Wajib Disetor: <strong>{metrics.pending_refund_count || 0} PO</strong> ({formatRupiah(metrics.total_refund_amount || 0)})
+                                            - Sisa Kembalian Wajib Disetor: <strong>{metrics.pending_refund_count || 0} PO</strong> ({formatRupiah(metrics.total_refund_amount || 0)})
                                         </span>
                                         <span>
-                                            • Klaim Reimburse Kekurangan: <strong>{metrics.pending_reimburse_count || 0} PO</strong> ({formatRupiah(metrics.total_reimburse_amount || 0)})
+                                            - Klaim Reimburse Kekurangan: <strong>{metrics.pending_reimburse_count || 0} PO</strong> ({formatRupiah(metrics.total_reimburse_amount || 0)})
                                         </span>
                                     </div>
                                 </div>

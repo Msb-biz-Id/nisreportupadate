@@ -281,7 +281,7 @@ export default function PaymentTermsDrawer({
                                 Manajemen Termin (Term of Payment)
                             </SheetTitle>
                             <SheetDescription className="text-xs">
-                                PO {order?.po_number} • Total Kewajiban: <strong className="font-mono text-emerald-600">{formatRupiah(grandTotal)}</strong>
+                                PO {order?.po_number} - Total Kewajiban: <strong className="font-mono text-emerald-600">{formatRupiah(grandTotal)}</strong>
                             </SheetDescription>
                         </div>
                     </div>

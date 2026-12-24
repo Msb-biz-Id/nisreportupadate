@@ -114,11 +114,14 @@ class HcmLeaveRequestController extends Controller
             'attachment_url' => ['nullable', 'string', 'max:255'],
         ]);
 
+        $employee = HcmEmployee::find($validated['employee_id']);
+
         $attachmentUrl = $validated['attachment_url'] ?? null;
         if ($request->hasFile('attachment_file')) {
             $uploaded = \App\Services\HcmFileStorageService::uploadFile(
                 $request->file('attachment_file'),
-                \App\Services\HcmFileStorageService::FOLDER_ATTENDANCE
+                \App\Services\HcmFileStorageService::FOLDER_ATTENDANCE,
+                $employee?->name
             );
             $attachmentUrl = $uploaded['url'];
         }
@@ -139,7 +142,6 @@ class HcmLeaveRequestController extends Controller
             'created_by' => Auth::id(),
         ]);
 
-        $employee = HcmEmployee::find($validated['employee_id']);
         ActivityLogger::log('create', 'hcm', $leaveRequest, "Pengajuan {$leaveRequest->leave_type} untuk {$employee?->name} ({$totalDays} hari)");
 
         return redirect()->back()->with('success', 'Permohonan Cuti/Izin berhasil diajukan dan menunggu persetujuan HCM.');
@@ -181,6 +183,11 @@ class HcmLeaveRequestController extends Controller
 
             foreach ($period as $date) {
                 $dateStr = $date->format('Y-m-d');
+
+                // Hari libur rutin mingguan karyawan tidak perlu dicatat sebagai cuti/izin.
+                if ($employee && $employee->isWeeklyOffDay($dateStr)) {
+                    continue;
+                }
 
                 HcmAttendance::updateOrCreate(
                     [

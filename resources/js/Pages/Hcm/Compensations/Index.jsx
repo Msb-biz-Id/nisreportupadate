@@ -918,7 +918,7 @@ export default function CompensationIndex({
                             </div>
                             <div className="flex items-baseline gap-2 mt-1">
                                 <span className="text-sm font-bold text-emerald-600">{metrics.status_telah_berlaku ?? 0} Berlaku</span>
-                                <span className="text-xs text-zinc-400">•</span>
+                                <span className="text-xs text-zinc-400">-</span>
                                 <span className="text-sm font-bold text-amber-600">{metrics.status_sedang_diajukan ?? 0} Diajukan</span>
                             </div>
                             <div className="text-[10px] text-zinc-400 mt-0.5">Rata-rata: {rp(metrics.avg_current)}</div>
@@ -1596,7 +1596,7 @@ export default function CompensationIndex({
                                                 </Badge>
                                             </div>
                                             <div className="text-[11px] text-zinc-400 mt-0.5">
-                                                Berlaku: {formatDate(h.effective_date)} • Dari {rp(h.previous_salary)} →{' '}
+                                                Berlaku: {formatDate(h.effective_date)} - Dari {rp(h.previous_salary)} →{' '}
                                                 {rp(h.new_salary)}
                                             </div>
                                         </div>
@@ -1632,7 +1632,7 @@ export default function CompensationIndex({
                             Catat Kenaikan Gaji Berkala
                         </DialogTitle>
                         <DialogDescription className="text-xs">
-                            Karyawan: <strong>{selectedCompensation?.employee?.name}</strong> • Gaji Saat Ini:{' '}
+                            Karyawan: <strong>{selectedCompensation?.employee?.name}</strong> - Gaji Saat Ini:{' '}
                             <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100">
                                 {rp(selectedCompensation?.current_salary)}
                             </span>
@@ -1716,7 +1716,7 @@ export default function CompensationIndex({
                             <span>Keputusan Evaluasi Kenaikan Gaji Berkala</span>
                         </DialogTitle>
                         <DialogDescription className="text-xs">
-                            Karyawan: <strong>{selectedCompensation?.employee?.name}</strong> ({selectedCompensation?.employee?.employee_code}) • {selectedCompensation?.employee?.department || '-'} / {selectedCompensation?.employee?.division || '-'}
+                            Karyawan: <strong>{selectedCompensation?.employee?.name}</strong> ({selectedCompensation?.employee?.employee_code}) - {selectedCompensation?.employee?.department || '-'} / {selectedCompensation?.employee?.division || '-'}
                         </DialogDescription>
                     </DialogHeader>
 

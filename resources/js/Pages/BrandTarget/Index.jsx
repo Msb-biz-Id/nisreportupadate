@@ -164,9 +164,9 @@ export default function TargetIndex({ brands = [], year = new Date().getFullYear
             const formatNum = (num) => new Intl.NumberFormat('id-ID').format(num);
 
             text += `*${idx + 1}. ${brand.nama_brand} (${brand.kode})*\n`;
-            text += `   • Realisasi: *${formatNum(summary.actualPcs)} Pcs*\n`;
-            text += `   • Target: *${formatNum(summary.targetPcs)} Pcs*\n`;
-            text += `   • Capaian: *${summary.pcsPercent}%*\n\n`;
+            text += `   - Realisasi: *${formatNum(summary.actualPcs)} Pcs*\n`;
+            text += `   - Target: *${formatNum(summary.targetPcs)} Pcs*\n`;
+            text += `   - Capaian: *${summary.pcsPercent}%*\n\n`;
         });
 
         const grandPercent = grandTarget > 0 ? Math.round((grandActual / grandTarget) * 100) : 0;
@@ -174,9 +174,9 @@ export default function TargetIndex({ brands = [], year = new Date().getFullYear
 
         text += `─────────────────────────────\n`;
         text += `📈 *TOTAL KESELURUHAN BRAND (${year}):*\n`;
-        text += `• Total Realisasi: *${formatNum(grandActual)} Pcs*\n`;
-        text += `• Total Target: *${formatNum(grandTarget)} Pcs*\n`;
-        text += `• Total Capaian: *${grandPercent}%*\n`;
+        text += `- Total Realisasi: *${formatNum(grandActual)} Pcs*\n`;
+        text += `- Total Target: *${formatNum(grandTarget)} Pcs*\n`;
+        text += `- Total Capaian: *${grandPercent}%*\n`;
 
         navigator.clipboard.writeText(text).then(() => {
             setToastMessage('Laporan format WhatsApp berhasil disalin! Siap dipaste ke pesan WhatsApp.');

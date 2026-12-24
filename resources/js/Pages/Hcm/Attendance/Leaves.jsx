@@ -194,7 +194,7 @@ export default function LeavesIndex({
                                 {req.employee?.name}
                             </div>
                             <div className="text-[10px] text-zinc-400">
-                                {req.employee?.employee_code} • {req.employee?.department}
+                                {req.employee?.employee_code} - {req.employee?.department}
                             </div>
                         </div>
                     );

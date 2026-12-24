@@ -433,7 +433,7 @@
                 <td>
                     <strong style="color: #b91c1c;">Potongan Kedisiplinan Kehadiran</strong>
                     <div style="font-size: 7pt; color: #991b1b;">
-                        Potongan akumulasi: {{ $item->alpha_days }} hari alpha &bull; {{ $item->half_days }} hari setengah hari
+                        Potongan akumulasi: {{ $item->alpha_days }} hari alpha - {{ $item->half_days }} hari setengah hari
                     </div>
                 </td>
                 <td class="amount" style="color: #b91c1c;">- Rp {{ number_format((float) $item->deduction_amount, 0, ',', '.') }}</td>

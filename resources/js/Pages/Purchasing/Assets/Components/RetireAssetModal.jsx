@@ -45,7 +45,7 @@ export default function RetireAssetModal({
                         </div>
                         <div>
                             <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Pelepasan / Pensiun Aset (Retirement)</h3>
-                            <p className="text-xs text-slate-500 font-mono">{asset.asset_code} • {asset.asset_name}</p>
+                            <p className="text-xs text-slate-500 font-mono">{asset.asset_code} - {asset.asset_name}</p>
                         </div>
                     </div>
                     <button onClick={onClose} className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg">

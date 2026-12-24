@@ -317,11 +317,11 @@ export default function MealAllowanceIndex({
                             <span className="text-zinc-600 dark:text-zinc-400">
                                 Tarif: <strong>{formatRp(settings.monthly_rate)}/bln</strong> (Rp 70.000/mgg)
                             </span>
-                            <span className="text-zinc-300 dark:text-zinc-700">•</span>
+                            <span className="text-zinc-300 dark:text-zinc-700">-</span>
                             <span className="text-rose-600 dark:text-rose-400">
                                 Sanksi Telat ≥ 4x: <strong>Uang Makan DITAHAN (HOLD)</strong>
                             </span>
-                            <span className="text-zinc-300 dark:text-zinc-700">•</span>
+                            <span className="text-zinc-300 dark:text-zinc-700">-</span>
                             <span className="text-amber-600 dark:text-amber-400">
                                 Izin &gt; 2x: <strong>Batal Hak Bonus Bulanan</strong>
                             </span>

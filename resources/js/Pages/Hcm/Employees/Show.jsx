@@ -1,5 +1,6 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { formatDate } from '@/lib/utils';
+import { compressImageForUpload } from '@/lib/imageCompression';
 import { useState, useMemo } from 'react';
 import {
     ArrowLeft,
@@ -94,6 +95,8 @@ export default function EmployeeShow({
     const [isCompensationModalOpen, setIsCompensationModalOpen] = useState(false);
     const [isOffboardModalOpen, setIsOffboardModalOpen] = useState(false);
     const [pdfPreview, setPdfPreview] = useState(null);
+    const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+    const [photoUploadError, setPhotoUploadError] = useState('');
 
     // Form Tambah Kontrak Baru
     const contractForm = useForm({
@@ -266,6 +269,15 @@ export default function EmployeeShow({
         },
         approve: false,
     });
+
+    // Opsi Divisi dinamis tergantung Departemen yang dipilih (sesuai master data HCM)
+    const onboardingDivisions = useMemo(() => {
+        const dept = onboardingForm.data.department;
+        if (dept && dropdowns.department_division_map?.[dept]) {
+            return dropdowns.department_division_map[dept];
+        }
+        return dropdowns.divisions || dropdowns.positions || [];
+    }, [onboardingForm.data.department, dropdowns.department_division_map, dropdowns.divisions, dropdowns.positions]);
 
     // Form Rekap Offboarding (Modul 12)
     const offboardingForm = useForm({
@@ -561,8 +573,8 @@ export default function EmployeeShow({
                             </div>
                             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 truncate">
                                 {isIntern && employee.intern?.school_name
-                                    ? `${employee.intern.school_name} • Jurusan ${employee.intern.major || 'Umum'} • Divisi ${employee.division || employee.department}`
-                                    : `${employee.division ? `${employee.division} • ` : ''}${employee.department} • ${employee.legal_entity || 'NISGroup'}`}
+                                    ? `${employee.intern.school_name} - Jurusan ${employee.intern.major || 'Umum'} - Divisi ${employee.division || employee.department}`
+                                    : `${employee.division ? `${employee.division} - ` : ''}${employee.department} - ${employee.legal_entity || 'NISGroup'}`}
                             </p>
                         </div>
                     </div>
@@ -714,20 +726,35 @@ export default function EmployeeShow({
                                             title="Unggah / Perbarui Pasfoto Resmi"
                                         >
                                             <Camera className="h-3 w-3" />
-                                            <span>{employee.photo_url ? 'Ganti Foto' : 'Upload Foto'}</span>
+                                            <span>{isUploadingPhoto ? 'Memproses...' : employee.photo_url ? 'Ganti Foto' : 'Upload Foto'}</span>
                                             <input
                                                 id="quick-photo-input"
                                                 type="file"
-                                                accept="image/*"
+                                                accept=".jpg,.jpeg,.png,.webp"
                                                 className="hidden"
-                                                onChange={(e) => {
-                                                    if (e.target.files?.[0]) {
+                                                disabled={isUploadingPhoto}
+                                                onChange={async (e) => {
+                                                    const file = e.target.files?.[0];
+                                                    if (!file) return;
+                                                    setPhotoUploadError('');
+                                                    setIsUploadingPhoto(true);
+                                                    try {
+                                                        const compressed = await compressImageForUpload(file);
                                                         const formData = new FormData();
-                                                        formData.append('photo', e.target.files[0]);
+                                                        formData.append('photo', compressed);
                                                         router.post(route('hcm.employees.photo.update', employee.employee_code || employee.id), formData, {
                                                             forceFormData: true,
                                                             preserveScroll: true,
+                                                            onError: (errors) => {
+                                                                setPhotoUploadError(errors?.photo || 'Gagal mengunggah foto.');
+                                                            },
+                                                            onFinish: () => setIsUploadingPhoto(false),
                                                         });
+                                                    } catch {
+                                                        setPhotoUploadError('Gagal memproses foto. Gunakan JPG, PNG, atau WebP.');
+                                                        setIsUploadingPhoto(false);
+                                                    } finally {
+                                                        e.target.value = '';
                                                     }
                                                 }}
                                             />
@@ -751,6 +778,11 @@ export default function EmployeeShow({
                                             </button>
                                         )}
                                     </div>
+                                    {photoUploadError && (
+                                        <p className="mt-1.5 text-[10px] text-rose-600 dark:text-rose-400 text-center max-w-[130px] mx-auto">
+                                            {photoUploadError}
+                                        </p>
+                                    )}
                                 </div>
                                 <CardTitle className="text-base font-bold mt-2 text-zinc-900 dark:text-zinc-100">
                                     {employee.name}
@@ -829,6 +861,12 @@ export default function EmployeeShow({
                                         </span>
                                     </div>
                                     <div>
+                                        <span className="text-zinc-400 block mb-0.5">Email Pribadi</span>
+                                        <span className="text-zinc-800 dark:text-zinc-200 break-all">
+                                            {employee.email || '-'}
+                                        </span>
+                                    </div>
+                                    <div>
                                         <span className="text-zinc-400 block mb-0.5">Tempat & Tanggal Lahir</span>
                                         <span className="text-zinc-800 dark:text-zinc-200">
                                             {employee.birth_place || '-'}, {employee.birth_date ? new Date(employee.birth_date).toLocaleDateString('id-ID', { dateStyle: 'long' }) : '-'}
@@ -837,7 +875,7 @@ export default function EmployeeShow({
                                     <div>
                                         <span className="text-zinc-400 block mb-0.5">Jenis Kelamin & Agama</span>
                                         <span className="text-zinc-800 dark:text-zinc-200">
-                                            {employee.gender} • {employee.religion}
+                                            {employee.gender} - {employee.religion}
                                         </span>
                                     </div>
                                     <div>
@@ -848,9 +886,23 @@ export default function EmployeeShow({
                                         <span className="text-zinc-400 block mb-0.5">Status Pernikahan</span>
                                         <span className="text-zinc-800 dark:text-zinc-200">{employee.marital_status}</span>
                                     </div>
+                                    <div>
+                                        <span className="text-zinc-400 block mb-0.5">Hari Libur Mingguan</span>
+                                        <span className="text-zinc-800 dark:text-zinc-200">{({Sunday:'Minggu',Monday:'Senin',Tuesday:'Selasa',Wednesday:'Rabu',Thursday:'Kamis',Friday:'Jumat',Saturday:'Sabtu'})[employee.weekly_off_day] || 'Minggu'}</span>
+                                    </div>
                                     <div className="sm:col-span-2">
                                         <span className="text-zinc-400 block mb-0.5">Alamat Domisili</span>
-                                        <span className="text-zinc-800 dark:text-zinc-200">{employee.address || '-'}</span>
+                                        <span className="text-zinc-800 dark:text-zinc-200">
+                                            {employee.address || '-'}
+                                            {employee.rt || employee.rw
+                                                ? `, RT ${employee.rt || '-'} / RW ${employee.rw || '-'}`
+                                                : ''}
+                                            {employee.desa_nama ? `, ${employee.desa_nama}` : ''}
+                                            {employee.kecamatan_nama ? `, Kec. ${employee.kecamatan_nama}` : ''}
+                                            {employee.kabupaten_nama ? `, ${employee.kabupaten_nama}` : ''}
+                                            {employee.provinsi_nama ? `, ${employee.provinsi_nama}` : ''}
+                                            {employee.kodepos ? ` — ${employee.kodepos}` : ''}
+                                        </span>
                                     </div>
                                 </CardContent>
                             </Card>
@@ -906,7 +958,7 @@ export default function EmployeeShow({
                                         </div>
                                         <div>
                                             <span className="text-zinc-400 block mb-0.5">Kelas & Jurusan</span>
-                                            <span className="text-zinc-800 dark:text-zinc-200">Kelas {employee.intern.class} • {employee.intern.major || 'Semua Jurusan'}</span>
+                                            <span className="text-zinc-800 dark:text-zinc-200">Kelas {employee.intern.class} - {employee.intern.major || 'Semua Jurusan'}</span>
                                         </div>
                                         <div>
                                             <span className="text-zinc-400 block mb-0.5">No. Induk Siswa (NIS)</span>
@@ -2201,11 +2253,25 @@ export default function EmployeeShow({
                                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                                     <div className="space-y-1">
                                         <Label className="text-xs font-medium">Divisi Saat Masuk</Label>
-                                        <Input value={onboardingForm.data.position} onChange={(e) => onboardingForm.setData('position', e.target.value)} />
+                                        <SearchableSelect
+                                            value={onboardingForm.data.position}
+                                            onValueChange={(val) => onboardingForm.setData('position', val)}
+                                            options={toOptions(onboardingDivisions)}
+                                            placeholder="Pilih / Cari Divisi..."
+                                            clearable={false}
+                                            className="text-xs"
+                                        />
                                     </div>
                                     <div className="space-y-1">
                                         <Label className="text-xs font-medium">Departemen</Label>
-                                        <Input value={onboardingForm.data.department} onChange={(e) => onboardingForm.setData('department', e.target.value)} />
+                                        <SearchableSelect
+                                            value={onboardingForm.data.department}
+                                            onValueChange={(val) => onboardingForm.setData('department', val)}
+                                            options={toOptions(dropdowns.departments)}
+                                            placeholder="Pilih / Cari Departemen..."
+                                            clearable={false}
+                                            className="text-xs"
+                                        />
                                     </div>
                                     <div className="space-y-1">
                                         <Label className="text-xs font-medium">Tanggal Masuk</Label>
@@ -2249,6 +2315,60 @@ export default function EmployeeShow({
                                     </div>
                                 </div>
                             </form>
+                        </Card>
+
+                        {/* Riwayat Perubahan Divisi & Departemen */}
+                        <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-sm p-6">
+                            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                                <div>
+                                    <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
+                                        <TrendingUp className="h-4 w-4 text-sky-600" /> Riwayat Perubahan Divisi & Departemen
+                                    </h3>
+                                    <p className="text-[11px] text-zinc-400 mt-0.5">Jejak perubahan divisi, departemen, dan posisi fungsional.</p>
+                                </div>
+                                <Badge className="bg-sky-500/10 text-sky-600">
+                                    {employee.field_histories?.length || 0} Perubahan
+                                </Badge>
+                            </div>
+
+                            {employee.field_histories && employee.field_histories.length > 0 ? (
+                                <div className="space-y-2">
+                                    {employee.field_histories.map((h) => {
+                                        const fieldLabels = {
+                                            department: 'Departemen',
+                                            division: 'Divisi',
+                                            position: 'Divisi / Posisi',
+                                        };
+                                        return (
+                                            <div key={h.id} className="flex items-start justify-between gap-3 rounded-md border border-zinc-200 dark:border-zinc-800 px-3 py-2.5">
+                                                <div className="min-w-0">
+                                                    <div className="flex items-center gap-2 text-xs">
+                                                        <span className="font-semibold text-zinc-800 dark:text-zinc-200">
+                                                            {fieldLabels[h.field_name] || h.field_name}
+                                                        </span>
+                                                        <span className="text-zinc-400">-</span>
+                                                        <span className="text-zinc-400">
+                                                            {h.changed_at ? String(h.changed_at).slice(0, 10) : '-'}
+                                                        </span>
+                                                    </div>
+                                                    <div className="mt-1 flex items-center gap-1.5 text-xs flex-wrap">
+                                                        <span className="line-through text-zinc-400">{h.old_value || '(kosong)'}</span>
+                                                        <ChevronRight className="h-3 w-3 text-zinc-300" />
+                                                        <span className="font-medium text-sky-600 dark:text-sky-400">{h.new_value || '(kosong)'}</span>
+                                                    </div>
+                                                </div>
+                                                <span className="shrink-0 text-[11px] text-zinc-400">
+                                                    {h.creator?.name || 'Sistem'}
+                                                </span>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            ) : (
+                                <div className="rounded-md border border-dashed border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50 px-4 py-6 text-center text-xs text-zinc-500">
+                                    Belum ada riwayat perubahan divisi / departemen. Perubahan akan tercatat otomatis saat profil karyawan diperbarui.
+                                </div>
+                            )}
                         </Card>
 
                         {/* Rekap Offboarding Karyawan Keluar */}

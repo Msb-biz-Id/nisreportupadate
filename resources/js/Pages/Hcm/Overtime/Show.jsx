@@ -300,7 +300,7 @@ export default function OvertimeShow({
                 <div>
                     <div className="font-semibold text-xs text-zinc-900 dark:text-zinc-100">{row.original.employee?.name}</div>
                     <div className="text-[10px] text-zinc-400">
-                        {row.original.employee?.employee_code} &bull; {row.original.employee?.department || '-'} / {row.original.employee?.division || '-'}
+                        {row.original.employee?.employee_code} - {row.original.employee?.department || '-'} / {row.original.employee?.division || '-'}
                     </div>
                 </div>
             ),
@@ -468,7 +468,7 @@ export default function OvertimeShow({
                                 </Badge>
                             </div>
                             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                                Cut-Off: <span className="font-mono text-zinc-700 dark:text-zinc-300">{formatDate(batch.period_start)}</span> s.d. <span className="font-mono text-zinc-700 dark:text-zinc-300">{formatDate(batch.period_end)}</span> • Tanggal Bayar: <span className="font-mono text-zinc-700 dark:text-zinc-300">{formatDate(batch.payout_date)}</span>
+                                Cut-Off: <span className="font-mono text-zinc-700 dark:text-zinc-300">{formatDate(batch.period_start)}</span> s.d. <span className="font-mono text-zinc-700 dark:text-zinc-300">{formatDate(batch.period_end)}</span> - Tanggal Bayar: <span className="font-mono text-zinc-700 dark:text-zinc-300">{formatDate(batch.payout_date)}</span>
                             </p>
                         </div>
                     </div>

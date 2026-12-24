@@ -345,7 +345,7 @@ export default function Show({ order, auth }) {
                                 </Badge>
                             </div>
                             <p className="text-xs text-slate-500 mt-0.5">
-                                Dibuat pada {formatDate(order.transaction_date)} • ID Unik: {order.uuid}
+                                Dibuat pada {formatDate(order.transaction_date)} - ID Unik: {order.uuid}
                             </p>
                         </div>
                     </div>

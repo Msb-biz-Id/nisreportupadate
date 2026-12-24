@@ -70,7 +70,7 @@
         <tr>
             <td>
                 <div class="ah-name">{{ strtoupper($applicant->name) }}</div>
-                <div class="ah-code">{{ $applicant->applicant_code }} &bull; Posisi: <strong>{{ $applicant->jobPosting?->title ?? 'Umum' }}</strong></div>
+                <div class="ah-code">{{ $applicant->applicant_code }} - Posisi: <strong>{{ $applicant->jobPosting?->title ?? 'Umum' }}</strong></div>
             </td>
             <td style="text-align: right; vertical-align: middle;">
                 <span style="display: inline-block; padding: 3px 9px; border-radius: 12px; font-size: 7.5pt; font-weight: 700; letter-spacing: 0.5px; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0;">
@@ -172,7 +172,7 @@
                 </div>
 
                 <div class="sign-duo-name">{{ $hcmName ?: '( ______________________ )' }}</div>
-                <div style="font-size: 7pt; color: #64748b; margin-top: 1px;">{{ $hcmRole }} @if($hcmNik) &bull; NIK: {{ $hcmNik }} @endif</div>
+                <div style="font-size: 7pt; color: #64748b; margin-top: 1px;">{{ $hcmRole }} @if($hcmNik) - NIK: {{ $hcmNik }} @endif</div>
             </div>
         </td>
     </tr>

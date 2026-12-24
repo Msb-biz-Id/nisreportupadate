@@ -109,7 +109,7 @@ export default function SalaryDeductionIndex({
             const currentSalary = emp.compensation?.current_salary ? rp(emp.compensation.current_salary) : 'Gaji blm diset';
             return {
                 value: String(emp.id),
-                label: `${emp.name} (${emp.employee_code || '-'}) • ${emp.department || '-'} / ${emp.division || '-'} [${currentSalary}]`,
+                label: `${emp.name} (${emp.employee_code || '-'}) - ${emp.department || '-'} / ${emp.division || '-'} [${currentSalary}]`,
                 employee: emp,
             };
         });
@@ -969,7 +969,7 @@ export default function SalaryDeductionIndex({
                                         {historyData.employee?.name} ({historyData.employee?.employee_code || '-'})
                                     </div>
                                     <div className="text-[11px] text-zinc-500">
-                                        {historyData.employee?.department} • {historyData.employee?.division || '-'}
+                                        {historyData.employee?.department} - {historyData.employee?.division || '-'}
                                     </div>
                                 </div>
                                 <div>

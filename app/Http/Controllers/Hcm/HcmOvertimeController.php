@@ -519,7 +519,7 @@ class HcmOvertimeController extends Controller
         if ($request->hasFile('payout_proof')) {
             $uploaded = \App\Services\HcmFileStorageService::uploadFile(
                 $request->file('payout_proof'),
-                \App\Services\HcmFileStorageService::FOLDER_DOCUMENTS
+                \App\Services\HcmFileStorageService::FOLDER_PAYROLL_PROOFS
             );
             $payoutProofUrl = $uploaded['url'];
         }

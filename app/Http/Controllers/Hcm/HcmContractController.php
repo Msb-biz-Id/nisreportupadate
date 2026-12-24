@@ -169,11 +169,14 @@ class HcmContractController extends Controller
             'notes' => ['nullable', 'string'],
         ]);
 
+        $employee = HcmEmployee::find($validated['employee_id']);
+
         $fileUrl = null;
         if ($request->hasFile('file_contract')) {
             $uploaded = HcmFileStorageService::uploadFile(
                 $request->file('file_contract'),
-                HcmFileStorageService::FOLDER_CONTRACTS
+                HcmFileStorageService::FOLDER_CONTRACTS,
+                $employee?->name
             );
             $fileUrl = $uploaded['url'];
         }
@@ -203,7 +206,6 @@ class HcmContractController extends Controller
 
         // Perbarui employment_status & legal_entity di master employee jika merupakan kontrak terbaru
         // PERHATIAN: original_join_date harus permanen dan TIDAK BOLEH ditimpa saat renewal kontrak!
-        $employee = HcmEmployee::find($validated['employee_id']);
         if ($employee) {
             $updatePayload = [
                 'employment_status' => $validated['employment_status'],
@@ -256,7 +258,8 @@ class HcmContractController extends Controller
             }
             $uploaded = HcmFileStorageService::uploadFile(
                 $request->file('file_contract'),
-                HcmFileStorageService::FOLDER_CONTRACTS
+                HcmFileStorageService::FOLDER_CONTRACTS,
+                $contract->employee?->name
             );
             $fileUrl = $uploaded['url'];
         }
@@ -305,7 +308,8 @@ class HcmContractController extends Controller
 
         $uploaded = HcmFileStorageService::uploadFile(
             $request->file('file_contract'),
-            HcmFileStorageService::FOLDER_CONTRACTS
+            HcmFileStorageService::FOLDER_CONTRACTS,
+            $contract->employee?->name
         );
 
         $contract->update([

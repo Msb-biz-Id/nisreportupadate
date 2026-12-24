@@ -8,6 +8,7 @@ use App\Models\Hcm\HcmCompensation;
 use App\Models\Hcm\HcmCompensationHistory;
 use App\Models\Hcm\HcmContract;
 use App\Models\Hcm\HcmEmployee;
+use App\Models\Hcm\HcmEmployeeFieldHistory;
 use App\Models\Hcm\HcmIntern;
 use App\Models\Hcm\HcmMasterOption;
 use App\Models\Hcm\HcmOffboarding;
@@ -17,10 +18,12 @@ use App\Services\HcmFileStorageService;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -167,10 +170,22 @@ class HcmEmployeeController extends Controller
             'bpjs_kesehatan_no' => ['nullable', 'string', 'max:50'],
             'bpjs_ketenagakerjaan_no' => ['nullable', 'string', 'max:50'],
             'shirt_size' => ['required', 'string', 'max:10'],
-            'address' => ['nullable', 'string'],
+            'weekly_off_day' => ['nullable', 'string', 'in:Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday'],
+            'address' => ['nullable', 'string', 'max:500'],
+            'rt' => ['nullable', 'string', 'max:10'],
+            'rw' => ['nullable', 'string', 'max:10'],
+            'provinsi_code' => ['nullable', 'string', 'max:10'],
+            'provinsi_nama' => ['nullable', 'string', 'max:100'],
+            'kabupaten_code' => ['nullable', 'string', 'max:10'],
+            'kabupaten_nama' => ['nullable', 'string', 'max:100'],
+            'kecamatan_code' => ['nullable', 'string', 'max:10'],
+            'kecamatan_nama' => ['nullable', 'string', 'max:100'],
+            'desa_code' => ['nullable', 'string', 'max:15'],
+            'desa_nama' => ['nullable', 'string', 'max:100'],
+            'kodepos' => ['nullable', 'string', 'max:10'],
             'bank_account_no' => ['nullable', 'string', 'max:50'],
             'bank_name' => ['nullable', 'string', 'max:50'],
-            'email' => ['nullable', 'email', 'max:100'],
+            'email' => ['required', 'email', 'max:100', 'unique:hcm_employees,email'],
             'join_date' => ['nullable', 'date'],
             'original_join_date' => ['nullable', 'date'],
             'notes' => ['nullable', 'string'],
@@ -198,30 +213,31 @@ class HcmEmployeeController extends Controller
             'initial_salary' => ['nullable', 'numeric', 'min:0'],
 
             // Foto Karyawan
-            'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:3072'],
-        ]);
+            'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+        ], $this->photoValidationMessages());
+
+        $photoPath = null;
+        $photoUrl = null;
+        if ($request->hasFile('photo')) {
+            $photoPath = $this->storeEmployeePhoto($request->file('photo'), $validated['name']);
+            $photoUrl = '/storage/' . $photoPath;
+        }
 
         $employee = null;
-        DB::transaction(function () use ($request, $validated, &$employee) {
-            // Tentukan kategori karyawan
-            $category = $validated['employee_category'] ?? null;
-            if (!$category) {
-                $category = ($validated['job_level'] === 'Magang' || $validated['employment_status'] === 'Magang') ? 'INTERN' : 'REGULAR';
-            }
-            $isIntern = ($category === 'INTERN');
+        try {
+            DB::transaction(function () use ($validated, $photoPath, $photoUrl, &$employee) {
+                // Tentukan kategori karyawan
+                $category = $validated['employee_category'] ?? null;
+                if (!$category) {
+                    $category = ($validated['job_level'] === 'Magang' || $validated['employment_status'] === 'Magang') ? 'INTERN' : 'REGULAR';
+                }
+                $isIntern = ($category === 'INTERN');
 
-            // Generate auto ID Karyawan (full numeric seperti NIK)
-            $joinYear = !empty($validated['join_date']) ? date('Y', strtotime((string) $validated['join_date'])) : date('Y');
-            $code = HcmEmployee::generateEmployeeCode($joinYear);
+                // Generate auto ID Karyawan (full numeric seperti NIK)
+                $joinYear = !empty($validated['join_date']) ? date('Y', strtotime((string) $validated['join_date'])) : date('Y');
+                $code = HcmEmployee::generateEmployeeCode($joinYear);
 
-            $photoPath = null;
-            $photoUrl = null;
-            if ($request->hasFile('photo')) {
-                $photoPath = $request->file('photo')->store('hcm/employees/photos', 'public');
-                $photoUrl = '/storage/' . $photoPath;
-            }
-
-            $employee = HcmEmployee::create([
+                $employee = HcmEmployee::create([
                 'employee_code' => $code,
                 'employee_category' => $category,
                 'name' => $validated['name'],
@@ -243,7 +259,19 @@ class HcmEmployeeController extends Controller
                 'bpjs_kesehatan_no' => $validated['bpjs_kesehatan_no'] ?? null,
                 'bpjs_ketenagakerjaan_no' => $validated['bpjs_ketenagakerjaan_no'] ?? null,
                 'shirt_size' => $validated['shirt_size'],
+                'weekly_off_day' => $validated['weekly_off_day'] ?? 'Sunday',
                 'address' => $validated['address'] ?? null,
+                'rt' => $validated['rt'] ?? null,
+                'rw' => $validated['rw'] ?? null,
+                'provinsi_code' => $validated['provinsi_code'] ?? null,
+                'provinsi_nama' => $validated['provinsi_nama'] ?? null,
+                'kabupaten_code' => $validated['kabupaten_code'] ?? null,
+                'kabupaten_nama' => $validated['kabupaten_nama'] ?? null,
+                'kecamatan_code' => $validated['kecamatan_code'] ?? null,
+                'kecamatan_nama' => $validated['kecamatan_nama'] ?? null,
+                'desa_code' => $validated['desa_code'] ?? null,
+                'desa_nama' => $validated['desa_nama'] ?? null,
+                'kodepos' => $validated['kodepos'] ?? null,
                 'bank_account_no' => $validated['bank_account_no'] ?? null,
                 'bank_name' => $validated['bank_name'] ?? 'Bank BRI',
                 'email' => $validated['email'] ?? null,
@@ -308,9 +336,15 @@ class HcmEmployeeController extends Controller
                 ]);
             }
 
-            // Modul 12: buat rekap onboarding karyawan baru.
-            HcmOnboarding::syncFor($employee);
-        });
+                // Modul 12: buat rekap onboarding karyawan baru.
+                HcmOnboarding::syncFor($employee);
+            });
+        } catch (\Throwable $e) {
+            if ($photoPath) {
+                $this->deleteEmployeePhotoFile($photoPath);
+            }
+            throw $e;
+        }
 
         if ($employee) {
             ActivityLogger::log('create', 'hcm', $employee, "Menambahkan karyawan baru: {$employee->name} ({$employee->employee_code})");
@@ -457,6 +491,7 @@ class HcmEmployeeController extends Controller
             'overtimes' => fn ($q) => $q->with('batch')->orderBy('overtime_date', 'desc')->limit(20),
             'rewards' => fn ($q) => $q->orderByDesc('reward_year')->orderByDesc('id'),
             'salaryDeductions.creator:id,name',
+            'fieldHistories.creator:id,name',
         ]);
 
         return Inertia::render('Hcm/Employees/Show', [
@@ -499,10 +534,22 @@ class HcmEmployeeController extends Controller
             'bpjs_kesehatan_no' => ['nullable', 'string', 'max:50'],
             'bpjs_ketenagakerjaan_no' => ['nullable', 'string', 'max:50'],
             'shirt_size' => ['required', 'string', 'max:10'],
-            'address' => ['nullable', 'string'],
+            'weekly_off_day' => ['nullable', 'string', 'in:Sunday,Monday,Tuesday,Wednesday,Thursday,Friday,Saturday'],
+            'address' => ['nullable', 'string', 'max:500'],
+            'rt' => ['nullable', 'string', 'max:10'],
+            'rw' => ['nullable', 'string', 'max:10'],
+            'provinsi_code' => ['nullable', 'string', 'max:10'],
+            'provinsi_nama' => ['nullable', 'string', 'max:100'],
+            'kabupaten_code' => ['nullable', 'string', 'max:10'],
+            'kabupaten_nama' => ['nullable', 'string', 'max:100'],
+            'kecamatan_code' => ['nullable', 'string', 'max:10'],
+            'kecamatan_nama' => ['nullable', 'string', 'max:100'],
+            'desa_code' => ['nullable', 'string', 'max:15'],
+            'desa_nama' => ['nullable', 'string', 'max:100'],
+            'kodepos' => ['nullable', 'string', 'max:10'],
             'bank_account_no' => ['nullable', 'string', 'max:50'],
             'bank_name' => ['nullable', 'string', 'max:50'],
-            'email' => ['nullable', 'email', 'max:100'],
+            'email' => ['required', 'email', 'max:100', 'unique:hcm_employees,email,' . $employee->id],
             'join_date' => ['nullable', 'date'],
             'original_join_date' => ['nullable', 'date'],
             'notes' => ['nullable', 'string'],
@@ -521,39 +568,50 @@ class HcmEmployeeController extends Controller
             'intern_mentor_phone' => ['nullable', 'string', 'max:25'],
 
             // Foto Profil Karyawan
-            'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:3072'],
+            'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             'remove_photo' => ['nullable', 'boolean'],
-        ]);
+        ], $this->photoValidationMessages());
 
-        DB::transaction(function () use ($request, $validated, $employee) {
-            $photoPath = $employee->photo;
-            $photoUrl = $employee->photo_url;
+        $oldDiskPath = $employee->photo ?: str_replace('/storage/', '', (string) $employee->photo_url);
+        $removePhoto = $request->boolean('remove_photo');
+        $newPhotoPath = null;
+        if (! $removePhoto && $request->hasFile('photo')) {
+            $newPhotoPath = $this->storeEmployeePhoto($request->file('photo'), $validated['name'] ?? $employee->name);
+        }
 
-            if ($request->boolean('remove_photo')) {
-                $oldDiskPath = $employee->photo ?: str_replace('/storage/', '', (string) $employee->photo_url);
-                if ($oldDiskPath && Storage::disk('public')->exists($oldDiskPath)) {
-                    Storage::disk('public')->delete($oldDiskPath);
+        try {
+            $oldPhotoToDelete = null;
+            DB::transaction(function () use ($validated, $employee, $removePhoto, $newPhotoPath, $oldDiskPath, &$oldPhotoToDelete) {
+                $photoPath = $employee->photo;
+                $photoUrl = $employee->photo_url;
+
+                if ($removePhoto) {
+                    $photoPath = null;
+                    $photoUrl = null;
+                } elseif ($newPhotoPath) {
+                    $photoPath = $newPhotoPath;
+                    $photoUrl = '/storage/' . $newPhotoPath;
                 }
-                $photoPath = null;
-                $photoUrl = null;
-            } elseif ($request->hasFile('photo')) {
-                $oldDiskPath = $employee->photo ?: str_replace('/storage/', '', (string) $employee->photo_url);
-                if ($oldDiskPath && Storage::disk('public')->exists($oldDiskPath)) {
-                    Storage::disk('public')->delete($oldDiskPath);
+
+                if (($removePhoto || $newPhotoPath) && $oldDiskPath && $oldDiskPath !== $newPhotoPath) {
+                    $oldPhotoToDelete = $oldDiskPath;
                 }
-                $photoPath = $request->file('photo')->store('hcm/employees/photos', 'public');
-                $photoUrl = '/storage/' . $photoPath;
-            }
 
-            // Tentukan kategori jika diberikan atau inferensi
-            $category = $validated['employee_category'] ?? null;
-            if (!$category) {
-                $category = ($validated['job_level'] === 'Magang' || $validated['employment_status'] === 'Magang') ? 'INTERN' : ($employee->employee_category ?? 'REGULAR');
-            }
+                // Tentukan kategori jika diberikan atau inferensi
+                $category = $validated['employee_category'] ?? null;
+                if (!$category) {
+                    $category = ($validated['job_level'] === 'Magang' || $validated['employment_status'] === 'Magang') ? 'INTERN' : ($employee->employee_category ?? 'REGULAR');
+                }
 
-            $employee->update([
-                'photo' => $photoPath,
-                'photo_url' => $photoUrl,
+                $oldPositional = [
+                    'department' => $employee->department,
+                    'division' => $employee->division,
+                    'position' => $employee->position,
+                ];
+
+                $employee->update([
+                    'photo' => $photoPath,
+                    'photo_url' => $photoUrl,
                 'employee_category' => $category,
                 'name' => $validated['name'],
                 'nickname' => $validated['nickname'],
@@ -574,7 +632,19 @@ class HcmEmployeeController extends Controller
                 'bpjs_kesehatan_no' => $validated['bpjs_kesehatan_no'] ?? null,
                 'bpjs_ketenagakerjaan_no' => $validated['bpjs_ketenagakerjaan_no'] ?? null,
                 'shirt_size' => $validated['shirt_size'],
+                'weekly_off_day' => $validated['weekly_off_day'] ?? 'Sunday',
                 'address' => $validated['address'] ?? null,
+                'rt' => $validated['rt'] ?? null,
+                'rw' => $validated['rw'] ?? null,
+                'provinsi_code' => $validated['provinsi_code'] ?? null,
+                'provinsi_nama' => $validated['provinsi_nama'] ?? null,
+                'kabupaten_code' => $validated['kabupaten_code'] ?? null,
+                'kabupaten_nama' => $validated['kabupaten_nama'] ?? null,
+                'kecamatan_code' => $validated['kecamatan_code'] ?? null,
+                'kecamatan_nama' => $validated['kecamatan_nama'] ?? null,
+                'desa_code' => $validated['desa_code'] ?? null,
+                'desa_nama' => $validated['desa_nama'] ?? null,
+                'kodepos' => $validated['kodepos'] ?? null,
                 'bank_account_no' => $validated['bank_account_no'] ?? null,
                 'bank_name' => $validated['bank_name'] ?? 'Bank BRI',
                 'email' => $validated['email'] ?? null,
@@ -582,6 +652,8 @@ class HcmEmployeeController extends Controller
                 'original_join_date' => $validated['original_join_date'] ?? $employee->original_join_date ?? $validated['join_date'] ?? null,
                 'notes' => $validated['notes'] ?? null,
             ]);
+
+            $this->recordFieldChanges($employee, $oldPositional);
 
             // Update atau create intern record jika status/job_level Magang
             if (!empty($validated['intern_school_name'])) {
@@ -603,9 +675,19 @@ class HcmEmployeeController extends Controller
                 );
             }
 
-            // Modul 12: sinkronkan kelengkapan rekap onboarding.
-            HcmOnboarding::syncFor($employee);
-        });
+                // Modul 12: sinkronkan kelengkapan rekap onboarding.
+                HcmOnboarding::syncFor($employee);
+            });
+
+            if ($oldPhotoToDelete) {
+                $this->deleteEmployeePhotoFile($oldPhotoToDelete);
+            }
+        } catch (\Throwable $e) {
+            if ($newPhotoPath) {
+                $this->deleteEmployeePhotoFile($newPhotoPath);
+            }
+            throw $e;
+        }
 
         ActivityLogger::log('update', 'hcm', $employee, "Memperbarui data profil karyawan: {$employee->name} ({$employee->employee_code})");
 
@@ -638,7 +720,8 @@ class HcmEmployeeController extends Controller
         if ($request->hasFile('file_contract')) {
             $uploaded = HcmFileStorageService::uploadFile(
                 $request->file('file_contract'),
-                HcmFileStorageService::FOLDER_CONTRACTS
+                HcmFileStorageService::FOLDER_CONTRACTS,
+                $employee->name
             );
             $fileUrl = $uploaded['url'];
         }
@@ -663,12 +746,18 @@ class HcmEmployeeController extends Controller
         ]);
 
         // Perbarui juga employment_status & divisi di master jika berubah
+        $oldPositional = [
+            'department' => $employee->department,
+            'division' => $employee->division,
+            'position' => $employee->position,
+        ];
         $employee->update([
             'employment_status' => $validated['employment_status'],
             'division' => $division,
             'position' => $position,
             'legal_entity' => $validated['legal_entity'],
         ]);
+        $this->recordFieldChanges($employee, $oldPositional);
 
         // Modul 12: kontrak baru menuntaskan checklist onboarding "Tanda Tangan Kontrak".
         HcmOnboarding::syncFor($employee);
@@ -902,39 +991,180 @@ class HcmEmployeeController extends Controller
         Gate::authorize('hcm.manage-employees');
 
         $request->validate([
-            'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:3072'],
+            'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             'remove_photo' => ['nullable', 'boolean'],
-        ]);
+        ], $this->photoValidationMessages());
+
+        $oldDiskPath = $employee->photo ?: str_replace('/storage/', '', (string) $employee->photo_url);
 
         if ($request->boolean('remove_photo')) {
-            $oldDiskPath = $employee->photo ?: str_replace('/storage/', '', (string) $employee->photo_url);
-            if ($oldDiskPath && Storage::disk('public')->exists($oldDiskPath)) {
-                Storage::disk('public')->delete($oldDiskPath);
-            }
             $employee->update([
                 'photo' => null,
                 'photo_url' => null,
             ]);
+            if ($oldDiskPath) {
+                $this->deleteEmployeePhotoFile($oldDiskPath);
+            }
             ActivityLogger::log('update', 'hcm', $employee, "Menghapus foto profil karyawan {$employee->name}");
 
             return redirect()->back()->with('success', "Foto profil karyawan berhasil dihapus.");
         }
 
         if ($request->hasFile('photo')) {
-            $oldDiskPath = $employee->photo ?: str_replace('/storage/', '', (string) $employee->photo_url);
-            if ($oldDiskPath && Storage::disk('public')->exists($oldDiskPath)) {
-                Storage::disk('public')->delete($oldDiskPath);
+            $path = $this->storeEmployeePhoto($request->file('photo'), $employee->name);
+            try {
+                $employee->update([
+                    'photo' => $path,
+                    'photo_url' => '/storage/' . $path,
+                ]);
+            } catch (\Throwable $e) {
+                $this->deleteEmployeePhotoFile($path);
+                throw $e;
             }
-            $path = $request->file('photo')->store('hcm/employees/photos', 'public');
-            $employee->update([
-                'photo' => $path,
-                'photo_url' => '/storage/' . $path,
-            ]);
+
+            if ($oldDiskPath && $oldDiskPath !== $path) {
+                $this->deleteEmployeePhotoFile($oldDiskPath);
+            }
             ActivityLogger::log('update', 'hcm', $employee, "Memperbarui foto profil karyawan {$employee->name}");
 
             return redirect()->back()->with('success', "Foto profil karyawan berhasil diperbarui.");
         }
 
         return redirect()->back();
+    }
+
+    /**
+     * Pesan validasi foto profil dalam Bahasa Indonesia.
+     */
+    private function photoValidationMessages(): array
+    {
+        return [
+            'photo.uploaded' => 'Pasfoto gagal diunggah. Pastikan ukuran file tidak melebihi batas server (2MB).',
+            'photo.image' => 'Pasfoto harus berupa gambar yang valid (JPG, PNG, atau WebP).',
+            'photo.mimes' => 'Format pasfoto harus JPG, JPEG, PNG, atau WebP.',
+            'photo.max' => 'Ukuran pasfoto maksimal 2MB.',
+        ];
+    }
+
+    /**
+     * Simpan foto karyawan (diperkecil ke JPEG agar ringan dan tidak gagal karena batas upload).
+     * Foto disimpan di folder karyawan masing-masing: hcm/karyawan/{nama}/00-foto-karyawan/.
+     */
+    private function storeEmployeePhoto(UploadedFile $file, ?string $employeeName = null): string
+    {
+        $directory = HcmFileStorageService::directory(HcmFileStorageService::FOLDER_PHOTO, $employeeName);
+        $path = $directory . '/' . Str::uuid() . '.jpg';
+        $processed = $this->resizeImageToJpeg($file);
+
+        if ($processed !== null) {
+            Storage::disk('public')->put($path, $processed);
+
+            return $path;
+        }
+
+        return $file->store($directory, 'public');
+    }
+
+    /**
+     * Konversi & perkecil gambar unggahan menjadi JPEG (maks 1200px, kualitas 85%).
+     */
+    private function resizeImageToJpeg(UploadedFile $file): ?string
+    {
+        if (! function_exists('imagecreatefromstring')) {
+            return null;
+        }
+
+        $realPath = $file->getRealPath();
+        if (! $realPath) {
+            return null;
+        }
+
+        $info = @getimagesize($realPath);
+        if (! $info || empty($info[0]) || empty($info[1])) {
+            return null;
+        }
+
+        [$width, $height] = $info;
+        if ($width * $height > 24_000_000) {
+            return null;
+        }
+
+        $contents = @file_get_contents($realPath);
+        if ($contents === false) {
+            return null;
+        }
+
+        $source = @imagecreatefromstring($contents);
+        if (! $source) {
+            return null;
+        }
+
+        try {
+            $maxDimension = 1200;
+            $scale = min(1, $maxDimension / max($width, $height));
+            $targetWidth = max(1, (int) round($width * $scale));
+            $targetHeight = max(1, (int) round($height * $scale));
+
+            $canvas = imagecreatetruecolor($targetWidth, $targetHeight);
+            $white = imagecolorallocate($canvas, 255, 255, 255);
+            imagefilledrectangle($canvas, 0, 0, $targetWidth, $targetHeight, $white);
+            imagecopyresampled($canvas, $source, 0, 0, 0, 0, $targetWidth, $targetHeight, $width, $height);
+
+            ob_start();
+            imagejpeg($canvas, null, 85);
+            $jpeg = ob_get_clean();
+            imagedestroy($canvas);
+
+            return ($jpeg !== false && $jpeg !== '') ? $jpeg : null;
+        } finally {
+            imagedestroy($source);
+        }
+    }
+
+    /**
+     * Hapus file foto karyawan dari storage publik.
+     */
+    private function deleteEmployeePhotoFile(?string $path): void
+    {
+        if (! $path) {
+            return;
+        }
+
+        $cleanPath = str_replace('/storage/', '', $path);
+        if (str_starts_with($cleanPath, 'http')) {
+            return;
+        }
+
+        if (Storage::disk('public')->exists($cleanPath)) {
+            Storage::disk('public')->delete($cleanPath);
+        }
+    }
+
+    /**
+     * Catat perubahan divisi/departemen/posisi fungsional ke riwayat (Modul 12).
+     */
+    private function recordFieldChanges(HcmEmployee $employee, array $oldPositional): void
+    {
+        $snapshot = [
+            'department' => $employee->department,
+            'division' => $employee->division,
+            'position' => $employee->position,
+        ];
+
+        foreach ($snapshot as $field => $newValue) {
+            $oldValue = $oldPositional[$field] ?? null;
+            if ($oldValue === $newValue) {
+                continue;
+            }
+
+            HcmEmployeeFieldHistory::create([
+                'employee_id' => $employee->id,
+                'field_name' => $field,
+                'old_value' => $oldValue ?: null,
+                'new_value' => $newValue ?: null,
+                'changed_by' => Auth::id(),
+                'changed_at' => now(),
+            ]);
+        }
     }
 }

@@ -124,7 +124,7 @@
             <td class="center">{{ $idx + 1 }}</td>
             <td><strong>{{ $item->employee?->employee_code ?? '-' }}</strong></td>
             <td><strong>{{ $item->employee?->name ?? $item->employee_name }}</strong></td>
-            <td>{{ $item->employee?->department ?? '-' }} &bull; {{ $item->employee?->position ?? '-' }}</td>
+            <td>{{ $item->employee?->department ?? '-' }} - {{ $item->employee?->position ?? '-' }}</td>
             <td class="center">{{ \Carbon\Carbon::parse($item->overtime_date)->isoFormat('D MMM Y') }}</td>
             <td class="center">{{ substr($item->start_time ?? '', 0, 5) }} - {{ substr($item->end_time ?? '', 0, 5) }}</td>
             <td class="center">{{ number_format($item->duration_hours, 1) }} jam</td>
@@ -175,7 +175,7 @@
                 </div>
 
                 <div class="sign-name-underline">{{ $hcmName ?: '( ______________________ )' }}</div>
-                <div class="sign-nik-text">{{ $hcmRole }} @if($hcmNik) &bull; NIK: {{ $hcmNik }} @endif</div>
+                <div class="sign-nik-text">{{ $hcmRole }} @if($hcmNik) - NIK: {{ $hcmNik }} @endif</div>
                 @if($batch->hcm_signed_at)
                 <div style="font-size: 6.8pt; color: #15803d; margin-top: 2px;">
                     Diverifikasi: {{ \Carbon\Carbon::parse($batch->hcm_signed_at)->isoFormat('D MMM Y, HH:mm') }} WIB

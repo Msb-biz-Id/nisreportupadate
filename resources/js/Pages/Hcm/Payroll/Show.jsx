@@ -144,7 +144,7 @@ export default function PayrollShow({
                                     </Badge>
                                 </div>
                                 <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                                    Bulan Kinerja: <strong>{payroll.work_period_month}</strong> • Realisasi Pencairan: <strong>{payroll.payout_period_month}</strong> ({payroll.payout_date || 'Belum Dijadwalkan'})
+                                    Bulan Kinerja: <strong>{payroll.work_period_month}</strong> - Realisasi Pencairan: <strong>{payroll.payout_period_month}</strong> ({payroll.payout_date || 'Belum Dijadwalkan'})
                                 </p>
                             </div>
                         </div>

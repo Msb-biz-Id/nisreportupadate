@@ -126,7 +126,7 @@ export default function PurchasingAssetsIndex({
                             {asset.specification || 'Belum ada spesifikasi'}
                         </div>
                         <div className="text-[10px] text-slate-400 mt-0.5 font-mono">
-                            SN: {asset.serial_number || '-'} • {asset.quantity} {asset.unit}
+                            SN: {asset.serial_number || '-'} - {asset.quantity} {asset.unit}
                         </div>
                     </div>
                 );
@@ -270,7 +270,7 @@ export default function PurchasingAssetsIndex({
                             <span className="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
                                 Sheet: Kode Barang
                             </span>
-                            <span className="text-xs text-slate-400">• Standar Baku Kodifikasi NIS</span>
+                            <span className="text-xs text-slate-400">- Standar Baku Kodifikasi NIS</span>
                         </div>
                         <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 mt-1">
                             Inventaris Aset Tetap & Kodifikasi Resmi

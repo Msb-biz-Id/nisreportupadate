@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Hcm\HcmAttendance;
 use App\Models\Hcm\HcmEmployee;
 use App\Models\Hcm\HcmLeaveRequest;
+use App\Support\HcmDateHelper;
 use Carbon\Carbon;
 
 class HcmAttendanceWaSummaryService
@@ -46,12 +47,15 @@ class HcmAttendanceWaSummaryService
         $cntCuti = 0;
         $cntAlpha = 0;
         $cntBelum = 0;
+        $cntLibur = 0;
 
         $issues = [];
+        $isPastOrToday = $date <= Carbon::today()->toDateString();
 
         foreach ($employees as $emp) {
             $att = $attendances->get($emp->id);
             $leave = $leaves->get($emp->id);
+            $isOffForEmp = $emp->isWeeklyOffDay($date);
 
             $roleTag = $emp->employee_category === 'INTERN' ? ' [Magang]' : '';
             $deptTag = $emp->department ? " ({$emp->department}{$roleTag})" : "{$roleTag}";
@@ -120,7 +124,7 @@ class HcmAttendanceWaSummaryService
                 continue;
             }
 
-            if ($leave) {
+            if ($leave && !$isOffForEmp) {
                 $reason = $leave->reason ? " ({$leave->reason})" : "";
                 if ($leave->leave_type === 'SAKIT') {
                     $cntSakit++;
@@ -147,13 +151,11 @@ class HcmAttendanceWaSummaryService
                 continue;
             }
 
-            $todayStr = Carbon::today()->toDateString();
-            $isPastOrToday = $date <= $todayStr;
-            $isWeekend = $carbonDate->isWeekend();
-
-            if ($isPastOrToday && !$isWeekend) {
+            if ($isPastOrToday && !$isOffForEmp) {
                 // Kebijakan presensi: Hanya yang tidak masuk/izin/sakit yang dicatat; hari kerja aktif auto masuk
                 $cntHadir++;
+            } elseif ($isOffForEmp) {
+                $cntLibur++;
             } else {
                 $cntBelum++;
             }
@@ -161,7 +163,8 @@ class HcmAttendanceWaSummaryService
 
         $recordedCount = $cntHadir + $cntTelat + $cntIzin + $cntSakit + $cntCuti + $cntAlpha;
         $presentTotal = $cntHadir + $cntTelat;
-        $attendanceRate = $totalPersonel > 0 ? round(($presentTotal / $totalPersonel) * 100, 1) : 0;
+        $scheduledTotal = max(0, $totalPersonel - $cntLibur);
+        $attendanceRate = $scheduledTotal > 0 ? round(($presentTotal / $scheduledTotal) * 100, 1) : 0;
 
         $catLabel = match ($category) {
             'REGULAR' => 'Karyawan Reguler (Managerial/Kontrak/Borongan)',
@@ -176,7 +179,7 @@ class HcmAttendanceWaSummaryService
 
         $lines = [];
         $lines[] = "*REKAP PRESENSI HARIAN - NISGROUP*";
-        $lines[] = "Hari, Tanggal : " . $carbonDate->translatedFormat('l, d F Y');
+        $lines[] = "Hari, Tanggal : " . HcmDateHelper::formatDate($carbonDate);
         $lines[] = "Kategori      : {$catLabel}";
         if ($department !== 'all') {
             $lines[] = "Departemen    : {$deptLabel}";
@@ -184,24 +187,27 @@ class HcmAttendanceWaSummaryService
         $lines[] = "Waktu Laporan : " . now()->translatedFormat('H:i') . " WIB";
         $lines[] = "";
         $lines[] = "*RINGKASAN KEHADIRAN:*";
-        $lines[] = "• Total Personel   : {$totalPersonel} Orang";
-        $lines[] = "• Hadir Tepat Waktu: {$cntHadir} Orang";
-        $lines[] = "• Terlambat        : {$cntTelat} Orang";
-        $lines[] = "• Izin             : {$cntIzin} Orang";
-        $lines[] = "• Sakit            : {$cntSakit} Orang";
+        $lines[] = "- Total Personel   : {$totalPersonel} Orang";
+        $lines[] = "- Hadir Tepat Waktu: {$cntHadir} Orang";
+        $lines[] = "- Terlambat        : {$cntTelat} Orang";
+        $lines[] = "- Izin             : {$cntIzin} Orang";
+        $lines[] = "- Sakit            : {$cntSakit} Orang";
         if ($cntCuti > 0) {
-            $lines[] = "• Cuti             : {$cntCuti} Orang";
+            $lines[] = "- Cuti             : {$cntCuti} Orang";
         }
-        $lines[] = "• Tanpa Keterangan : {$cntAlpha} Orang";
+        $lines[] = "- Tanpa Keterangan : {$cntAlpha} Orang";
+        if ($cntLibur > 0) {
+            $lines[] = "- Libur Rutin      : {$cntLibur} Orang";
+        }
         if ($cntBelum > 0) {
-            $lines[] = "• Belum Diabsen    : {$cntBelum} Orang";
+            $lines[] = "- Belum Diabsen    : {$cntBelum} Orang";
         }
-        $lines[] = "• Tingkat Presensi : {$attendanceRate}%";
+        $lines[] = "- Tingkat Presensi : {$attendanceRate}%";
         $lines[] = "";
 
         $lines[] = "*RINCIAN KETERLAMBATAN & KETIDAKHADIRAN:*";
         if (count($issues) === 0) {
-            $lines[] = "• Seluruh personel hadir lengkap dan tepat waktu.";
+            $lines[] = "- Seluruh personel hadir lengkap dan tepat waktu.";
         } else {
             $num = 1;
             foreach ($issues as $item) {
@@ -225,6 +231,7 @@ class HcmAttendanceWaSummaryService
                 'sakit' => $cntSakit,
                 'cuti' => $cntCuti,
                 'alpha' => $cntAlpha,
+                'libur' => $cntLibur,
                 'belum_absen' => $cntBelum,
                 'rate' => $attendanceRate,
             ],
@@ -252,12 +259,18 @@ class HcmAttendanceWaSummaryService
         $employeeIds = $employees->pluck('id');
         $totalEmployees = $employees->count();
 
-        // Effective work days (exclude weekend)
+        // Hari kerja efektif bulanan: rata-rata seluruh karyawan (libur rutin 1 hari/minggu per karyawan)
         $effectiveWorkDays = 0;
-        for ($d = 1; $d <= $daysInMonth; $d++) {
-            if (!$startOfMonth->copy()->day($d)->isWeekend()) {
-                $effectiveWorkDays++;
+        if ($totalEmployees > 0) {
+            $totalWorkDays = 0;
+            foreach ($employees as $emp) {
+                for ($d = 1; $d <= $daysInMonth; $d++) {
+                    if (! $emp->isWeeklyOffDay($startOfMonth->copy()->day($d))) {
+                        $totalWorkDays++;
+                    }
+                }
             }
+            $effectiveWorkDays = (int) round($totalWorkDays / $totalEmployees);
         }
         $effectiveWorkDays = max(1, $effectiveWorkDays);
 
@@ -311,15 +324,21 @@ class HcmAttendanceWaSummaryService
         $employeeRates = [];
         $perfectAttendees = [];
 
+        $today = Carbon::today();
+
         foreach ($employees as $emp) {
             $cntPresent = 0;
             $cntLate = 0;
+            $empWorkDays = 0;
 
-            $today = Carbon::today();
             for ($d = 1; $d <= $daysInMonth; $d++) {
                 $currDate = $startOfMonth->copy()->day($d);
-                $isWeekend = $currDate->isWeekend();
+                $isOffForEmp = $emp->isWeeklyOffDay($currDate);
                 $isPastOrToday = $currDate->lte($today);
+
+                if ($isPastOrToday && !$isOffForEmp) {
+                    $empWorkDays++;
+                }
 
                 if (isset($attKeyed[$emp->id][$d])) {
                     $rawCat = strtoupper(trim((string) $attKeyed[$emp->id][$d]['category']));
@@ -338,7 +357,7 @@ class HcmAttendanceWaSummaryService
                     } elseif (in_array($rawCat, ['ALPHA', 'ALPHA/MANGKIR'])) {
                         $totalAlphaDays++;
                     }
-                } elseif (isset($leaveKeyed[$emp->id][$d])) {
+                } elseif (!$isOffForEmp && isset($leaveKeyed[$emp->id][$d])) {
                     $code = $leaveKeyed[$emp->id][$d];
                     if ($code === 'S') {
                         $totalSakitDays++;
@@ -347,20 +366,20 @@ class HcmAttendanceWaSummaryService
                     }
                 } else {
                     // Kebijakan: Hanya yang tidak masuk/izin/sakit yang dicatat; hari kerja aktif auto masuk
-                    if ($isPastOrToday && !$isWeekend) {
+                    if ($isPastOrToday && !$isOffForEmp) {
                         $cntPresent++;
                     }
                 }
             }
 
             $actualDays = $cntPresent + $cntLate;
-            $rate = round(($actualDays / $effectiveWorkDays) * 100, 1);
+            $rate = $empWorkDays > 0 ? round(($actualDays / $empWorkDays) * 100, 1) : 0;
             if ($rate > 100) {
                 $rate = 100.0;
             }
             $employeeRates[] = $rate;
 
-            if ($cntPresent >= $effectiveWorkDays && $cntLate === 0) {
+            if ($empWorkDays > 0 && $cntPresent >= $empWorkDays && $cntLate === 0) {
                 $deptTag = $emp->department ? " ({$emp->department})" : "";
                 $roleTag = $emp->employee_category === 'INTERN' ? " [Magang]" : "";
                 $perfectAttendees[] = "{$emp->name}{$deptTag}{$roleTag}";
@@ -377,7 +396,7 @@ class HcmAttendanceWaSummaryService
 
         $lines = [];
         $lines[] = "*REKAPITULASI PRESENSI BULANAN - NISGROUP*";
-        $lines[] = "Periode       : " . $carbonMonth->translatedFormat('F Y');
+        $lines[] = "Periode       : " . HcmDateHelper::monthYear($carbonMonth);
         $lines[] = "Kategori      : {$catLabel}";
         if ($department !== 'all') {
             $lines[] = "Departemen    : {$department}";
@@ -385,25 +404,25 @@ class HcmAttendanceWaSummaryService
         $lines[] = "Hari Efektif  : {$effectiveWorkDays} Hari Kerja";
         $lines[] = "";
         $lines[] = "*STATISTIK KINERJA KEHADIRAN:*";
-        $lines[] = "• Total Personel Aktif : {$totalEmployees} Orang";
-        $lines[] = "• Rata-rata Kehadiran : {$avgRate}%";
-        $lines[] = "• Akumulasi Lembur    : " . round($totalOvertimeHours, 1) . " Jam";
-        $lines[] = "• Total Keterlambatan : {$totalLateCount} Kali";
-        $lines[] = "• Total Izin / Sakit  : " . ($totalIzinDays + $totalSakitDays) . " Hari";
-        $lines[] = "• Total Alpha         : {$totalAlphaDays} Hari";
+        $lines[] = "- Total Personel Aktif : {$totalEmployees} Orang";
+        $lines[] = "- Rata-rata Kehadiran : {$avgRate}%";
+        $lines[] = "- Akumulasi Lembur    : " . round($totalOvertimeHours, 1) . " Jam";
+        $lines[] = "- Total Keterlambatan : {$totalLateCount} Kali";
+        $lines[] = "- Total Izin / Sakit  : " . ($totalIzinDays + $totalSakitDays) . " Hari";
+        $lines[] = "- Total Alpha         : {$totalAlphaDays} Hari";
         $lines[] = "";
 
         $lines[] = "*DISIPLIN TERBAIK (KEHADIRAN 100% TANPA TELAT):*";
         if (count($perfectAttendees) === 0) {
-            $lines[] = "• Tidak ada personel dengan kehadiran 100% murni bulan ini.";
+            $lines[] = "- Tidak ada personel dengan kehadiran 100% murni bulan ini.";
         } else {
             $slice = array_slice($perfectAttendees, 0, 10);
             foreach ($slice as $attendee) {
-                $lines[] = "• {$attendee}";
+                $lines[] = "- {$attendee}";
             }
             if (count($perfectAttendees) > 10) {
                 $remaining = count($perfectAttendees) - 10;
-                $lines[] = "• ... dan {$remaining} personel lainnya.";
+                $lines[] = "- ... dan {$remaining} personel lainnya.";
             }
         }
 

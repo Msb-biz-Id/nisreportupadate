@@ -1174,7 +1174,7 @@ export default function ContractIndex({ contracts, filters, metrics, dropdowns }
                             <span>Keputusan Evaluasi Kenaikan Gaji Berkala</span>
                         </DialogTitle>
                         <DialogDescription className="text-xs">
-                            Karyawan: <strong>{selectedContractForDecision?.employee?.name}</strong> ({selectedContractForDecision?.employee?.employee_code}) • {selectedContractForDecision?.employee?.department || '-'} / {selectedContractForDecision?.employee?.division || '-'}
+                            Karyawan: <strong>{selectedContractForDecision?.employee?.name}</strong> ({selectedContractForDecision?.employee?.employee_code}) - {selectedContractForDecision?.employee?.department || '-'} / {selectedContractForDecision?.employee?.division || '-'}
                         </DialogDescription>
                     </DialogHeader>
 

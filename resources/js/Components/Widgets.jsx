@@ -264,7 +264,7 @@ export function POSiapDikirimWidget({ title = "📦 PO Siap Dikirim (Perlu Tinda
                                             <span>Pelanggan: <b>{o.pelanggan || '-'}</b></span>
                                             {o.pelanggan_hp && (
                                                 <>
-                                                    <span className="hidden sm:inline text-slate-300">•</span>
+                                                    <span className="hidden sm:inline text-slate-300">-</span>
                                                     <a
                                                         href={getWaLink(o)}
                                                         onClick={(e) => e.stopPropagation()}
@@ -571,7 +571,7 @@ export function ReminderSisaPOWidget({ data, title = "Reminder Sisa Pembayaran /
                             <span className="text-rose-500 font-bold">💰</span> {title}
                             {totalPo > 0 && (
                                 <Badge variant="destructive" className="bg-rose-100 text-rose-700 border-rose-200 text-xs px-2 py-0.5 font-bold">
-                                    {totalPo} PO • {totalPcs.toLocaleString('id-ID')} Pcs Belum Lunas
+                                    {totalPo} PO - {totalPcs.toLocaleString('id-ID')} Pcs Belum Lunas
                                 </Badge>
                             )}
                         </CardTitle>
@@ -593,7 +593,7 @@ export function ReminderSisaPOWidget({ data, title = "Reminder Sisa Pembayaran /
                         </Button>
                         <div className="bg-rose-50 border border-rose-200 rounded-lg px-3 py-1.5 text-right">
                             <span className="text-[10px] text-rose-600 font-medium uppercase tracking-wider block">
-                                Total Sisa ({totalPo} PO • {totalPcs.toLocaleString('id-ID')} Pcs)
+                                Total Sisa ({totalPo} PO - {totalPcs.toLocaleString('id-ID')} Pcs)
                             </span>
                             <span className="text-base font-black text-rose-700 font-mono block">
                                 {formatRupiah(totalTunggakan)}
@@ -698,7 +698,7 @@ export function ReminderSisaPOWidget({ data, title = "Reminder Sisa Pembayaran /
                                                 <span>Pelanggan: <strong className="text-slate-700">{o.pelanggan || '-'}</strong></span>
                                                 {o.deadline && (
                                                     <>
-                                                        <span className="text-slate-300">•</span>
+                                                        <span className="text-slate-300">-</span>
                                                         <span>Deadline: <span className="font-medium text-slate-700">{formatDate(o.deadline)}</span></span>
                                                     </>
                                                 )}
@@ -742,7 +742,7 @@ export function ReminderSisaPOWidget({ data, title = "Reminder Sisa Pembayaran /
                         <div className="pt-2 border-t flex flex-col sm:flex-row items-center justify-between text-xs text-muted-foreground gap-2">
                             <span>
                                 Menampilkan {pageItems.length} dari {filtered.length} PO tersaring
-                                {hasActiveFilters ? ` (of ${totalPo} • sisa ${formatRupiah(filteredSisa)} • ${filteredPcs.toLocaleString('id-ID')} Pcs)` : ''}
+                                {hasActiveFilters ? ` (of ${totalPo} - sisa ${formatRupiah(filteredSisa)} - ${filteredPcs.toLocaleString('id-ID')} Pcs)` : ''}
                             </span>
 
                             {!showAll && totalPages > 1 && (

@@ -87,11 +87,12 @@ export default function MonthlyCalendar({
     ];
 
     // Helper badge category code & styling
-    const getCategoryBadge = (record, isWeekend) => {
-        if (!record) {
+    const getCategoryBadge = (record, isOffDay = false) => {
+        const offDay = record?.is_off_day ?? isOffDay;
+        if (!record || (!record.category && offDay)) {
             return (
-                <span className={`inline-block text-[11px] font-mono select-none ${isWeekend ? 'text-zinc-300 dark:text-zinc-700' : 'text-zinc-300 dark:text-zinc-700'}`}>
-                    {isWeekend ? '•' : '-'}
+                <span className={`inline-block text-[11px] font-mono select-none ${offDay ? 'text-zinc-400 dark:text-zinc-500 font-semibold' : 'text-zinc-300 dark:text-zinc-600'}`} title={offDay ? 'Libur Rutin Mingguan' : 'Belum Tercatat'}>
+                    {offDay ? 'L' : '-'}
                 </span>
             );
         }
@@ -405,8 +406,12 @@ export default function MonthlyCalendar({
                         <span className="text-zinc-600 dark:text-zinc-400 text-[11px]">Alpha</span>
                     </span>
                     <span className="flex items-center gap-1.5">
-                        <span className="text-zinc-400 text-xs font-mono">•</span>
-                        <span className="text-zinc-500 dark:text-zinc-400 text-[11px]">Akhir Pekan / Belum Tercatat</span>
+                        <span className="text-zinc-400 text-xs font-mono font-semibold">L</span>
+                        <span className="text-zinc-500 dark:text-zinc-400 text-[11px]">Libur Rutin</span>
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                        <span className="text-zinc-400 text-xs font-mono">-</span>
+                        <span className="text-zinc-500 dark:text-zinc-400 text-[11px]">Belum Tercatat</span>
                     </span>
                 </div>
 
@@ -428,15 +433,16 @@ export default function MonthlyCalendar({
                                     {daysList.map((d) => (
                                         <th
                                             key={d.day}
-                                            className={`p-1.5 text-center min-w-[28px] max-w-[32px] border-r border-zinc-200 dark:border-zinc-700 ${
+                                            title={d.is_weekend ? `${d.day_name_full} (libur default)` : d.day_name_full}
+                                            className={`p-1.5 text-center min-w-[30px] max-w-[34px] border-r border-zinc-200 dark:border-zinc-700 ${
                                                 d.is_weekend
                                                     ? 'bg-rose-50/60 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400 font-bold'
                                                     : 'text-zinc-700 dark:text-zinc-300'
                                             }`}
                                         >
                                             <div className="text-[11px] leading-tight font-bold">{d.day}</div>
-                                            <div className="text-[9px] uppercase tracking-tighter opacity-70 leading-none">
-                                                {d.day_name.substring(0, 2)}
+                                            <div className="text-[8px] uppercase tracking-tighter opacity-70 leading-none">
+                                                {d.day_name}
                                             </div>
                                         </th>
                                     ))}
@@ -503,23 +509,28 @@ export default function MonthlyCalendar({
                                                         )}
                                                     </div>
                                                     <div className="text-[10px] text-zinc-400 truncate max-w-[150px]">
-                                                        {emp.employee_code} • {emp.department}
+                                                        {emp.employee_code} - {emp.department} - Libur: {emp.weekly_off_day_label || 'Minggu'}
                                                     </div>
                                                 </td>
 
                                                 {/* Nilai Presensi Hari 1 s.d. 31 */}
-                                                {daysList.map((d) => (
-                                                    <td
-                                                        key={d.day}
-                                                        className={`p-1 text-center border-r border-zinc-100 dark:border-zinc-800/80 ${
-                                                            d.is_weekend
-                                                                ? 'bg-zinc-50/40 dark:bg-zinc-800/20'
-                                                                : ''
-                                                        }`}
-                                                    >
-                                                        {getCategoryBadge(emp.days[d.day], d.is_weekend)}
-                                                    </td>
-                                                ))}
+                                                {daysList.map((d) => {
+                                                    const record = emp.days[d.day];
+                                                    const isOffDayCell = record?.is_off_day ?? d.is_weekend;
+                                                    return (
+                                                        <td
+                                                            key={d.day}
+                                                            title={isOffDayCell ? `Libur rutin ${emp.name} (${emp.weekly_off_day_label || 'Minggu'})` : d.day_name_full}
+                                                            className={`p-1 text-center border-r border-zinc-100 dark:border-zinc-800/80 ${
+                                                                isOffDayCell
+                                                                    ? 'bg-zinc-50/70 dark:bg-zinc-800/30'
+                                                                    : ''
+                                                            }`}
+                                                        >
+                                                            {getCategoryBadge(record, isOffDayCell)}
+                                                        </td>
+                                                    );
+                                                })}
 
                                                 {/* Rekap Ringkasan Kanan */}
                                                 <td className="p-2 text-center font-semibold text-emerald-600 border-l border-zinc-200 dark:border-zinc-800">

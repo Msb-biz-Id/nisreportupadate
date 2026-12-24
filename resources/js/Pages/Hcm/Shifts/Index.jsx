@@ -755,11 +755,10 @@ export default function ShiftsIndex({
                                             {daysList.map((day) => (
                                                 <th
                                                     key={day.date}
+                                                    title={day.day_name_full}
                                                     className={`px-1.5 py-2 text-center border-r border-zinc-200 dark:border-zinc-800 min-w-[34px] ${
                                                         day.is_sunday
                                                             ? 'bg-rose-50/60 dark:bg-rose-950/20 text-rose-600 dark:text-rose-400'
-                                                            : day.is_saturday
-                                                            ? 'bg-amber-50/60 dark:bg-amber-950/20 text-amber-600 dark:text-amber-400'
                                                             : ''
                                                     }`}
                                                 >
@@ -799,7 +798,7 @@ export default function ShiftsIndex({
                                                             <span className="text-[10px] text-zinc-400 font-mono">
                                                                 {emp.employee_code}
                                                             </span>
-                                                            <span className="text-[10px] text-zinc-300">•</span>
+                                                            <span className="text-[10px] text-zinc-300">-</span>
                                                             <span className="text-[10px] text-zinc-500 truncate max-w-[90px]">
                                                                 {emp.department}
                                                             </span>
@@ -812,6 +811,9 @@ export default function ShiftsIndex({
                                                                 title={`Default Shift: ${emp.default_shift_name}`}
                                                             >
                                                                 Def: {emp.default_shift_code}
+                                                            </span>
+                                                            <span className="px-1.5 py-0.2 rounded text-[9px] font-semibold bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300 ml-auto">
+                                                                Libur: {emp.weekly_off_day_label || 'Minggu'}
                                                             </span>
                                                         </div>
                                                     </td>
@@ -827,10 +829,8 @@ export default function ShiftsIndex({
                                                                 onClick={() => handleCellClick(emp, day.day, day)}
                                                                 title={`${emp.name} (${day.date}): ${cell.shift_name} [${cell.shift_code}] ${cell.notes ? `\nCatatan: ${cell.notes}` : ''} \nKlik untuk ganti shift`}
                                                                 className={`p-1 text-center border-r border-zinc-200 dark:border-zinc-800 cursor-pointer select-none transition-transform hover:scale-105 ${
-                                                                    day.is_sunday
-                                                                        ? 'bg-rose-50/30 dark:bg-rose-950/10'
-                                                                        : day.is_saturday
-                                                                        ? 'bg-amber-50/30 dark:bg-amber-950/10'
+                                                                    isOff
+                                                                        ? 'bg-zinc-50/70 dark:bg-zinc-800/30'
                                                                         : ''
                                                                 }`}
                                                             >
@@ -993,7 +993,7 @@ export default function ShiftsIndex({
                                     >
                                         Semua Hari
                                     </button>
-                                    <span>•</span>
+                                    <span>-</span>
                                     <button
                                         type="button"
                                         onClick={() => bulkRosterForm.setData('days_of_week', [1, 2, 3, 4, 5])}
@@ -1086,7 +1086,7 @@ export default function ShiftsIndex({
                             Ubah Shift Harian Karyawan
                         </DialogTitle>
                         <DialogDescription className="text-xs text-zinc-500">
-                            {selectedCell?.employee?.name} • Tanggal {selectedCell?.dayInfo?.date}
+                            {selectedCell?.employee?.name} - Tanggal {selectedCell?.dayInfo?.date}
                         </DialogDescription>
                     </DialogHeader>
 

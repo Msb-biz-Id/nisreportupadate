@@ -146,10 +146,10 @@ PROMPT;
             "🏢 *TOTAL BRAND:* {$totalBrand} brand aktif",
             "",
             "📦 *ORDER KESELURUHAN:*",
-            "• Masuk: {$masuk} order",
-            "• Proses: {$proses} order",
-            "• Selesai: {$selesai} order",
-            "• Delay: {$delay} order",
+            "- Masuk: {$masuk} order",
+            "- Proses: {$proses} order",
+            "- Selesai: {$selesai} order",
+            "- Delay: {$delay} order",
             "",
             "📈 *PROGRES SELESAI PRODUKSI:*",
             "{$completionProgressBar} ({$selesai} dari {$totalOrders} order)",
@@ -164,7 +164,7 @@ PROMPT;
             foreach ($terlambat as $po) {
                 $effDeadline = $po->end_production_date ?? $po->deadline_customer;
                 $hari = abs((int) now()->startOfDay()->diffInDays($effDeadline, false));
-                $lines[] = "• [{$po->brand?->kode}] {$po->no_po} - {$po->pelanggan?->nama} ({$hari} hari)";
+                $lines[] = "- [{$po->brand?->kode}] {$po->no_po} - {$po->pelanggan?->nama} ({$hari} hari)";
             }
         }
 
@@ -173,7 +173,7 @@ PROMPT;
             $lines[] = "⏰ *DEADLINE < 3 HARI:*";
             foreach ($deadlines as $po) {
                 $h = (int) now()->startOfDay()->diffInDays($po->deadline_customer, false);
-                $lines[] = "• [{$po->brand?->kode}] {$po->no_po} - {$po->pelanggan?->nama} (H-{$h})";
+                $lines[] = "- [{$po->brand?->kode}] {$po->no_po} - {$po->pelanggan?->nama} (H-{$h})";
             }
         }
 
@@ -181,16 +181,16 @@ PROMPT;
 
         $lines[] = "";
         $lines[] = "💰 *REVENUE TOTAL:*";
-        $lines[] = "• Hari ini: Rp " . number_format($revToday, 0, ',', '.');
-        $lines[] = "• Minggu ini: Rp " . number_format($revWeek, 0, ',', '.');
-        $lines[] = "• Bulan ini: Rp " . number_format($revMonth, 0, ',', '.');
+        $lines[] = "- Hari ini: Rp " . number_format($revToday, 0, ',', '.');
+        $lines[] = "- Minggu ini: Rp " . number_format($revWeek, 0, ',', '.');
+        $lines[] = "- Bulan ini: Rp " . number_format($revMonth, 0, ',', '.');
 
         if ($topBrands->isNotEmpty()) {
             $lines[] = "";
             $lines[] = "🏆 *TOP BRAND BULAN INI:*";
             $medals = ["🥇", "🥈", "🥉"];
             foreach ($topBrands as $i => $b) {
-                $m = $medals[$i] ?? "•";
+                $m = $medals[$i] ?? "-";
                 $lines[] = "{$m} {$b->brand?->nama_brand}: {$b->total} order / Rp " . number_format($b->revenue, 0, ',', '.');
             }
         }
@@ -251,12 +251,12 @@ PROMPT;
                 "📅 Periode: " . now()->translatedFormat('F Y'),
                 "",
                 "📦 *PRODUKTIVITAS PRODUKSI BULAN INI:*",
-                "• PO Baru Masuk: {$totalPo} order ({$totalPcs} pcs)",
-                "• PO Selesai: {$selesaiMonth} order",
+                "- PO Baru Masuk: {$totalPo} order ({$totalPcs} pcs)",
+                "- PO Selesai: {$selesaiMonth} order",
                 "📈 Progres: {$prodProgressBar}",
                 "",
                 "⚠️ *KUALITAS & RIJEK BULAN INI:*",
-                "• Rate Rijek: {$rijekRate}% | Total Rijek: {$totalRijek} pcs dari {$totalPcs} pcs",
+                "- Rate Rijek: {$rijekRate}% | Total Rijek: {$totalRijek} pcs dari {$totalPcs} pcs",
                 "",
                 "🚦 *STATUS KESEHATAN PRODUKSI:*",
                 "{$statusIndicator} " . ($statusIndicator === '🔴' ? 'Membutuhkan perhatian pada antrean terlambat/rijek!' : 'Produksi berjalan lancar.'),
@@ -265,12 +265,12 @@ PROMPT;
             ];
 
             if ($terlambat->isEmpty()) {
-                $lines[] = "• Tidak ada PO terlambat";
+                $lines[] = "- Tidak ada PO terlambat";
             } else {
                 foreach ($terlambat as $po) {
                     $effDeadline = $po->end_production_date ?? $po->deadline_customer;
                     $hari = abs((int) now()->startOfDay()->diffInDays($effDeadline, false));
-                    $lines[] = "• {$po->no_po} - {$po->pelanggan?->nama} ({$hari} hari)";
+                    $lines[] = "- {$po->no_po} - {$po->pelanggan?->nama} ({$hari} hari)";
                 }
             }
 
@@ -323,11 +323,11 @@ PROMPT;
                 "📅 Periode: Minggu ini (" . now()->startOfWeek()->format('d M') . " - " . now()->endOfWeek()->format('d M Y') . ")",
                 "",
                 "📦 *PRODUKTIVITAS PRODUKSI MINGGU INI:*",
-                "• PO Baru Masuk: {$totalPo} order ({$totalPcs} pcs)",
-                "• PO Selesai Produksi: {$selesaiWeek} order",
+                "- PO Baru Masuk: {$totalPo} order ({$totalPcs} pcs)",
+                "- PO Selesai Produksi: {$selesaiWeek} order",
                 "",
                 "⚠️ *KUALITAS & RIJEK MINGGU INI:*",
-                "• Rate Rijek: {$rijekRate}% | Total Rijek: {$totalRijek} pcs dari {$totalPcs} pcs",
+                "- Rate Rijek: {$rijekRate}% | Total Rijek: {$totalRijek} pcs dari {$totalPcs} pcs",
             ];
 
             if ($deadlines->isNotEmpty()) {
@@ -335,18 +335,18 @@ PROMPT;
                 $lines[] = "⏰ *DEADLINE 7 HARI KE DEPAN:*";
                 foreach ($deadlines as $po) {
                     $h = (int) now()->startOfDay()->diffInDays($po->deadline_customer, false);
-                    $lines[] = "• {$po->no_po} - {$po->pelanggan?->nama} (H-{$h})";
+                    $lines[] = "- {$po->no_po} - {$po->pelanggan?->nama} (H-{$h})";
                 }
             }
 
             $lines[] = "";
             $lines[] = "⚠️ *PO TERLAMBAT:*";
             if ($terlambat->isEmpty()) {
-                $lines[] = "• Tidak ada PO terlambat";
+                $lines[] = "- Tidak ada PO terlambat";
             } else {
                 foreach ($terlambat as $po) {
                     $hari = abs((int) now()->startOfDay()->diffInDays($po->deadline_customer, false));
-                    $lines[] = "• {$po->no_po} - {$po->pelanggan?->nama} ({$hari} hari)";
+                    $lines[] = "- {$po->no_po} - {$po->pelanggan?->nama} ({$hari} hari)";
                 }
             }
 
@@ -393,9 +393,9 @@ PROMPT;
             "📅 " . now()->translatedFormat('d M Y, H:i'),
             "",
             "📦 *STATUS ORDER:*",
-            "• Dalam Proses: {$dalamProses} order",
-            "• Masuk Hari Ini: {$masukHariIni} order",
-            "• Selesai Hari Ini: {$selesaiHariIni} order",
+            "- Dalam Proses: {$dalamProses} order",
+            "- Masuk Hari Ini: {$masukHariIni} order",
+            "- Selesai Hari Ini: {$selesaiHariIni} order",
         ];
 
         if ($poMasuk->isNotEmpty()) {
@@ -414,7 +414,7 @@ PROMPT;
             $lines[] = "⏰ *DEADLINE < 7 HARI:*";
             foreach ($deadlines as $po) {
                 $h = (int) now()->startOfDay()->diffInDays($po->deadline_customer, false);
-                $lines[] = "• {$po->no_po} - {$po->pelanggan?->nama} - H-{$h}";
+                $lines[] = "- {$po->no_po} - {$po->pelanggan?->nama} - H-{$h}";
             }
         }
 
@@ -424,13 +424,13 @@ PROMPT;
             foreach ($terlambat as $po) {
                 $effDeadline = $po->end_production_date ?? $po->deadline_customer;
                 $hari = abs((int) now()->startOfDay()->diffInDays($effDeadline, false));
-                $lines[] = "• {$po->no_po} - {$po->pelanggan?->nama} ({$hari} hari)";
+                $lines[] = "- {$po->no_po} - {$po->pelanggan?->nama} ({$hari} hari)";
             }
         }
 
         $lines[] = "";
         $lines[] = "⚠️ *RIJEK (30 HARI):*";
-        $lines[] = "• Rate: {$rijekRate}% | Total: {$totalRijek} pcs dari {$totalPcs} pcs produksi";
+        $lines[] = "- Rate: {$rijekRate}% | Total: {$totalRijek} pcs dari {$totalPcs} pcs produksi";
 
         $this->appendReminderTunggakanSection($lines, $bid, 5);
 
@@ -501,7 +501,7 @@ PROMPT;
                 "📅 Periode: Minggu ini (" . now()->startOfWeek()->format('d M') . " - " . now()->endOfWeek()->format('d M Y') . ")",
                 "",
                 "📦 *RINGKASAN PO & PCS MINGGU INI:*",
-                "• Total PO: {$totalPo} order ({$totalPcs} pcs)",
+                "- Total PO: {$totalPo} order ({$totalPcs} pcs)",
                 "  - PO Normal: {$normalCount} order ({$normalPcs} pcs)",
                 "  - PO Harga Reseller: {$resellerCount} order ({$resellerPcs} pcs)",
                 "  - PO Support: {$specialCount} order ({$specialPcs} pcs)",
@@ -510,7 +510,7 @@ PROMPT;
             ];
 
             if (empty($sumberList)) {
-                $lines[] = "• Belum ada data sumber order";
+                $lines[] = "- Belum ada data sumber order";
             } else {
                 foreach ($sumberList as $i => $s) {
                     $lines[] = ($i + 1) . ". {$s['name']}: {$s['po']} PO ({$s['pcs']} pcs)";
@@ -519,14 +519,14 @@ PROMPT;
 
             $lines[] = "";
             $lines[] = "💰 *KEUANGAN & REVENUE:*";
-            $lines[] = "• Revenue Minggu Ini: Rp " . number_format($revWeek, 0, ',', '.');
+            $lines[] = "- Revenue Minggu Ini: Rp " . number_format($revWeek, 0, ',', '.');
 
             if ($deadlines->isNotEmpty()) {
                 $lines[] = "";
                 $lines[] = "⏰ *DEADLINE 7 HARI KE DEPAN:*";
                 foreach ($deadlines as $po) {
                     $h = (int) now()->startOfDay()->diffInDays($po->deadline_customer, false);
-                    $lines[] = "• {$po->no_po} - {$po->pelanggan?->nama} (H-{$h})";
+                    $lines[] = "- {$po->no_po} - {$po->pelanggan?->nama} (H-{$h})";
                 }
             }
 
@@ -602,7 +602,7 @@ PROMPT;
                 "📅 Periode: " . now()->translatedFormat('F Y'),
                 "",
                 "📦 *RINGKASAN PO & PCS BULAN INI:*",
-                "• Total PO: {$totalPo} order ({$totalPcs} pcs)",
+                "- Total PO: {$totalPo} order ({$totalPcs} pcs)",
                 "  - PO Normal: {$normalCount} order ({$normalPcs} pcs)",
                 "  - PO Harga Reseller: {$resellerCount} order ({$resellerPcs} pcs)",
                 "  - PO Support: {$specialCount} order ({$specialPcs} pcs)",
@@ -611,7 +611,7 @@ PROMPT;
             ];
 
             if (empty($sumberList)) {
-                $lines[] = "• Belum ada data sumber order";
+                $lines[] = "- Belum ada data sumber order";
             } else {
                 foreach ($sumberList as $i => $s) {
                     $lines[] = ($i + 1) . ". {$s['name']}: {$s['po']} PO ({$s['pcs']} pcs)";
@@ -620,9 +620,9 @@ PROMPT;
 
             $lines[] = "";
             $lines[] = "💰 *KEUANGAN & REVENUE:*";
-            $lines[] = "• Revenue Bulan Ini: Rp " . number_format($revMonth, 0, ',', '.');
-            $lines[] = "• Produk Terlaris: " . ($topProduk?->nama_produk ?? '-') . " (" . ($topProduk?->total_qty ?? 0) . " pcs)";
-            $lines[] = "• Pelanggan Baru: {$newPelanggan} customer";
+            $lines[] = "- Revenue Bulan Ini: Rp " . number_format($revMonth, 0, ',', '.');
+            $lines[] = "- Produk Terlaris: " . ($topProduk?->nama_produk ?? '-') . " (" . ($topProduk?->total_qty ?? 0) . " pcs)";
+            $lines[] = "- Pelanggan Baru: {$newPelanggan} customer";
 
             $this->appendReminderTunggakanSection($lines, $bid, 10);
 
@@ -688,16 +688,16 @@ PROMPT;
             "📅 " . now()->translatedFormat('d M Y, H:i'),
             "",
             "📦 *AKTIVITAS PO BARU HARI INI:*",
-            "• Total PO Baru: {$totalTodayPo} order ({$totalTodayPcs} pcs)",
+            "- Total PO Baru: {$totalTodayPo} order ({$totalTodayPcs} pcs)",
             "  - PO Normal: " . $normalToday->count() . " order (" . $normalToday->sum('computed_pcs') . " pcs)",
             "  - PO Harga Reseller: " . $resellerToday->count() . " order (" . $resellerToday->sum('computed_pcs') . " pcs)",
             "  - PO Spesial Order: " . $specialToday->count() . " order (" . $specialToday->sum('computed_pcs') . " pcs)",
             "",
             "📦 *ORDER KESELURUHAN:*",
-            "• Masuk: {$masuk} order",
-            "• Proses: {$proses} order",
-            "• Selesai: {$selesai} order",
-            "• Delay: {$delay} order",
+            "- Masuk: {$masuk} order",
+            "- Proses: {$proses} order",
+            "- Selesai: {$selesai} order",
+            "- Delay: {$delay} order",
         ];
 
         if ($poHariIniAll->isNotEmpty()) {
@@ -713,7 +713,7 @@ PROMPT;
         } else {
             $lines[] = "";
             $lines[] = "📋 *DETAIL PO BARU HARI INI:*";
-            $lines[] = "• Belum ada PO baru masuk hari ini";
+            $lines[] = "- Belum ada PO baru masuk hari ini";
         }
 
         if ($deadlines->isNotEmpty()) {
@@ -721,7 +721,7 @@ PROMPT;
             $lines[] = "⏰ *DEADLINE MENDEKAT:*";
             foreach ($deadlines as $po) {
                 $h = (int) now()->startOfDay()->diffInDays($po->deadline_customer, false);
-                $lines[] = "• {$po->no_po} - {$po->pelanggan?->nama} (H-{$h})";
+                $lines[] = "- {$po->no_po} - {$po->pelanggan?->nama} (H-{$h})";
             }
         }
 
@@ -730,7 +730,7 @@ PROMPT;
             $lines[] = "⚠️ *PO TERLAMBAT:*";
             foreach ($terlambat as $po) {
                 $hari = abs((int) now()->startOfDay()->diffInDays($po->deadline_customer, false));
-                $lines[] = "• {$po->no_po} - {$po->pelanggan?->nama} ({$hari} hari)";
+                $lines[] = "- {$po->no_po} - {$po->pelanggan?->nama} ({$hari} hari)";
             }
         }
 
@@ -738,14 +738,14 @@ PROMPT;
 
         $lines[] = "";
         $lines[] = "💰 *REVENUE:*";
-        $lines[] = "• Hari ini: Rp " . number_format($revToday, 0, ',', '.');
-        $lines[] = "• Minggu ini: Rp " . number_format($revWeek, 0, ',', '.');
-        $lines[] = "• Bulan ini: Rp " . number_format($revMonth, 0, ',', '.');
+        $lines[] = "- Hari ini: Rp " . number_format($revToday, 0, ',', '.');
+        $lines[] = "- Minggu ini: Rp " . number_format($revWeek, 0, ',', '.');
+        $lines[] = "- Bulan ini: Rp " . number_format($revMonth, 0, ',', '.');
 
         $lines[] = "";
         $lines[] = "📊 *TOPS BULAN INI:*";
-        $lines[] = "• Produk Terlaris: " . ($topProduk?->nama_produk ?? '-') . " (" . ($topProduk?->total_qty ?? 0) . " pcs)";
-        $lines[] = "• Pelanggan Baru: {$newPelanggan} customer";
+        $lines[] = "- Produk Terlaris: " . ($topProduk?->nama_produk ?? '-') . " (" . ($topProduk?->total_qty ?? 0) . " pcs)";
+        $lines[] = "- Pelanggan Baru: {$newPelanggan} customer";
 
         $lines[] = "";
         $lines[] = "_" . $this->getAppName() . " · {$brand->kode} · " . strtoupper($periode) . " · " . now()->format('d/m/Y H:i') . "_";
@@ -817,7 +817,7 @@ PROMPT;
                 "🏢 BRAND: *{$brand->nama_brand}* ({$brand->kode})",
                 "",
                 "📦 *RINGKASAN PO & PCS MINGGU INI:*",
-                "• Total PO: {$totalPo} order ({$totalPcs} pcs)",
+                "- Total PO: {$totalPo} order ({$totalPcs} pcs)",
                 "  - PO Normal: {$normalCount} order ({$normalPcs} pcs)",
                 "  - PO Harga Reseller: {$resellerCount} order ({$resellerPcs} pcs)",
                 "  - PO Support: {$specialCount} order ({$specialPcs} pcs)",
@@ -826,7 +826,7 @@ PROMPT;
             ];
 
             if (empty($sumberList)) {
-                $lines[] = "• Belum ada data sumber order";
+                $lines[] = "- Belum ada data sumber order";
             } else {
                 foreach ($sumberList as $i => $s) {
                     $lines[] = ($i + 1) . ". {$s['name']}: {$s['po']} PO ({$s['pcs']} pcs)";
@@ -835,8 +835,8 @@ PROMPT;
 
             $lines[] = "";
             $lines[] = "💰 *KEUANGAN & REVENUE:*";
-            $lines[] = "• Revenue Minggu Ini: Rp " . number_format($revWeek, 0, ',', '.');
-            $lines[] = "• {$growthStr} (Minggu lalu: Rp " . number_format($revLastWeek, 0, ',', '.') . ")";
+            $lines[] = "- Revenue Minggu Ini: Rp " . number_format($revWeek, 0, ',', '.');
+            $lines[] = "- {$growthStr} (Minggu lalu: Rp " . number_format($revLastWeek, 0, ',', '.') . ")";
 
             $this->appendReminderTunggakanSection($lines, $bid, 5);
 
@@ -918,7 +918,7 @@ PROMPT;
                 "🏢 BRAND: *{$brand->nama_brand}* ({$brand->kode})",
                 "",
                 "📦 *RINGKASAN PO & PCS BULAN INI:*",
-                "• Total PO: {$totalPo} order ({$totalPcs} pcs)",
+                "- Total PO: {$totalPo} order ({$totalPcs} pcs)",
                 "  - PO Normal: {$normalCount} order ({$normalPcs} pcs)",
                 "  - PO Harga Reseller: {$resellerCount} order ({$resellerPcs} pcs)",
                 "  - PO Support: {$specialCount} order ({$specialPcs} pcs)",
@@ -927,7 +927,7 @@ PROMPT;
             ];
 
             if (empty($sumberList)) {
-                $lines[] = "• Belum ada data sumber order";
+                $lines[] = "- Belum ada data sumber order";
             } else {
                 foreach ($sumberList as $i => $s) {
                     $lines[] = ($i + 1) . ". {$s['name']}: {$s['po']} PO ({$s['pcs']} pcs)";
@@ -936,10 +936,10 @@ PROMPT;
 
             $lines[] = "";
             $lines[] = "💰 *KEUANGAN & REVENUE:*";
-            $lines[] = "• Revenue Bulan Ini: Rp " . number_format($revMonth, 0, ',', '.');
-            $lines[] = "• {$growthStr} (Bulan lalu: Rp " . number_format($revLastMonth, 0, ',', '.') . ")";
-            $lines[] = "• Produk Terlaris: " . ($topProduk?->nama_produk ?? '-') . " (" . ($topProduk?->total_qty ?? 0) . " pcs)";
-            $lines[] = "• Pelanggan Baru: {$newPelanggan} customer";
+            $lines[] = "- Revenue Bulan Ini: Rp " . number_format($revMonth, 0, ',', '.');
+            $lines[] = "- {$growthStr} (Bulan lalu: Rp " . number_format($revLastMonth, 0, ',', '.') . ")";
+            $lines[] = "- Produk Terlaris: " . ($topProduk?->nama_produk ?? '-') . " (" . ($topProduk?->total_qty ?? 0) . " pcs)";
+            $lines[] = "- Pelanggan Baru: {$newPelanggan} customer";
 
             $this->appendReminderTunggakanSection($lines, $bid, 10);
 
@@ -1021,13 +1021,13 @@ PROMPT;
             "🏢 BRAND: *{$brand->nama_brand}* ({$brand->kode})",
             "",
             "📦 *AKTIVITAS PO BARU HARI INI:*",
-            "• Total PO Baru: {$totalTodayPo} order ({$totalTodayPcs} pcs)",
+            "- Total PO Baru: {$totalTodayPo} order ({$totalTodayPcs} pcs)",
             "  - PO Normal: " . $normalToday->count() . " order (" . $normalToday->sum('computed_pcs') . " pcs)",
             "  - PO Harga Reseller: " . $resellerToday->count() . " order (" . $resellerToday->sum('computed_pcs') . " pcs)",
             "  - PO Spesial Order: " . $specialToday->count() . " order (" . $specialToday->sum('computed_pcs') . " pcs)",
             "",
             "📦 *ORDER KESELURUHAN:*",
-            "• Masuk: {$masuk} | Proses: {$proses} | Selesai: {$selesai} | Delay: {$delay}",
+            "- Masuk: {$masuk} | Proses: {$proses} | Selesai: {$selesai} | Delay: {$delay}",
         ];
 
         if ($poHariIni->isNotEmpty()) {
@@ -1061,7 +1061,7 @@ PROMPT;
             $lines[] = "⏰ *DEADLINE < 3 HARI:*";
             foreach ($deadlines as $po) {
                 $h = (int) now()->startOfDay()->diffInDays($po->deadline_customer, false);
-                $lines[] = "• {$po->no_po} - {$po->pelanggan?->nama} (H-{$h})";
+                $lines[] = "- {$po->no_po} - {$po->pelanggan?->nama} (H-{$h})";
             }
         }
 
@@ -1070,7 +1070,7 @@ PROMPT;
             $lines[] = "⚠️ *PO TERLAMBAT:*";
             foreach ($terlambat as $po) {
                 $hari = abs((int) now()->startOfDay()->diffInDays($po->deadline_customer, false));
-                $lines[] = "• {$po->no_po} - {$po->pelanggan?->nama} ({$hari} hari)";
+                $lines[] = "- {$po->no_po} - {$po->pelanggan?->nama} ({$hari} hari)";
             }
         }
 
@@ -1078,15 +1078,15 @@ PROMPT;
 
         $lines[] = "";
         $lines[] = "💰 *REVENUE:*";
-        $lines[] = "• Hari ini: Rp " . number_format($revToday, 0, ',', '.');
-        $lines[] = "• Minggu ini: Rp " . number_format($revWeek, 0, ',', '.');
-        $lines[] = "• Bulan ini: Rp " . number_format($revMonth, 0, ',', '.');
-        $lines[] = "• {$growthStr}";
+        $lines[] = "- Hari ini: Rp " . number_format($revToday, 0, ',', '.');
+        $lines[] = "- Minggu ini: Rp " . number_format($revWeek, 0, ',', '.');
+        $lines[] = "- Bulan ini: Rp " . number_format($revMonth, 0, ',', '.');
+        $lines[] = "- {$growthStr}";
 
         $lines[] = "";
         $lines[] = "👥 *PELANGGAN & TOPS:*";
-        $lines[] = "• Produk Terlaris: " . ($topProduk?->nama_produk ?? '-') . " (" . ($topProduk?->total_qty ?? 0) . " pcs)";
-        $lines[] = "• Customer Terbesar: " . ($topCustomer?->pelanggan?->nama ?? '-');
+        $lines[] = "- Produk Terlaris: " . ($topProduk?->nama_produk ?? '-') . " (" . ($topProduk?->total_qty ?? 0) . " pcs)";
+        $lines[] = "- Customer Terbesar: " . ($topCustomer?->pelanggan?->nama ?? '-');
 
         $aiCtx = "Brand {$brand->nama_brand}. Order masuk: {$masuk}, proses: {$proses}, selesai: {$selesai}, delay: {$delay}. "
             . "Revenue bulan ini: Rp " . number_format($revMonth, 0) . ". Pertumbuhan vs bulan lalu: {$growth}%. "
@@ -1129,9 +1129,9 @@ PROMPT;
                 "📅 Tanggal: " . now()->translatedFormat('d M Y'),
                 "",
                 "💰 *RINGKASAN HARI INI:*",
-                "• Pemasukan: Rp " . number_format($pemasukanToday, 0, ',', '.'),
-                "• Pengeluaran: Rp " . number_format($pengeluaranToday, 0, ',', '.'),
-                "• Laba Bersih: Rp " . number_format($labaToday, 0, ',', '.'),
+                "- Pemasukan: Rp " . number_format($pemasukanToday, 0, ',', '.'),
+                "- Pengeluaran: Rp " . number_format($pengeluaranToday, 0, ',', '.'),
+                "- Laba Bersih: Rp " . number_format($labaToday, 0, ',', '.'),
             ];
 
             if ($refundPending->isNotEmpty()) {
@@ -1144,7 +1144,7 @@ PROMPT;
 
             $lines[] = "";
             $lines[] = "🧾 *INVOICE MENUNGGU:*";
-            $lines[] = "• {$invoicePendingCount} Invoice (Total: Rp " . number_format($invoicePendingAmount, 0, ',', '.') . ")";
+            $lines[] = "- {$invoicePendingCount} Invoice (Total: Rp " . number_format($invoicePendingAmount, 0, ',', '.') . ")";
 
             if ($invoiceJatuhTempo->isNotEmpty()) {
                 $lines[] = "";
@@ -1177,9 +1177,9 @@ PROMPT;
                 "📅 Periode: Minggu ini (" . now()->startOfWeek()->format('d M') . " - " . now()->endOfWeek()->format('d M Y') . ")",
                 "",
                 "💰 *RINGKASAN MINGGU INI:*",
-                "• Pemasukan: Rp " . number_format($pemasukanWeek, 0, ',', '.'),
-                "• Pengeluaran: Rp " . number_format($pengeluaranWeek, 0, ',', '.'),
-                "• Laba Bersih: Rp " . number_format($labaWeek, 0, ',', '.'),
+                "- Pemasukan: Rp " . number_format($pemasukanWeek, 0, ',', '.'),
+                "- Pengeluaran: Rp " . number_format($pengeluaranWeek, 0, ',', '.'),
+                "- Laba Bersih: Rp " . number_format($labaWeek, 0, ',', '.'),
             ];
 
             $invoiceJatuhTempo = Invoice::where('brand_id', $bid)
@@ -1195,7 +1195,7 @@ PROMPT;
                 $lines[] = "";
                 $lines[] = "⏰ *INVOICE JATUH TEMPO (7 HARI KE DEPAN):*";
                 foreach ($invoiceJatuhTempo as $inv) {
-                    $lines[] = "• {$inv->order?->no_po} - {$inv->order?->pelanggan?->nama} (Sisa: Rp " . number_format($inv->sisa_pembayaran, 0, ',', '.') . ")";
+                    $lines[] = "- {$inv->order?->no_po} - {$inv->order?->pelanggan?->nama} (Sisa: Rp " . number_format($inv->sisa_pembayaran, 0, ',', '.') . ")";
                 }
             }
 
@@ -1222,9 +1222,9 @@ PROMPT;
                 "📅 Periode: " . now()->translatedFormat('F Y'),
                 "",
                 "💰 *RINGKASAN BULAN INI:*",
-                "• Pemasukan: Rp " . number_format($pemasukanMonth, 0, ',', '.'),
-                "• Pengeluaran: Rp " . number_format($pengeluaranMonth, 0, ',', '.'),
-                "• Laba Bersih: Rp " . number_format($labaMonth, 0, ',', '.'),
+                "- Pemasukan: Rp " . number_format($pemasukanMonth, 0, ',', '.'),
+                "- Pengeluaran: Rp " . number_format($pengeluaranMonth, 0, ',', '.'),
+                "- Laba Bersih: Rp " . number_format($labaMonth, 0, ',', '.'),
             ];
 
             $invoiceJatuhTempo = Invoice::where('brand_id', $bid)
@@ -1240,7 +1240,7 @@ PROMPT;
                 $lines[] = "";
                 $lines[] = "⏰ *INVOICE JATUH TEMPO (14 HARI KE DEPAN):*";
                 foreach ($invoiceJatuhTempo as $inv) {
-                    $lines[] = "• {$inv->order?->no_po} - {$inv->order?->pelanggan?->nama} (Sisa: Rp " . number_format($inv->sisa_pembayaran, 0, ',', '.') . ")";
+                    $lines[] = "- {$inv->order?->no_po} - {$inv->order?->pelanggan?->nama} (Sisa: Rp " . number_format($inv->sisa_pembayaran, 0, ',', '.') . ")";
                 }
             }
 
@@ -1319,13 +1319,13 @@ PROMPT;
         $lines[] = "🛑 *REMINDER SISA PEMBAYARAN / TUNGGAKAN PO:*";
 
         if ($totalPo === 0) {
-            $lines[] = "• Status: 🎉 Bersih (Semua PO sudah lunas)";
+            $lines[] = "- Status: 🎉 Bersih (Semua PO sudah lunas)";
             return;
         }
 
-        $lines[] = "• Total PO Belum Lunas: {$totalPo} PO (" . number_format($totalPcs, 0, ',', '.') . " pcs)";
-        $lines[] = "• Total Tunggakan: Rp " . number_format($totalTunggakan, 0, ',', '.');
-        $lines[] = "• Rincian PO Tunggakan Tertinggi:";
+        $lines[] = "- Total PO Belum Lunas: {$totalPo} PO (" . number_format($totalPcs, 0, ',', '.') . " pcs)";
+        $lines[] = "- Total Tunggakan: Rp " . number_format($totalTunggakan, 0, ',', '.');
+        $lines[] = "- Rincian PO Tunggakan Tertinggi:";
 
         $displayItems = array_slice($unpaid, 0, $limit);
         foreach ($displayItems as $idx => $item) {

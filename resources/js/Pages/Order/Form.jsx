@@ -2257,7 +2257,7 @@ export default function OrderForm({ mode, masters, order, current_brand_id, rese
                             >
                                 <div className="text-left">
                                     <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest leading-none">
-                                        Total Tagihan ({totalPcs} Pcs) {data.is_special_order ? '• PO SUPPORT' : ''}
+                                        Total Tagihan ({totalPcs} Pcs) {data.is_special_order ? '- PO SUPPORT' : ''}
                                     </p>
                                     <p className="font-mono font-black text-sm text-emerald-400 mt-1 leading-none">
                                         {formatRupiah(finalTotal)} {data.is_special_order ? '(FREE)' : ''}
@@ -2519,7 +2519,7 @@ export default function OrderForm({ mode, masters, order, current_brand_id, rese
                                         options={(masters.pelanggan || []).map((p) => ({
                                             value: p.id,
                                             label: p.nama,
-                                            sublabel: p.nomor_hp ? `HP/WA: ${p.nomor_hp}${p.kode ? ` • ${p.kode}` : ''}` : (p.kode || null),
+                                            sublabel: p.nomor_hp ? `HP/WA: ${p.nomor_hp}${p.kode ? ` - ${p.kode}` : ''}` : (p.kode || null),
                                             searchKey: `${p.nama} ${p.nomor_hp || ''} ${p.kode || ''}`,
                                         }))}
                                         placeholder="Pilih atau cari nama / nomor HP / kode pelanggan"

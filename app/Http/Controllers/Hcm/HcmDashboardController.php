@@ -278,8 +278,11 @@ class HcmDashboardController extends Controller
         $absenceAlertActive = now()->greaterThanOrEqualTo(Carbon::parse($todayStr)->setTime(8, 30));
 
         $unexcusedAbsenceAlerts = $absenceAlertActive
-            ? $activeEmployees->filter(function ($emp) use ($todayAttendances, $activeLeavesEmpIds) {
+            ? $activeEmployees->filter(function ($emp) use ($todayAttendances, $activeLeavesEmpIds, $todayStr) {
                 if (in_array($emp->id, $activeLeavesEmpIds)) {
+                    return false;
+                }
+                if ($emp->isWeeklyOffDay($todayStr)) {
                     return false;
                 }
                 $att = $todayAttendances->get($emp->id);

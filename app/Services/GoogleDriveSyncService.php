@@ -34,7 +34,7 @@ class GoogleDriveSyncService
         $safeOriginalName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
         $fileName = Str::slug($safeOriginalName) . '-' . time() . '-' . Str::random(6) . '.' . $extension;
         
-        $targetDirectory = 'hcm/' . Str::slug($subfolder);
+        $targetDirectory = HcmFileStorageService::directory($subfolder);
         $storedPath = $file->storeAs($targetDirectory, $fileName, 'public');
         $publicUrl = '/storage/' . $storedPath;
         $fullLocalPath = Storage::disk('public')->path($storedPath);

@@ -7,6 +7,7 @@ use App\Models\Hcm\HcmEmployee;
 use App\Models\Hcm\HcmMasterOption;
 use App\Models\Hcm\HcmShiftRoster;
 use App\Models\Hcm\HcmWorkShift;
+use App\Support\HcmDateHelper;
 use Carbon\Carbon;
 use Carbon\CarbonPeriod;
 use Illuminate\Http\JsonResponse;
@@ -85,7 +86,8 @@ class HcmShiftController extends Controller
             $daysList[] = [
                 'date' => $dt->format('Y-m-d'),
                 'day' => (int) $dt->format('j'),
-                'day_name' => $dt->locale('id')->isoFormat('dd'),
+                'day_name' => HcmDateHelper::dayName($dt, true),
+                'day_name_full' => HcmDateHelper::dayName($dt),
                 'is_sunday' => $dt->isSunday(),
                 'is_saturday' => $dt->isSaturday(),
                 'is_weekend' => $dt->isWeekend(),
@@ -110,9 +112,9 @@ class HcmShiftController extends Controller
                     $isExplicitRoster = true;
                     $rosterNotes = $assignedRoster->notes;
                 } else {
-                    // Fallback ke default shift karyawan
-                    $resolvedShift = $day['is_sunday']
-                        ? null // Hari Minggu tanpa roster diindikasikan libur/off jika tidak ada roster
+                    // Fallback ke default shift karyawan; libur rutin mengikuti pengaturan per karyawan
+                    $resolvedShift = $emp->isWeeklyOffDay($day['date'])
+                        ? null
                         : $empDefaultShift;
                     $isExplicitRoster = false;
                     $rosterNotes = null;
@@ -145,6 +147,8 @@ class HcmShiftController extends Controller
                 'default_shift_id' => $emp->default_shift_id,
                 'default_shift_name' => $emp->defaultShift?->name ?? ($defaultGlobalShift?->name ?? 'Shift Reguler'),
                 'default_shift_code' => $emp->defaultShift?->shift_code ?? ($defaultGlobalShift?->shift_code ?? 'REG'),
+                'weekly_off_day' => $emp->getWeeklyOffDayName(),
+                'weekly_off_day_label' => $emp->getWeeklyOffDayLabel(),
                 'photo_url' => $emp->photo_url,
                 'days' => $rosterDays,
                 'summary' => $shiftCountSummary,
@@ -400,7 +404,7 @@ class HcmShiftController extends Controller
         });
 
         $shift = HcmWorkShift::find($shiftId);
-        return redirect()->back()->with('success', "Berhasil menugaskan {$totalAssigned} jadwal roster untuk shift '{$shift?->name}' ({$startDate->format('d M')} - {$endDate->format('d M Y')}).");
+        return redirect()->back()->with('success', "Berhasil menugaskan {$totalAssigned} jadwal roster untuk shift '{$shift?->name}' (" . HcmDateHelper::formatDateShort($startDate) . ' - ' . HcmDateHelper::formatDateShort($endDate) . ').');
     }
 
     /**
