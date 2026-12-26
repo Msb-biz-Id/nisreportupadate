@@ -62,6 +62,15 @@ class PurchasingMasterOption extends Model
         ];
     }
 
+    /** Opsi yang dirujuk lewat id oleh RO, barang RO, aset, atau log material. */
+    public function isUsed(): bool
+    {
+        return PurchasingOrder::withTrashed()->where('location_id', $this->id)->orWhere('item_category_id', $this->id)->exists()
+            || PurchasingOrderItem::where('item_category_id', $this->id)->exists()
+            || PurchasingAsset::withTrashed()->where('location_id', $this->id)->orWhere('asset_category_id', $this->id)->exists()
+            || PurchasingMaterialUsage::where('location_id', $this->id)->exists();
+    }
+
     /**
      * Dapatkan daftar opsi aktif berdasarkan nama kategori.
      *

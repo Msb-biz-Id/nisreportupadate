@@ -25,7 +25,7 @@ class ProductionController extends Controller
         $brandId = match (true) {
             $user->hasRole('admin_reseller') => BrandContext::effectiveBrandIds($request),
             $user->hasRole('admin_produksi') => null, // lintas-brand: tampil semua
-            default                          => BrandContext::current($request),
+            default                          => BrandContext::queryScope($request),
         };
 
         $statusColors = [
@@ -183,7 +183,7 @@ class ProductionController extends Controller
         $brandId = match (true) {
             $user->hasRole('admin_reseller') => BrandContext::effectiveBrandIds($request),
             $user->hasRole('admin_produksi') => null, // lintas-brand: tampil semua
-            default                          => BrandContext::current($request),
+            default                          => BrandContext::queryScope($request),
         };
 
         $cacheKey = 'prod_kanban_' . md5(json_encode($brandId));

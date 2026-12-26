@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Hcm;
 
+use App\Support\HcmAccess;
 use App\Exports\HcmAttendanceDailyExport;
 use App\Exports\HcmAttendanceMonthlyMatrixExport;
 use App\Http\Controllers\Controller;
@@ -35,7 +36,7 @@ class HcmAttendanceController extends Controller
      */
     public function index(Request $request): Response
     {
-        Gate::authorize('hcm.manage-attendance');
+        HcmAccess::authorizeView('attendance');
 
         $selectedMonth = $request->query('month', date('Y-m'));
         $selectedYear = (int) $request->query('year', Carbon::parse($selectedMonth . '-01')->format('Y'));
@@ -971,7 +972,7 @@ class HcmAttendanceController extends Controller
      */
     public function monthlyCalendar(Request $request): Response
     {
-        Gate::authorize('hcm.manage-attendance');
+        HcmAccess::authorizeView('attendance');
 
         $selectedMonth = (string) $request->query('month', date('Y-m'));
         $categoryFilter = (string) $request->query('category', 'all');
@@ -1076,7 +1077,7 @@ class HcmAttendanceController extends Controller
      */
     public function exportMonthly(Request $request): BinaryFileResponse
     {
-        Gate::authorize('hcm.manage-attendance');
+        HcmAccess::authorizeExport('attendance');
 
         $month = $request->query('month', date('Y-m'));
         $category = $request->query('category', 'all');
@@ -1102,7 +1103,7 @@ class HcmAttendanceController extends Controller
      */
     public function exportDaily(Request $request): BinaryFileResponse
     {
-        Gate::authorize('hcm.manage-attendance');
+        HcmAccess::authorizeExport('attendance');
 
         $date = $request->query('date', date('Y-m-d'));
         $category = $request->query('category', 'all');
@@ -1128,7 +1129,7 @@ class HcmAttendanceController extends Controller
      */
     public function waSummary(Request $request, HcmAttendanceWaSummaryService $waService): JsonResponse
     {
-        Gate::authorize('hcm.manage-attendance');
+        HcmAccess::authorizeView('attendance');
 
         $type = $request->query('type', 'daily');
         $category = $request->query('category', 'all');

@@ -29,6 +29,7 @@ import {
     Briefcase,
     Building2,
 } from 'lucide-react';
+import { useCan } from '@/lib/permissions';
 import AppLayout from '@/Layouts/AppLayout';
 import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
@@ -62,6 +63,8 @@ export default function OvertimeShow({
     divisions = [],
     departments = [],
 }) {
+    const canManage = useCan('hcm.manage-overtime');
+    const canSign = useCan('hcm.sign-overtime');
     // State Filter untuk Employee Picker
     const [filterDept, setFilterDept] = useState('all');
     const [filterDivision, setFilterDivision] = useState('all');
@@ -69,7 +72,7 @@ export default function OvertimeShow({
     const [selectedEmployeeIds, setSelectedEmployeeIds] = useState([]);
 
     // State Modals
-    const [isFinanceModalOpen, setIsFinanceModalOpen] = useState(false);
+    const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
     const [viewItemModal, setViewItemModal] = useState({ isOpen: false, item: null });
     const [editItemModal, setEditItemModal] = useState({ isOpen: false, item: null });
     const [deleteItemModal, setDeleteItemModal] = useState({ isOpen: false, item: null });
@@ -91,8 +94,8 @@ export default function OvertimeShow({
         task_description: '',
     });
 
-    // Form Sign-off Keuangan
-    const financeForm = useForm({
+    // Form catat pembayaran
+    const paymentForm = useForm({
         payment_method: 'Kas Tunai',
         coa_code: batch.coa_code || rates.coa_code || '5-50100',
         finance_notes: '',
@@ -236,18 +239,18 @@ export default function OvertimeShow({
 
     // Otorisasi Sign-off HCM
     const handleSignHcm = () => {
-        if (confirm('Konfirmasi persetujuan & tanda tangan HCM? Jam lembur akan dikunci dan diteruskan ke Tim Keuangan untuk pencairan.')) {
+        if (confirm('Konfirmasi persetujuan & tanda tangan HCM? Jam lembur akan dikunci dan siap dibayarkan.')) {
             router.post(route('hcm.overtime.sign-hcm', batch.batch_code || batch.id));
         }
     };
 
-    // Otorisasi Sign-off Keuangan
-    const handleFinanceSubmit = (e) => {
+    // Catat pembayaran oleh HCM
+    const handlePaymentSubmit = (e) => {
         e.preventDefault();
-        financeForm.post(route('hcm.overtime.sign-finance', batch.batch_code || batch.id), {
+        paymentForm.post(route('hcm.overtime.mark-paid', batch.batch_code || batch.id), {
             forceFormData: true,
             onSuccess: () => {
-                setIsFinanceModalOpen(false);
+                setIsPaymentModalOpen(false);
             },
         });
     };
@@ -278,7 +281,7 @@ export default function OvertimeShow({
         return selectedEmployeeIds.map((id) => map.get(id)).filter(Boolean);
     }, [employees, selectedEmployeeIds]);
 
-    const isDraft = batch.status === 'DRAFT';
+    const isDraft = canManage && batch.status === 'DRAFT';
 
     const overtimeColumns = useMemo(() => [
         {
@@ -451,19 +454,15 @@ export default function OvertimeShow({
                                     className={`text-xs ${
                                         batch.status === 'PAID_COMPLETED'
                                             ? 'bg-emerald-500/10 text-emerald-600 border-emerald-300'
-                                            : batch.status === 'APPROVED_BY_HCM'
+                                            : ['APPROVED_BY_HCM', 'PENDING_FINANCE_SIGN'].includes(batch.status)
                                             ? 'bg-amber-500/10 text-amber-600 border-amber-300'
-                                            : batch.status === 'PENDING_FINANCE_SIGN'
-                                            ? 'bg-sky-500/10 text-sky-600 border-sky-300'
                                             : 'bg-zinc-500/10 text-zinc-600'
                                     }`}
                                 >
                                     {batch.status === 'PAID_COMPLETED'
                                         ? 'LUNAS (PAID)'
-                                        : batch.status === 'APPROVED_BY_HCM'
-                                        ? 'SIGN HCM (MENUNGGU BAYAR)'
-                                        : batch.status === 'PENDING_FINANCE_SIGN'
-                                        ? 'VERIFIKASI KAS (KEUANGAN)'
+                                        : ['APPROVED_BY_HCM', 'PENDING_FINANCE_SIGN'].includes(batch.status)
+                                        ? 'DISETUJUI HCM (BELUM DIBAYAR)'
                                         : 'DRAF (HCM)'}
                                 </Badge>
                             </div>
@@ -473,39 +472,28 @@ export default function OvertimeShow({
                         </div>
                     </div>
 
-                    {/* Double Sign-Off Controls */}
+                    {/* Persetujuan & pembayaran */}
                     <div className="flex items-center gap-2 flex-wrap">
                         {batch.status === 'DRAFT' && (
-                            <Button
+                            canSign && (<Button
                                 onClick={handleSignHcm}
                                 size="sm"
                                 className="bg-amber-600 hover:bg-amber-700 text-white text-xs gap-1.5 shadow-sm"
                             >
                                 <ShieldCheck className="h-4 w-4" />
-                                1. Approve & Sign HCM
-                            </Button>
+                                Setujui Batch
+                            </Button>)
                         )}
 
-                        {batch.status === 'APPROVED_BY_HCM' && (
-                            <Button
-                                onClick={() => router.post(route('hcm.overtime.start-finance', batch.batch_code || batch.id), {}, { preserveScroll: true })}
-                                size="sm"
-                                className="bg-sky-600 hover:bg-sky-700 text-white text-xs gap-1.5 shadow-sm"
-                            >
-                                <DollarSign className="h-4 w-4" />
-                                2. Mulai Verifikasi Kas (Keuangan)
-                            </Button>
-                        )}
-
-                        {batch.status === 'PENDING_FINANCE_SIGN' && (
-                            <Button
-                                onClick={() => setIsFinanceModalOpen(true)}
+                        {['APPROVED_BY_HCM', 'PENDING_FINANCE_SIGN'].includes(batch.status) && (
+                            canSign && (<Button
+                                onClick={() => setIsPaymentModalOpen(true)}
                                 size="sm"
                                 className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs gap-1.5 shadow-sm"
                             >
                                 <DollarSign className="h-4 w-4" />
-                                3. Sign & Tandai Lunas
-                            </Button>
+                                Catat Pembayaran
+                            </Button>)
                         )}
 
                         {batch.status === 'PAID_COMPLETED' && (
@@ -538,7 +526,7 @@ export default function OvertimeShow({
             <Head title={`Lembar Lembur ${batch.batch_code} - Kepegawaian`} />
 
             <div className="space-y-4">
-                {/* 1. Header Banner & Status Double Sign-Off */}
+                {/* 1. Header Banner & Status */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                     <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-sm p-4">
                         <span className="text-xs text-zinc-400 font-medium uppercase tracking-wider">Total Jam Lembur</span>
@@ -562,7 +550,7 @@ export default function OvertimeShow({
 
                     <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-sm p-4 space-y-2">
                         <div className="flex items-center justify-between text-xs">
-                            <span className="font-medium text-zinc-500">Sign-Off HCM:</span>
+                            <span className="font-medium text-zinc-500">Disetujui HCM:</span>
                             {batch.hcm_signer ? (
                                 <Badge variant="outline" className="text-[11px] text-emerald-600 border-emerald-300 bg-emerald-50">
                                     ✓ {batch.hcm_signer.name} ({batch.hcm_signed_at?.substring(0, 10)})
@@ -575,7 +563,7 @@ export default function OvertimeShow({
                         </div>
 
                         <div className="flex items-center justify-between text-xs">
-                            <span className="font-medium text-zinc-500">Sign-Off Keuangan:</span>
+                            <span className="font-medium text-zinc-500">Pembayaran dicatat:</span>
                             {batch.finance_signer ? (
                                 <Badge variant="outline" className="text-[11px] text-emerald-600 border-emerald-300 bg-emerald-50">
                                     ✓ {batch.finance_signer.name} ({batch.payment_method})
@@ -1110,25 +1098,25 @@ export default function OvertimeShow({
                 </DialogContent>
             </Dialog>
 
-            {/* MODAL 4: Otorisasi Pembayaran Keuangan (Double Sign-Off Step 2) */}
-            <Dialog open={isFinanceModalOpen} onOpenChange={setIsFinanceModalOpen}>
+            {/* MODAL 4: Catat pembayaran */}
+            <Dialog open={isPaymentModalOpen} onOpenChange={setIsPaymentModalOpen}>
                 <DialogContent className="max-w-md">
                     <DialogHeader>
                         <DialogTitle className="text-base flex items-center gap-2 text-emerald-600">
                             <DollarSign className="h-5 w-5" />
-                            Otorisasi Bayar & Double Sign-Off Keuangan
+                            Catat Pembayaran Lembur
                         </DialogTitle>
                         <DialogDescription className="text-xs">
-                            Pencairan upah lembur batch <strong>{batch.batch_code}</strong> sebesar <strong>{formatRp(batch.total_amount)}</strong>. Setelah disetujui, lembar lembur akan terkunci permanen.
+                            Pencairan upah lembur batch <strong>{batch.batch_code}</strong> sebesar <strong>{formatRp(batch.total_amount)}</strong>. Setelah disimpan, lembar lembur akan terkunci permanen.
                         </DialogDescription>
                     </DialogHeader>
 
-                    <form onSubmit={handleFinanceSubmit} className="space-y-3 pt-2">
+                    <form onSubmit={handlePaymentSubmit} className="space-y-3 pt-2">
                         <div className="space-y-1">
                             <Label className="text-xs font-medium">Metode Pembayaran Dana *</Label>
                             <SearchableSelect
-                                value={financeForm.data.payment_method}
-                                onValueChange={(val) => financeForm.setData('payment_method', val)}
+                                value={paymentForm.data.payment_method}
+                                onValueChange={(val) => paymentForm.setData('payment_method', val)}
                                 options={paymentMethodOptions}
                                 placeholder="Pilih Metode..."
                                 clearable={false}
@@ -1139,18 +1127,18 @@ export default function OvertimeShow({
                         <div className="space-y-1">
                             <Label className="text-xs font-medium">Akun Akuntansi / COA Beban</Label>
                             <Input
-                                value={financeForm.data.coa_code}
-                                onChange={(e) => financeForm.setData('coa_code', e.target.value)}
+                                value={paymentForm.data.coa_code}
+                                onChange={(e) => paymentForm.setData('coa_code', e.target.value)}
                                 className="text-xs font-mono"
                             />
                         </div>
 
                         <div className="space-y-1">
-                            <Label className="text-xs font-medium">Catatan Keuangan / No. Voucher Kas</Label>
+                            <Label className="text-xs font-medium">Catatan / No. Voucher Kas</Label>
                             <Textarea
                                 rows={2}
-                                value={financeForm.data.finance_notes}
-                                onChange={(e) => financeForm.setData('finance_notes', e.target.value)}
+                                value={paymentForm.data.finance_notes}
+                                onChange={(e) => paymentForm.setData('finance_notes', e.target.value)}
                                 placeholder="e.g. Dicairkan via kas kasir produksi / Diserahkan Sabtu 3 Okt"
                                 className="text-xs"
                             />
@@ -1160,14 +1148,17 @@ export default function OvertimeShow({
                             <Label className="text-xs font-medium">Bukti Bayar / Transfer (Opsional)</Label>
                             <Input
                                 type="file"
-                                accept=".pdf,.jpg,.jpeg,.png"
+                                accept=".pdf,.jpg,.jpeg,.png,.webp"
                                 onChange={(e) => {
                                     if (e.target.files && e.target.files[0]) {
-                                        financeForm.setData('payout_proof', e.target.files[0]);
+                                        paymentForm.setData('payout_proof', e.target.files[0]);
                                     }
                                 }}
                                 className="text-xs file:text-xs"
                             />
+                            {paymentForm.errors.payout_proof && (
+                                <p className="text-[11px] text-rose-500">{paymentForm.errors.payout_proof}</p>
+                            )}
                             <p className="text-[10px] text-zinc-500">
                                 Tanda terima / slip transfer. Jika kosong, cukup catatan voucher.
                             </p>
@@ -1177,18 +1168,18 @@ export default function OvertimeShow({
                             <Button
                                 type="button"
                                 variant="outline"
-                                onClick={() => setIsFinanceModalOpen(false)}
+                                onClick={() => setIsPaymentModalOpen(false)}
                                 className="text-xs"
                             >
                                 Batal
                             </Button>
                             <Button
                                 type="submit"
-                                disabled={financeForm.processing}
+                                disabled={paymentForm.processing}
                                 className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs gap-1"
                             >
                                 <CheckCircle2 className="h-4 w-4" />
-                                {financeForm.processing ? 'Memproses...' : 'Sign & Tandai Lunas'}
+                                {paymentForm.processing ? 'Memproses...' : 'Simpan & Tandai Lunas'}
                             </Button>
                         </DialogFooter>
                     </form>

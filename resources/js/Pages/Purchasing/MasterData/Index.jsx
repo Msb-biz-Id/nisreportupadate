@@ -4,12 +4,10 @@ import {
     Plus,
     Pencil,
     Trash2,
-    Search,
     SlidersHorizontal,
     Building2,
     Layers,
     CheckCircle2,
-    XCircle,
     Package,
     ShieldAlert,
     ExternalLink,
@@ -20,6 +18,7 @@ import {
     Check,
     X,
 } from 'lucide-react';
+import { useCan } from '@/lib/permissions';
 import AppLayout from '@/Layouts/AppLayout';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
@@ -57,10 +56,10 @@ export default function PurchasingMasterDataIndex({
     options = { data: [] },
     activeCategory = 'item_category',
     categoryCounts = {},
-    categoryLabels = {},
     hrisReferences = {},
     filters = {},
 }) {
+    const canManage = useCan('purchasing.manage-master');
     const [search, setSearch] = useState(filters.search || '');
     const [dialogOpen, setDialogOpen] = useState(false);
     const [editingOption, setEditingOption] = useState(null);
@@ -84,15 +83,6 @@ export default function PurchasingMasterDataIndex({
         router.get(
             route('purchasing.master-data.index'),
             { category: key },
-            { preserveState: true, replace: true }
-        );
-    }
-
-    function handleSearchSubmit(e) {
-        e.preventDefault();
-        router.get(
-            route('purchasing.master-data.index'),
-            { category: activeCategory, search },
             { preserveState: true, replace: true }
         );
     }
@@ -229,7 +219,7 @@ export default function PurchasingMasterDataIndex({
             meta: { title: 'Status', cellClassName: 'text-center' },
             header: ({ column }) => <DataTableColumnHeader column={column} title="Status" className="justify-center" />,
             cell: ({ row }) => (
-                <button onClick={() => handleToggleActive(row.original)} className="inline-flex items-center gap-1.5 focus:outline-none whitespace-nowrap">
+                <button onClick={() => handleToggleActive(row.original)} disabled={!canManage} className="inline-flex items-center gap-1.5 focus:outline-none whitespace-nowrap">
                     {row.original.is_active ? (
                         <Badge className="bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-400 border-emerald-500/30 text-[11px] gap-1 py-0.5">
                             <Check className="h-3 w-3" />
@@ -252,22 +242,22 @@ export default function PurchasingMasterDataIndex({
             header: () => <div className="text-right whitespace-nowrap pr-2">Aksi</div>,
             cell: ({ row }) => (
                 <div className="flex items-center justify-end gap-1 whitespace-nowrap">
-                    <Button
+                    {canManage && (<Button
                         variant="ghost"
                         size="icon"
                         className="h-7 w-7 text-muted-foreground hover:text-foreground"
                         onClick={() => openEditDialog(row.original)}
                     >
                         <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
+                    </Button>)}
+                    {canManage && (<Button
                         variant="ghost"
                         size="icon"
                         className="h-7 w-7 text-muted-foreground hover:text-destructive"
                         onClick={() => confirmDelete(row.original)}
                     >
                         <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                    </Button>)}
                 </div>
             ),
         },
@@ -295,13 +285,13 @@ export default function PurchasingMasterDataIndex({
                     </div>
 
                     {activeCategory !== 'hris_organization' && (
-                        <Button
+                        canManage && (<Button
                             onClick={openCreateDialog}
                             className="bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
                         >
                             <Plus className="mr-1.5 h-4 w-4" />
                             Tambah Opsi
-                        </Button>
+                        </Button>)
                     )}
                 </div>
 

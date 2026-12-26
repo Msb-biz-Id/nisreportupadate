@@ -29,16 +29,6 @@ class PurchasingHrisService
     }
 
     /**
-     * Dapatkan peta hirarki Divisi dan Posisi Fungsional terikat berdasarkan lembar kerja Struktur Fungsi Kerja.
-     *
-     * @return array<string, array<string>>
-     */
-    public function getDivisionPositionMap(): array
-    {
-        return HcmMasterOption::getDepartmentDivisionsMap();
-    }
-
-    /**
      * Dapatkan daftar karyawan aktif untuk autocomplete form pemohon & pemegang aset.
      *
      * @return \Illuminate\Database\Eloquent\Collection

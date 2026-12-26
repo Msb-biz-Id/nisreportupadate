@@ -17,6 +17,9 @@ use Illuminate\Support\Str;
 
 class PurchasingOrderService
 {
+    /** Cara bayar termin yang ditutup otomatis dari realisasi: lewat kas bon, atau belanja langsung tanpa kas bon. */
+    private const CASH_METHODS = ['Kas Bon', 'Belanja Langsung'];
+
     public function __construct(
         protected ?PurchasingAssetService $assetService = null,
         protected ?PurchasingPaymentService $paymentService = null
@@ -29,56 +32,26 @@ class PurchasingOrderService
         }
     }
     /**
-     * Generate unique PO Number: PO-YYYYMM-XXXX
+     * Generate unique RO Number: RO-YYYYMM-XXXX
      * Anti-race condition with database lock
      */
     public function generatePoNumber(?string $date = null): string
     {
         $carbonDate = $date ? Carbon::parse($date) : Carbon::now();
-        $prefix = 'PO-' . $carbonDate->format('Ym') . '-';
+        $period = $carbonDate->format('Ym');
+        $prefix = "RO-{$period}-";
 
-        return DB::transaction(function () use ($prefix) {
-            $latestPo = PurchasingOrder::withTrashed()
-                ->where('po_number', 'like', "{$prefix}%")
+        return DB::transaction(function () use ($prefix, $period) {
+            // Nomor lama berawalan PO- ikut dihitung supaya urutan RO melanjutkan, tidak mengulang
+            $nextSequence = 1 + (int) PurchasingOrder::withTrashed()
+                ->where(fn ($q) => $q->where('po_number', 'like', "RO-{$period}-%")->orWhere('po_number', 'like', "PO-{$period}-%"))
                 ->lockForUpdate()
-                ->orderByDesc('po_number')
-                ->value('po_number');
-
-            $nextSequence = 1;
-            if ($latestPo) {
-                $lastSeqString = substr($latestPo, strlen($prefix));
-                if (is_numeric($lastSeqString)) {
-                    $nextSequence = (int) $lastSeqString + 1;
-                }
-            }
+                ->pluck('po_number')
+                ->map(fn (string $number) => (int) substr($number, strlen($prefix)))
+                ->max();
 
             return $prefix . str_pad((string) $nextSequence, 4, '0', STR_PAD_LEFT);
         });
-    }
-
-    /**
-     * Reusable mathematical total calculations
-     */
-    public function calculateTotals(
-        float $quantity,
-        float $unitPrice,
-        float $discountAmount = 0.0,
-        float $shippingCost = 0.0,
-        float $taxAmount = 0.0
-    ): array {
-        $subtotal = round($quantity * $unitPrice, 2);
-        $discount = round(max(0, $discountAmount), 2);
-        $shipping = round(max(0, $shippingCost), 2);
-        $tax = round(max(0, $taxAmount), 2);
-        $grandTotal = round(max(0, $subtotal - $discount + $shipping + $tax), 2);
-
-        return [
-            'subtotal' => $subtotal,
-            'discount_amount' => $discount,
-            'shipping_cost' => $shipping,
-            'tax_amount' => $tax,
-            'grand_total' => $grandTotal,
-        ];
     }
 
     /**
@@ -145,10 +118,7 @@ class PurchasingOrderService
 
             // Ringkasan untuk baris header tabel purchasing_orders
             $firstItem = $items[0] ?? [];
-            $itemNameSummary = $firstItem['item_name'] ?? ($data['item_name'] ?? 'Pengadaan Barang');
-            if (count($items) > 1) {
-                $itemNameSummary .= ' (+' . (count($items) - 1) . ' item lainnya)';
-            }
+            $itemNameSummary = $this->summarizeItemNames($items) ?: 'Pengadaan Barang';
             $totalQuantity = 0.0;
             foreach ($items as $it) {
                 $totalQuantity += (float) ($it['quantity'] ?? 1);
@@ -222,12 +192,14 @@ class PurchasingOrderService
             // Sinkronisasi Jadwal Pembayaran (1 Kali Pembayaran / Split Termin TOP)
             $this->syncPaymentTerms($order, $data, $user);
 
-            // Otomatis registrasi aset ke inventaris aset jika pengadaan aset (CAPEX)
-            if ($order->order_type === 'CAPEX') {
-                $this->autoRegisterAssetFromOrder($order, $user);
+            // Inventaris aset mengikuti RO (CAPEX)
+            $this->syncAssetsFromOrder($order, $user);
+
+            if (!empty($data['pic_approved'])) {
+                $this->setPicApproval($order, true, $user);
             }
 
-            ActivityLogger::log('create', 'purchasing', $order, "Membuat PO baru {$order->po_number}: {$order->item_name} sebesar Rp " . number_format($order->grand_total, 0, ',', '.'));
+            ActivityLogger::log('create', 'purchasing', $order, "Membuat RO baru {$order->po_number}: {$order->item_name} sebesar Rp " . number_format($order->grand_total, 0, ',', '.'));
 
             return $order;
         });
@@ -250,7 +222,7 @@ class PurchasingOrderService
             ],
             [
                 'uuid' => (string) Str::uuid(),
-                'code' => Str::slug($itemName, '_'),
+                'code' => Str::limit(Str::slug($itemName, '_'), 100, ''),
                 'order_index' => 999,
                 'is_active' => true,
             ]
@@ -270,7 +242,7 @@ class PurchasingOrderService
             $division = array_key_exists('division', $data) ? $data['division'] : $order->division;
             $position = $data['position'] ?? $order->position;
 
-            if ($requesterId && $requesterId !== $order->requester_employee_id) {
+            if ($requesterId && (int) $requesterId !== (int) $order->requester_employee_id) {
                 $employee = HcmEmployee::find($requesterId);
                 if ($employee) {
                     $requesterName = $employee->full_name ?? $employee->name ?? $requesterName;
@@ -280,14 +252,8 @@ class PurchasingOrderService
                 }
             }
 
-            // Hitung ulang total matematika
-            $quantity = (float) ($data['quantity'] ?? $order->quantity);
-            $unitPrice = (float) ($data['unit_price'] ?? $order->unit_price);
-            $discountAmount = (float) ($data['discount_amount'] ?? $order->discount_amount);
             $shippingCost = (float) ($data['shipping_cost'] ?? $order->shipping_cost);
             $taxAmount = (float) ($data['tax_amount'] ?? $order->tax_amount);
-
-            $totals = $this->calculateTotals($quantity, $unitPrice, $discountAmount, $shippingCost, $taxAmount);
 
             // Handle update invoice file jika diunggah berkas baru
             $invoiceFilePath = $order->invoice_file_path;
@@ -298,129 +264,85 @@ class PurchasingOrderService
                 $invoiceFilePath = $this->storeInvoiceFile($invoiceFile, $order->po_number);
             }
 
-            // Handle items repeater jika ada perubahan
             $items = $data['items'] ?? [];
-            if (!empty($items)) {
-                $itemsGrossSubtotal = 0.0;
-                $itemsDiscountTotal = 0.0;
-                foreach ($items as $item) {
-                    $q = (float) ($item['quantity'] ?? 1);
-                    $p = (float) ($item['unit_price'] ?? 0);
-                    $d = (float) ($item['discount_amount'] ?? 0);
-                    $itemsGrossSubtotal += ($q * $p);
-                    $itemsDiscountTotal += $d;
-                }
-
-                $discountAmount = !empty($data['items'])
-                    ? $itemsDiscountTotal
-                    : (float) ($data['discount_amount'] ?? $itemsDiscountTotal);
-
-                $grandTotal = max(0, $itemsGrossSubtotal - $discountAmount + $shippingCost + $taxAmount);
-
-                $firstItem = $items[0] ?? [];
-                $itemNameSummary = $firstItem['item_name'] ?? ($data['item_name'] ?? $order->item_name);
-                if (count($items) > 1) {
-                    $itemNameSummary .= ' (+' . (count($items) - 1) . ' item lainnya)';
-                }
-                $totalQuantity = 0.0;
-                foreach ($items as $it) {
-                    $totalQuantity += (float) ($it['quantity'] ?? 1);
-                }
-                if ($totalQuantity <= 0) {
-                    $totalQuantity = $quantity;
-                }
-                $unitSummary = $firstItem['unit'] ?? ($data['unit'] ?? $order->unit);
-
-                $order->update([
-                    'transaction_date' => $data['transaction_date'] ?? $order->transaction_date,
-                    'order_type' => $data['order_type'] ?? $order->order_type,
-                    'requester_employee_id' => $requesterId,
-                    'requester_name' => $requesterName,
-                    'department' => $department,
-                    'division' => $division,
-                    'position' => $position,
-                    'location_id' => array_key_exists('location_id', $data) ? $data['location_id'] : $order->location_id,
-                    'vendor_id' => array_key_exists('vendor_id', $data) ? $data['vendor_id'] : $order->vendor_id,
-                    'vendor_name_manual' => array_key_exists('vendor_name_manual', $data) ? $data['vendor_name_manual'] : $order->vendor_name_manual,
-                    'item_category_id' => $firstItem['item_category_id'] ?? (array_key_exists('item_category_id', $data) ? $data['item_category_id'] : $order->item_category_id),
-                    'item_name' => $itemNameSummary,
-                    'specification' => $firstItem['specification'] ?? (array_key_exists('specification', $data) ? $data['specification'] : $order->specification),
-                    'unit' => $unitSummary,
-                    'quantity' => $totalQuantity,
-                    'unit_price' => (float) ($firstItem['unit_price'] ?? $unitPrice),
-                    'subtotal' => $itemsGrossSubtotal,
-                    'discount_amount' => $discountAmount,
-                    'shipping_cost' => $shippingCost,
-                    'tax_amount' => $taxAmount,
-                    'grand_total' => $grandTotal,
-                    'payment_type' => $data['payment_type'] ?? $order->payment_type,
-                    'payment_mode' => $data['payment_mode'] ?? ($order->payment_mode ?? 'SINGLE'),
-                    'invoice_number' => array_key_exists('invoice_number', $data) ? $data['invoice_number'] : $order->invoice_number,
-                    'invoice_file_path' => $invoiceFilePath,
-                    'notes' => array_key_exists('notes', $data) ? $data['notes'] : $order->notes,
-                ]);
-
-                // Hapus dan simpan ulang item baris
-                $order->items()->delete();
-                foreach ($items as $index => $item) {
-                    $q = (float) ($item['quantity'] ?? 1);
-                    $p = (float) ($item['unit_price'] ?? 0);
-                    $d = (float) ($item['discount_amount'] ?? 0);
-                    $itemSub = max(0, ($q * $p) - $d);
-
-                    $order->items()->create([
-                        'item_category_id' => $item['item_category_id'] ?? null,
-                        'item_name' => $item['item_name'],
-                        'specification' => $item['specification'] ?? null,
-                        'unit' => $item['unit'] ?? 'Pcs',
-                        'quantity' => $q,
-                        'unit_price' => $p,
-                        'discount_amount' => $d,
-                        'subtotal' => $itemSub,
-                        'order_index' => $index + 1,
-                    ]);
-
-                    $this->registerDynamicItemName($item['item_name']);
-                }
-            } else {
-                $order->update([
-                    'transaction_date' => $data['transaction_date'] ?? $order->transaction_date,
-                    'order_type' => $data['order_type'] ?? $order->order_type,
-                    'requester_employee_id' => $requesterId,
-                    'requester_name' => $requesterName,
-                    'department' => $department,
-                    'division' => $division,
-                    'position' => $position,
-                    'location_id' => array_key_exists('location_id', $data) ? $data['location_id'] : $order->location_id,
-                    'vendor_id' => array_key_exists('vendor_id', $data) ? $data['vendor_id'] : $order->vendor_id,
-                    'vendor_name_manual' => array_key_exists('vendor_name_manual', $data) ? $data['vendor_name_manual'] : $order->vendor_name_manual,
-                    'item_category_id' => array_key_exists('item_category_id', $data) ? $data['item_category_id'] : $order->item_category_id,
-                    'item_name' => $data['item_name'] ?? $order->item_name,
-                    'specification' => array_key_exists('specification', $data) ? $data['specification'] : $order->specification,
-                    'unit' => $data['unit'] ?? $order->unit,
-                    'quantity' => $quantity,
-                    'unit_price' => $unitPrice,
-                    'subtotal' => $totals['subtotal'],
-                    'discount_amount' => $totals['discount_amount'],
-                    'shipping_cost' => $totals['shipping_cost'],
-                    'tax_amount' => $totals['tax_amount'],
-                    'grand_total' => $totals['grand_total'],
-                    'payment_type' => $data['payment_type'] ?? $order->payment_type,
-                    'payment_mode' => $data['payment_mode'] ?? ($order->payment_mode ?? 'SINGLE'),
-                    'invoice_number' => array_key_exists('invoice_number', $data) ? $data['invoice_number'] : $order->invoice_number,
-                    'invoice_file_path' => $invoiceFilePath,
-                    'notes' => array_key_exists('notes', $data) ? $data['notes'] : $order->notes,
-                ]);
-
-                $this->registerDynamicItemName($order->item_name);
+            if (empty($items)) {
+                $items = $this->itemsFromHeader($order, $data);
             }
 
-            // Sinkronisasi termin pembayaran jika ada input terms atau payment_mode
-            if (isset($data['terms']) || isset($data['payment_mode'])) {
+            $itemsGrossSubtotal = 0.0;
+            $discountAmount = 0.0;
+            $totalQuantity = 0.0;
+            foreach ($items as $item) {
+                $itemsGrossSubtotal += (float) ($item['quantity'] ?? 1) * (float) ($item['unit_price'] ?? 0);
+                $discountAmount += (float) ($item['discount_amount'] ?? 0);
+                $totalQuantity += (float) ($item['quantity'] ?? 1);
+            }
+            $grandTotal = max(0, $itemsGrossSubtotal - $discountAmount + $shippingCost + $taxAmount);
+            $firstItem = $items[0];
+
+            $order->update([
+                'transaction_date' => $data['transaction_date'] ?? $order->transaction_date,
+                'order_type' => $data['order_type'] ?? $order->order_type,
+                'requester_employee_id' => $requesterId,
+                'requester_name' => $requesterName,
+                'department' => $department,
+                'division' => $division,
+                'position' => $position,
+                'location_id' => array_key_exists('location_id', $data) ? $data['location_id'] : $order->location_id,
+                'vendor_id' => array_key_exists('vendor_id', $data) ? $data['vendor_id'] : $order->vendor_id,
+                'vendor_name_manual' => array_key_exists('vendor_name_manual', $data) ? $data['vendor_name_manual'] : $order->vendor_name_manual,
+                'item_category_id' => $firstItem['item_category_id'] ?? null,
+                'item_name' => $this->summarizeItemNames($items),
+                'specification' => $firstItem['specification'] ?? null,
+                'unit' => $firstItem['unit'] ?? $order->unit,
+                'quantity' => $totalQuantity,
+                'unit_price' => (float) ($firstItem['unit_price'] ?? 0),
+                'subtotal' => $itemsGrossSubtotal,
+                'discount_amount' => $discountAmount,
+                'shipping_cost' => $shippingCost,
+                'tax_amount' => $taxAmount,
+                'grand_total' => $grandTotal,
+                'payment_type' => $data['payment_type'] ?? $order->payment_type,
+                'payment_mode' => $data['payment_mode'] ?? ($order->payment_mode ?? 'SINGLE'),
+                'invoice_number' => array_key_exists('invoice_number', $data) ? $data['invoice_number'] : $order->invoice_number,
+                'invoice_file_path' => $invoiceFilePath,
+                'notes' => array_key_exists('notes', $data) ? $data['notes'] : $order->notes,
+            ]);
+
+            // Hapus dan simpan ulang item baris
+            $order->items()->delete();
+            foreach ($items as $index => $item) {
+                $q = (float) ($item['quantity'] ?? 1);
+                $p = (float) ($item['unit_price'] ?? 0);
+                $d = (float) ($item['discount_amount'] ?? 0);
+                $itemSub = max(0, ($q * $p) - $d);
+
+                $order->items()->create([
+                    'item_category_id' => $item['item_category_id'] ?? null,
+                    'item_name' => $item['item_name'],
+                    'specification' => $item['specification'] ?? null,
+                    'unit' => $item['unit'] ?? 'Pcs',
+                    'quantity' => $q,
+                    'unit_price' => $p,
+                    'discount_amount' => $d,
+                    'subtotal' => $itemSub,
+                    'order_index' => $index + 1,
+                ]);
+
+                $this->registerDynamicItemName($item['item_name']);
+            }
+
+            // Termin selalu mengikuti Grand Total RO
+            if (isset($data['terms']) || isset($data['payment_mode']) || $order->wasChanged(['grand_total', 'transaction_date', 'payment_type', 'vendor_id'])) {
                 $this->syncPaymentTerms($order, $data, $user);
             }
+            $this->syncAssetsFromOrder($order, $user);
 
-            ActivityLogger::log('update', 'purchasing', $order, "Memperbarui PO {$order->po_number}: {$order->item_name}");
+            if (isset($data['pic_approved'])) {
+                $this->setPicApproval($order, (bool) $data['pic_approved'], $user);
+            }
+
+            ActivityLogger::log('update', 'purchasing', $order, "Memperbarui RO {$order->po_number}: {$order->item_name}");
 
             return $order;
         });
@@ -433,19 +355,25 @@ class PurchasingOrderService
     {
         $paymentMode = $data['payment_mode'] ?? ($order->payment_mode ?? 'SINGLE');
         $terms = $data['terms'] ?? [];
+        if ($paymentMode === 'SPLIT' && empty($terms)) {
+            $terms = $order->payments()->get(['term_step', 'term_name', 'term_percentage', 'amount', 'due_date', 'notes'])->toArray();
+        }
 
         if ($paymentMode === 'SPLIT' && !empty($terms)) {
             $this->paymentService->generateTerms($order, $terms, $user);
         } else {
             // 1 Kali Pembayaran (Lunas Sekaligus)
-            $dueDate = $order->transaction_date ? Carbon::parse($order->transaction_date)->toDateString() : Carbon::today()->toDateString();
+            $dueDate = Carbon::parse($data['due_date'] ?? $order->transaction_date ?? Carbon::today());
+            if (empty($data['due_date']) && $order->isTempo()) {
+                $dueDate->addDays((int) $order->vendor()->value('default_top_days'));
+            }
             $singleTerm = [
                 [
                     'term_step' => 1,
                     'term_name' => 'Pelunasan 100%',
                     'term_percentage' => 100,
                     'amount' => (float) $order->grand_total,
-                    'due_date' => $dueDate,
+                    'due_date' => $dueDate->toDateString(),
                     'notes' => 'Pembayaran 1 kali penuh (' . $order->payment_type . ')',
                 ]
             ];
@@ -454,79 +382,33 @@ class PurchasingOrderService
     }
 
     /**
-     * Approve PO by PIC Operasional Purchasing
+     * Catat centang persetujuan PIC. Persetujuannya sendiri terjadi di WhatsApp,
+     * jadi pic_approved_by berisi user yang mencentang.
      */
-    public function approvePic(PurchasingOrder $order, User $user, ?string $notes = null): PurchasingOrder
+    public function setPicApproval(PurchasingOrder $order, bool $approved, User $user): PurchasingOrder
     {
-        return DB::transaction(function () use ($order, $user, $notes) {
-            $updatedNotes = $order->notes;
-            if ($notes) {
-                $updatedNotes = ($updatedNotes ? $updatedNotes . "\n" : '') . "[PIC Check: {$notes}]";
-            }
+        $isCompleted = in_array($order->status, ['PAID_COMPLETED', 'PURCHASE_COMPLETED']);
+        $status = $isCompleted ? $order->status : ($approved ? 'APPROVED_BY_PIC' : 'PENDING_PIC_CHECK');
 
-            $order->update([
-                'status' => 'APPROVED_BY_PIC',
-                'pic_approved_by' => $user->id,
-                'pic_approved_at' => Carbon::now(),
-                'notes' => $updatedNotes,
-            ]);
-
-            ActivityLogger::log('approve', 'purchasing', $order, "PIC Purchasing ({$user->name}) menyetujui verifikasi teknis PO {$order->po_number}");
-
+        if ($order->pic_approved === $approved && $order->status === $status) {
             return $order;
-        });
+        }
+
+        $order->update([
+            'status' => $status,
+            'pic_approved_by' => $approved ? $user->id : null,
+            'pic_approved_at' => $approved ? Carbon::now() : null,
+        ]);
+
+        ActivityLogger::log('update', 'purchasing', $order, $approved
+            ? "Mencentang persetujuan PIC (via WhatsApp) untuk RO {$order->po_number}"
+            : "Membatalkan centang persetujuan PIC untuk RO {$order->po_number}");
+
+        return $order;
     }
 
     /**
-     * Approve Budget & Sign-Off by Finance (admin_keuangan)
-     */
-    public function approveFinance(PurchasingOrder $order, User $user, ?string $notes = null): PurchasingOrder
-    {
-        return DB::transaction(function () use ($order, $user, $notes) {
-            $updatedNotes = $order->notes;
-            if ($notes) {
-                $updatedNotes = ($updatedNotes ? $updatedNotes . "\n" : '') . "[Finance Sign-Off: {$notes}]";
-            }
-
-            $order->update([
-                'status' => 'PURCHASE_COMPLETED',
-                'finance_approved_by' => $user->id,
-                'finance_approved_at' => Carbon::now(),
-                'notes' => $updatedNotes,
-            ]);
-
-            // Pastikan aset terdaftar ke inventaris aset jika pengadaan aset (CAPEX)
-            if ($order->order_type === 'CAPEX') {
-                $this->autoRegisterAssetFromOrder($order, $user);
-            }
-
-            ActivityLogger::log('approve', 'purchasing', $order, "Keuangan ({$user->name}) menyetujui otorisasi anggaran (Double Sign-Off) PO {$order->po_number}");
-
-            return $order;
-        });
-    }
-
-    /**
-     * Reject PO with mandatory reason
-     */
-    public function rejectOrder(PurchasingOrder $order, User $user, string $reason): PurchasingOrder
-    {
-        return DB::transaction(function () use ($order, $user, $reason) {
-            $updatedNotes = ($order->notes ? $order->notes . "\n" : '') . "[DITOLAK oleh {$user->name}: {$reason}]";
-
-            $order->update([
-                'status' => 'REJECTED',
-                'notes' => $updatedNotes,
-            ]);
-
-            ActivityLogger::log('reject', 'purchasing', $order, "PO {$order->po_number} ditolak oleh {$user->name}. Alasan: {$reason}");
-
-            return $order;
-        });
-    }
-
-    /**
-     * Live search purchase history by item keywords, specs, or PO number
+     * Live search purchase history by item keywords, specs, or RO number
      * Returns historical purchase benchmark data
      */
     public function searchPurchaseHistory(string $keyword, int $limit = 10): Collection
@@ -584,62 +466,139 @@ class PurchasingOrderService
      */
     protected function storeInvoiceFile(UploadedFile $file, string $poNumber): string
     {
-        $ext = strtolower($file->getClientOriginalExtension());
+        $ext = $file->extension() ?: 'bin';
         $sanitizedPo = Str::slug($poNumber);
         $fileName = "invoice_{$sanitizedPo}_" . time() . '_' . Str::random(8) . '.' . $ext;
 
         return $file->storeAs('purchasing/invoices', $fileName, 'public');
     }
 
-    /**
-     * Otomatis mendaftarkan aset tetap ke tabel purchasing_assets dari Purchase Order.
-     */
-    public function autoRegisterAssetFromOrder(PurchasingOrder $order, ?User $user = null): ?PurchasingAsset
+    /** Nama barang untuk baris RO; dipotong supaya muat di kolom 150 huruf. */
+    private function summarizeItemNames(array $items): string
     {
-        if ($order->order_type !== 'CAPEX') {
-            return null;
+        $suffix = count($items) > 1 ? ' (+' . (count($items) - 1) . ' item lainnya)' : '';
+
+        return mb_substr((string) ($items[0]['item_name'] ?? ''), 0, 150 - mb_strlen($suffix)) . $suffix;
+    }
+
+    /** Baris barang saat pembaruan RO tidak mengirim daftar barang. */
+    private function itemsFromHeader(PurchasingOrder $order, array $data): array
+    {
+        $fields = ['item_category_id', 'item_name', 'specification', 'unit', 'quantity', 'unit_price', 'discount_amount'];
+        $current = $order->items()->get()->map->only($fields)->all();
+        if (count($current) > 1) {
+            return $current;
         }
 
-        // Cek apakah aset untuk order ini sudah pernah dibuat sebelumnya
-        $existingAsset = PurchasingAsset::where('order_id', $order->id)->first();
-        if ($existingAsset) {
-            return $existingAsset;
-        }
-
-        // Cari kode kategori aset yang sesuai dari master option (default KTK: Peralatan Kantor)
-        $assetCat = PurchasingMasterOption::where('category', 'asset_category')
-            ->where(function ($q) use ($order) {
-                $q->where('id', $order->item_category_id)
-                  ->orWhere('name', 'like', "%{$order->item_name}%");
-            })
-            ->first();
-
-        $catCode = $assetCat?->code ?? 'KTK';
-
-        return $this->assetService->quickRegister([
-            'order_id' => $order->id,
-            'asset_name' => $order->item_name,
-            'category_code' => $catCode,
-            'department' => $order->department ?: 'Umum',
-            'division' => $order->division,
-            'position' => $order->position ?: 'Umum',
-            'location_id' => $order->location_id,
-            'vendor_id' => $order->vendor_id,
-            'supplier_name' => $order->vendor?->name ?? $order->vendor_name_manual,
-            'purchase_date' => $order->transaction_date,
-            'received_date' => $order->transaction_date,
-            'acquisition_cost' => (float) $order->grand_total,
-            'quantity' => (int) ($order->quantity ?: 1),
-            'unit' => $order->unit ?: 'Unit',
-            'specification' => $order->specification,
-            'pic_employee_id' => $order->requester_employee_id,
-            'pic_employee_name' => $order->requester_name,
-            'notes' => "Otomatis dibuat dari Purchase Order {$order->po_number}",
-        ], $user);
+        return [array_replace($current[0] ?? $order->only($fields), array_intersect_key($data, array_flip($fields)))];
     }
 
     /**
-     * Pencairan Kas Bon Operasional oleh Finance ke Tim Purchasing (Pilar 2)
+     * Samakan inventaris aset dengan RO: satu aset per barang CAPEX, biaya kirim & pajak dibagi rata menurut nilai barang.
+     * Aset yang sudah dilengkapi, dimutasi, atau diservis tidak dihapus dan hanya nilainya yang ikut berubah.
+     */
+    public function syncAssetsFromOrder(PurchasingOrder $order, ?User $user = null): void
+    {
+        $assets = PurchasingAsset::where('order_id', $order->id)->withCount(['mutations', 'maintenances'])->orderBy('id')->get();
+        $isUntouched = fn (PurchasingAsset $a) => $a->registration_stage === 'QUICK_REGISTERED' && $a->status === 'ACTIVE'
+            && !$a->mutations_count && !$a->maintenances_count;
+
+        if ($order->order_type !== 'CAPEX') {
+            $assets->filter($isUntouched)->each->delete();
+
+            return;
+        }
+
+        $items = $order->items()->get();
+        $itemsTotal = (float) $items->sum('subtotal');
+        $grandTotal = (float) $order->grand_total;
+        $remaining = $grandTotal;
+        $supplier = $order->vendor()->value('name') ?? $order->vendor_name_manual;
+
+        foreach ($items as $index => $item) {
+            $share = $itemsTotal > 0 ? (float) $item->subtotal / $itemsTotal : 1 / $items->count();
+            $cost = $index === $items->count() - 1 ? round($remaining, 2) : round($grandTotal * $share, 2);
+            $remaining -= $cost;
+
+            $asset = $assets->first(fn ($a) => $a->asset_name === $item->item_name) 
+                ?? $assets->first(fn ($a) => $isUntouched($a) && !$items->contains('item_name', $a->asset_name));
+            // RO lama yang asetnya sudah diganti nama: pasangan satu-satu tetap dikenali
+            $asset ??= $items->count() === 1 ? $assets->first() : null;
+            if ($asset) {
+                $assets = $assets->reject(fn ($a) => $a->is($asset));
+            }
+            if ($asset && !$isUntouched($asset)) {
+                $asset->update(['acquisition_cost' => $cost]);
+                continue;
+            }
+
+            $this->assetService->registerFromOrder([
+                'order_id' => $order->id,
+                'asset_name' => $item->item_name,
+                'department' => $order->department ?: 'Umum',
+                'division' => $order->division,
+                'position' => $order->position ?: 'Umum',
+                'location_id' => $order->location_id,
+                'vendor_id' => $order->vendor_id,
+                'supplier_name' => $supplier,
+                'purchase_date' => $order->transaction_date?->toDateString(),
+                'received_date' => $order->transaction_date?->toDateString(),
+                'acquisition_cost' => $cost,
+                'quantity' => max(1, (int) $item->quantity),
+                'unit' => $item->unit ?: 'Unit',
+                'specification' => $item->specification,
+                'pic_employee_id' => $order->requester_employee_id,
+                'pic_employee_name' => $order->requester_name,
+                'notes' => "Otomatis dibuat dari Request Order {$order->po_number}",
+            ], $asset, $user);
+        }
+
+        $assets->filter($isUntouched)->each->delete();
+    }
+
+    /** Hapus RO beserta aset otomatisnya yang belum pernah disentuh. */
+    public function deleteOrder(PurchasingOrder $order): void
+    {
+        DB::transaction(function () use ($order) {
+            PurchasingAsset::where('order_id', $order->id)
+                ->where('registration_stage', 'QUICK_REGISTERED')->where('status', 'ACTIVE')
+                ->whereDoesntHave('mutations')->whereDoesntHave('maintenances')
+                ->get()->each->delete();
+            $order->delete();
+            ActivityLogger::log('delete', 'purchasing', $order, "Menghapus RO {$order->po_number}");
+        });
+    }
+
+    /** Lunasi termin RO kas bon / belanja langsung sebesar pengeluaran nyata. Termin yang ditransfer tidak diubah. */
+    private function closeTermsFromRealization(PurchasingOrder $order, User $user): void
+    {
+        $viaCash = fn ($p) => $p->status !== 'PAID' || in_array($p->payment_method, self::CASH_METHODS);
+        $payments = $order->payments()->get();
+        $terms = $payments->filter($viaCash)->values();
+        $remaining = max(0, (float) $order->realized_amount - (float) $payments->reject($viaCash)->sum('amount'));
+
+        foreach ($terms as $index => $term) {
+            $amount = $index === $terms->count() - 1 ? $remaining : min((float) $term->amount, $remaining);
+            $remaining = round($remaining - $amount, 2);
+            $term->update([
+                'status' => 'PAID',
+                'amount' => $amount,
+                'paid_at' => $order->realized_at ?? Carbon::today(),
+                'payment_method' => self::CASH_METHODS[$order->disbursed_at ? 0 : 1],
+                'verified_by' => $user->id,
+            ]);
+        }
+    }
+
+    private function assertNotClosed(PurchasingOrder $order): void
+    {
+        if (in_array($order->status, PurchasingOrder::VOID_STATUSES)) {
+            throw new \InvalidArgumentException("RO {$order->po_number} ditolak/dibatalkan, jadi tidak bisa dicatat pengeluarannya.");
+        }
+    }
+
+    /**
+     * Pencatatan Kas Bon Operasional Tim Purchasing (Pilar 2)
      */
     public function disburseFunds(
         PurchasingOrder $order,
@@ -648,6 +607,14 @@ class PurchasingOrderService
         User $user,
         ?string $notes = null
     ): PurchasingOrder {
+        $this->assertNotClosed($order);
+        if ($order->realized_at || $order->is_completed) {
+            throw new \InvalidArgumentException("RO {$order->po_number} sudah selesai atau sudah ada nota belanjanya, jadi kas bon tidak bisa dicatat lagi.");
+        }
+        if ($order->payments()->where('status', 'PAID')->exists()) {
+            throw new \InvalidArgumentException("RO {$order->po_number} sudah dibayar lewat termin, jadi tidak memakai kas bon.");
+        }
+
         return DB::transaction(function () use ($order, $amount, $disbursedAt, $user, $notes) {
             $date = $disbursedAt ? Carbon::parse($disbursedAt)->toDateString() : Carbon::today()->toDateString();
             $updatedNotes = $order->notes;
@@ -659,12 +626,10 @@ class PurchasingOrderService
                 'disbursed_at' => $date,
                 'disbursed_amount' => max(0, $amount),
                 'settlement_status' => 'DISBURSED_PENDING_RECEIPT',
-                'finance_approved_by' => $order->finance_approved_by ?? $user->id,
-                'finance_approved_at' => $order->finance_approved_at ?? Carbon::now(),
                 'notes' => $updatedNotes,
             ]);
 
-            ActivityLogger::log('disburse', 'purchasing', $order, "Kas bon sebesar Rp " . number_format($amount, 0, ',', '.') . " diterima untuk PO {$order->po_number} pada {$date}");
+            ActivityLogger::log('disburse', 'purchasing', $order, "Kas bon sebesar Rp " . number_format($amount, 0, ',', '.') . " diterima untuk RO {$order->po_number} pada {$date}");
 
             return $order;
         });
@@ -681,6 +646,8 @@ class PurchasingOrderService
         User $user,
         ?string $notes = null
     ): PurchasingOrder {
+        $this->assertNotClosed($order);
+
         return DB::transaction(function () use ($order, $realizedAmount, $realizedAt, $invoiceFile, $user, $notes) {
             $date = $realizedAt ? Carbon::parse($realizedAt)->toDateString() : Carbon::today()->toDateString();
             
@@ -692,9 +659,11 @@ class PurchasingOrderService
                 $invoiceFilePath = $this->storeInvoiceFile($invoiceFile, $order->po_number);
             }
 
-            $disbursed = (float) ($order->disbursed_amount > 0 ? $order->disbursed_amount : $order->grand_total);
-            // Sisa Uang = Kas Bon Diterima - Pengeluaran Riil Nota
-            $remaining = round($disbursed - $realizedAmount, 2);
+            // Sisa Uang = Kas Bon Diterima - Pengeluaran Riil Nota. Tanpa kas bon tidak ada uang yang harus dikembalikan.
+            $hasCashAdvance = (float) $order->disbursed_amount > 0;
+            $remaining = $hasCashAdvance ? round((float) $order->disbursed_amount - $realizedAmount, 2) : 0.0;
+            // RO termin/tempo tanpa kas bon: nota hanya dilampirkan, lunasnya tetap lewat pembayaran termin
+            $paidByTerms = !$hasCashAdvance && ($order->payment_mode === 'SPLIT' || $order->isTempo() || $order->status === 'PAID_COMPLETED');
 
             $settlementStatus = 'SETTLED';
             $settledAt = Carbon::now();
@@ -706,10 +675,20 @@ class PurchasingOrderService
                 $settledAt = null;
                 $settledBy = null;
             } elseif ($remaining < 0) {
-                // Defisit: Staf menalangi, Akunting wajib mencairkan reimburse kekurangan
+                // Defisit: Staf menalangi, kekurangan wajib di-reimburse
                 $settlementStatus = 'REIMBURSE_PENDING';
                 $settledAt = null;
                 $settledBy = null;
+            }
+
+            $status = $order->status;
+            if ($paidByTerms) {
+                [$settlementStatus, $settledAt, $settledBy] = [$order->settlement_status, $order->settled_at, $order->settled_by];
+            } elseif ($settlementStatus === 'SETTLED') {
+                $status = 'PURCHASE_COMPLETED';
+            } elseif ($order->is_completed) {
+                // Nota diperbarui dan ada selisih lagi: RO dibuka kembali
+                $status = $order->pic_approved ? 'APPROVED_BY_PIC' : 'PENDING_PIC_CHECK';
             }
 
             $updatedNotes = $order->notes;
@@ -725,11 +704,15 @@ class PurchasingOrderService
                 'settled_at' => $settledAt,
                 'settled_by' => $settledBy,
                 'invoice_file_path' => $invoiceFilePath,
-                'status' => $settlementStatus === 'SETTLED' ? 'PURCHASE_COMPLETED' : $order->status,
+                'status' => $status,
                 'notes' => $updatedNotes,
             ]);
 
-            ActivityLogger::log('realize', 'purchasing', $order, "Realisasi belanja PO {$order->po_number} dicatat sebesar Rp " . number_format($realizedAmount, 0, ',', '.') . " (Sisa: Rp " . number_format($remaining, 0, ',', '.') . ", Status: {$settlementStatus})");
+            if ($status === 'PURCHASE_COMPLETED') {
+                $this->closeTermsFromRealization($order, $user);
+            }
+
+            ActivityLogger::log('realize', 'purchasing', $order, "Realisasi belanja RO {$order->po_number} dicatat sebesar Rp " . number_format($realizedAmount, 0, ',', '.') . " (Sisa: Rp " . number_format($remaining, 0, ',', '.') . ", Status: {$settlementStatus})");
 
             return $order;
         });
@@ -743,6 +726,10 @@ class PurchasingOrderService
         User $user,
         ?string $notes = null
     ): PurchasingOrder {
+        if (!in_array($order->settlement_status, ['REFUND_PENDING', 'REIMBURSE_PENDING'])) {
+            throw new \InvalidArgumentException("RO {$order->po_number} tidak punya sisa kas bon yang perlu diselesaikan.");
+        }
+
         return DB::transaction(function () use ($order, $user, $notes) {
             $updatedNotes = $order->notes;
             if ($notes) {
@@ -758,7 +745,9 @@ class PurchasingOrderService
                 'notes' => $updatedNotes,
             ]);
 
-            ActivityLogger::log('settle', 'purchasing', $order, "Penyelesaian sisa dana PO {$order->po_number} berhasil divalidasi dan ditutup ({$notes})");
+            $this->closeTermsFromRealization($order, $user);
+
+            ActivityLogger::log('settle', 'purchasing', $order, "Penyelesaian sisa dana RO {$order->po_number} berhasil divalidasi dan ditutup ({$notes})");
 
             return $order;
         });

@@ -10,7 +10,10 @@ use App\Models\Purchasing\PurchasingMasterOption;
 use App\Models\Purchasing\PurchasingOrder;
 use App\Services\ActivityLogger;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
 use Maatwebsite\Excel\Facades\Excel;
@@ -23,53 +26,10 @@ class PurchasingReportController extends Controller
      */
     public function index(Request $request): Response
     {
-        $period = $request->input('period', 'this_month');
-        $dateFrom = $request->input('date_from');
-        $dateTo = $request->input('date_to');
-        $department = $request->input('department');
-        $division = $request->input('division');
-        $locationId = $request->input('location_id');
-        $requesterEmployeeId = $request->input('requester_employee_id');
-        $orderType = $request->input('order_type', 'ALL');
+        Gate::authorize('purchasing.view');
 
-        // Normalisasi tanggal berdasarkan period
-        if ($period === 'this_month' && empty($dateFrom)) {
-            $dateFrom = now()->startOfMonth()->toDateString();
-            $dateTo = now()->endOfMonth()->toDateString();
-        } elseif ($period === 'last_month' && empty($dateFrom)) {
-            $dateFrom = now()->subMonth()->startOfMonth()->toDateString();
-            $dateTo = now()->subMonth()->endOfMonth()->toDateString();
-        } elseif ($period === 'this_year' && empty($dateFrom)) {
-            $dateFrom = now()->startOfYear()->toDateString();
-            $dateTo = now()->endOfYear()->toDateString();
-        }
-
-        $query = PurchasingOrder::with(['vendor', 'location', 'payments', 'requester:id,employee_code,name,department,division'])
-            ->where('status', '!=', 'CANCELLED');
-
-        if (!empty($dateFrom)) {
-            $query->whereDate('transaction_date', '>=', $dateFrom);
-        }
-        if (!empty($dateTo)) {
-            $query->whereDate('transaction_date', '<=', $dateTo);
-        }
-        if (!empty($orderType) && $orderType !== 'ALL') {
-            $query->where('order_type', $orderType);
-        }
-        if (!empty($department)) {
-            $query->where('department', $department);
-        }
-        if (!empty($division)) {
-            $query->where('division', $division);
-        }
-        if (!empty($locationId)) {
-            $query->where('location_id', $locationId);
-        }
-        if (!empty($requesterEmployeeId)) {
-            $query->where('requester_employee_id', $requesterEmployeeId);
-        }
-
-        $allOrders = $query->orderByDesc('transaction_date')->get();
+        $filters = $this->buildFilterPayload($request);
+        $allOrders = $this->filteredOrders($filters);
 
         // 1. Ringkasan Eksekutif KPI
         $totalOpex = (float) $allOrders->where('order_type', 'OPEX')->sum('grand_total');
@@ -77,11 +37,8 @@ class PurchasingReportController extends Controller
         $totalSpending = $totalOpex + $totalCapex;
         $totalOrders = $allOrders->count();
 
-        $totalPaid = 0;
-        foreach ($allOrders as $order) {
-            $totalPaid += (float) $order->payments->where('status', 'PAID')->sum('amount');
-        }
-        $totalUnpaid = max(0, $totalSpending - $totalPaid);
+        $totalPaid = (float) $allOrders->sum(fn (PurchasingOrder $order) => $order->paidTotal());
+        $totalUnpaid = (float) $allOrders->sum(fn (PurchasingOrder $order) => $order->unpaidTotal());
 
         $summary = [
             'total_opex' => $totalOpex,
@@ -166,7 +123,7 @@ class PurchasingReportController extends Controller
             ];
         })->values()->sortByDesc('total_spending')->take(8)->values()->all();
 
-        // 6. Transaksi Terbaru (Limit 15 untuk tampilan tabel ringkasan)
+        // 6. Transaksi Terbaru (20 RO terakhir)
         $recentOrders = $allOrders->take(20)->map(function ($o) {
             return [
                 'id' => $o->id,
@@ -177,7 +134,6 @@ class PurchasingReportController extends Controller
                 'division' => $o->division,
                 'requester_name' => $o->requester_name,
                 'vendor_name' => $o->vendor?->name ?: ($o->vendor_name_manual ?: '-'),
-                'item_category' => $o->item_category,
                 'status' => $o->status,
                 'grand_total' => (float) $o->grand_total,
             ];
@@ -185,8 +141,7 @@ class PurchasingReportController extends Controller
 
         // 7. Master filter options
         $locations = PurchasingMasterOption::byCategory('lokasi')->select(['id', 'name', 'code'])->get();
-        $departments = class_exists(HcmMasterOption::class) ? HcmMasterOption::getDepartmentsWithCodes() : [];
-        $divisions = class_exists(HcmMasterOption::class) ? HcmMasterOption::getOptions('divisi') : [];
+        $departments = HcmMasterOption::getDepartmentsWithCodes();
         $employees = HcmEmployee::where('is_active', true)
             ->orderBy('name')
             ->get(['id', 'employee_code', 'name', 'department']);
@@ -201,18 +156,8 @@ class PurchasingReportController extends Controller
             'recent_orders' => $recentOrders,
             'locations' => $locations,
             'departments' => $departments,
-            'divisions' => $divisions,
             'employees' => $employees,
-            'filters' => [
-                'period' => $period,
-                'date_from' => $dateFrom,
-                'date_to' => $dateTo,
-                'department' => $department,
-                'division' => $division,
-                'location_id' => $locationId,
-                'requester_employee_id' => $requesterEmployeeId,
-                'order_type' => $orderType,
-            ],
+            'filters' => Arr::except($filters, 'period_label'),
         ]);
     }
 
@@ -221,12 +166,14 @@ class PurchasingReportController extends Controller
      */
     public function exportExcel(Request $request): BinaryFileResponse
     {
+        Gate::authorize('purchasing.export-reports');
+
         $filters = $this->buildFilterPayload($request);
         $fileName = 'Laporan-Purchasing-' . now()->format('Ymd-His') . '.xlsx';
 
         ActivityLogger::log('export', 'purchasing', null, "Ekspor Laporan Pengadaan ke Excel: {$fileName}");
 
-        return Excel::download(new PurchasingReportExport($filters), $fileName);
+        return Excel::download(new PurchasingReportExport($this->filteredOrders($filters), $filters['period_label'], $request->user()?->name), $fileName);
     }
 
     /**
@@ -234,34 +181,11 @@ class PurchasingReportController extends Controller
      */
     public function exportPdf(Request $request)
     {
+        Gate::authorize('purchasing.export-reports');
+
         $filters = $this->buildFilterPayload($request);
 
-        $query = PurchasingOrder::with(['vendor', 'location', 'payments', 'requester:id,employee_code,name,department,division'])
-            ->where('status', '!=', 'CANCELLED');
-
-        if (!empty($filters['date_from'])) {
-            $query->whereDate('transaction_date', '>=', $filters['date_from']);
-        }
-        if (!empty($filters['date_to'])) {
-            $query->whereDate('transaction_date', '<=', $filters['date_to']);
-        }
-        if (!empty($filters['order_type']) && $filters['order_type'] !== 'ALL') {
-            $query->where('order_type', $filters['order_type']);
-        }
-        if (!empty($filters['department'])) {
-            $query->where('department', $filters['department']);
-        }
-        if (!empty($filters['division'])) {
-            $query->where('division', $filters['division']);
-        }
-        if (!empty($filters['location_id'])) {
-            $query->where('location_id', $filters['location_id']);
-        }
-        if (!empty($filters['requester_employee_id'])) {
-            $query->where('requester_employee_id', $filters['requester_employee_id']);
-        }
-
-        $orders = $query->orderByDesc('transaction_date')->get();
+        $orders = $this->filteredOrders($filters);
 
         $totalOpex = (float) $orders->where('order_type', 'OPEX')->sum('grand_total');
         $totalCapex = (float) $orders->where('order_type', 'CAPEX')->sum('grand_total');
@@ -287,21 +211,52 @@ class PurchasingReportController extends Controller
         ]);
     }
 
+    /** Data RO yang sama untuk halaman laporan, Excel, dan PDF. RO ditolak/dibatalkan tidak dihitung. */
+    private function filteredOrders(array $filters): Collection
+    {
+        $query = PurchasingOrder::with(['vendor', 'location', 'payments', 'requester:id,employee_code,name,department,division'])
+            ->notVoid();
+
+        if (!empty($filters['date_from'])) {
+            $query->whereDate('transaction_date', '>=', $filters['date_from']);
+        }
+        if (!empty($filters['date_to'])) {
+            $query->whereDate('transaction_date', '<=', $filters['date_to']);
+        }
+        if (!empty($filters['order_type']) && $filters['order_type'] !== 'ALL') {
+            $query->where('order_type', $filters['order_type']);
+        }
+        if (!empty($filters['department'])) {
+            $query->where('department', $filters['department']);
+        }
+        if (!empty($filters['division'])) {
+            $query->where('division', $filters['division']);
+        }
+        if (!empty($filters['location_id'])) {
+            $query->where('location_id', $filters['location_id']);
+        }
+        if (!empty($filters['requester_employee_id'])) {
+            $query->where('requester_employee_id', $filters['requester_employee_id']);
+        }
+
+        return $query->orderByDesc('transaction_date')->get();
+    }
+
     private function buildFilterPayload(Request $request): array
     {
         $dateFrom = $request->input('date_from');
         $dateTo = $request->input('date_to');
-        $period = $request->input('period', 'this_month');
+        $period = $request->input('period', $dateFrom || $dateTo ? 'custom' : 'this_month');
 
-        if ($period === 'this_month' && empty($dateFrom)) {
-            $dateFrom = now()->startOfMonth()->toDateString();
-            $dateTo = now()->endOfMonth()->toDateString();
-        } elseif ($period === 'last_month' && empty($dateFrom)) {
-            $dateFrom = now()->subMonth()->startOfMonth()->toDateString();
-            $dateTo = now()->subMonth()->endOfMonth()->toDateString();
-        } elseif ($period === 'this_year' && empty($dateFrom)) {
-            $dateFrom = now()->startOfYear()->toDateString();
-            $dateTo = now()->endOfYear()->toDateString();
+        // Tanggal hanya dipakai untuk periode kustom; pilihan lain selalu dihitung dari hari ini
+        $range = match ($period) {
+            'this_month' => [now()->startOfMonth(), now()->endOfMonth()],
+            'last_month' => [now()->subMonthNoOverflow()->startOfMonth(), now()->subMonthNoOverflow()->endOfMonth()],
+            'this_year' => [now()->startOfYear(), now()->endOfYear()],
+            default => null,
+        };
+        if ($range) {
+            [$dateFrom, $dateTo] = [$range[0]->toDateString(), $range[1]->toDateString()];
         }
 
         $periodLabel = 'Semua Waktu';

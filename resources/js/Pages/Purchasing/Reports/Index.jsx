@@ -1,6 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Head, router } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
+import { useCan } from '@/lib/permissions';
 import { DataTable, DataTableColumnHeader } from '@/Components/DataTable';
 import {
     Card,
@@ -12,13 +13,6 @@ import {
 import { Input } from '@/Components/ui/input';
 import { Button } from '@/Components/ui/button';
 import { Badge } from '@/Components/ui/badge';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/Components/ui/select';
 import {
     BarChart3,
     TrendingUp,
@@ -33,8 +27,6 @@ import {
     UserCheck,
     Wallet,
     CreditCard,
-    AlertCircle,
-    ArrowUpRight,
     Briefcase,
 } from 'lucide-react';
 
@@ -48,10 +40,10 @@ export default function ReportsIndex({
     recent_orders = [],
     locations = [],
     departments = [],
-    divisions = [],
     employees = [],
     filters = {},
 }) {
+    const canExport = useCan('purchasing.export-reports');
     const [period, setPeriod] = useState(filters?.period || 'this_month');
     const [dateFrom, setDateFrom] = useState(filters?.date_from || '');
     const [dateTo, setDateTo] = useState(filters?.date_to || '');
@@ -61,6 +53,12 @@ export default function ReportsIndex({
     const [requesterEmployeeId, setRequesterEmployeeId] = useState(filters?.requester_employee_id ? String(filters.requester_employee_id) : '');
     const [orderType, setOrderType] = useState(filters?.order_type || 'ALL');
     const [activeTab, setActiveTab] = useState('dept');
+
+    // Tampilkan rentang tanggal yang dihitung server untuk periode terpilih
+    useEffect(() => {
+        setDateFrom(filters?.date_from || '');
+        setDateTo(filters?.date_to || '');
+    }, [filters?.date_from, filters?.date_to]);
 
     const handleFilter = () => {
         router.get(
@@ -165,9 +163,9 @@ export default function ReportsIndex({
             accessorKey: 'order_count',
             size: 120,
             minSize: 100,
-            meta: { title: 'Jumlah PO', cellClassName: 'text-center' },
-            header: ({ column }) => <DataTableColumnHeader column={column} title="Jumlah PO" className="justify-center" />,
-            cell: ({ row }) => <Badge variant="outline" className="text-xs font-semibold">{row.original.order_count} PO</Badge>,
+            meta: { title: 'Jumlah RO', cellClassName: 'text-center' },
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Jumlah RO" className="justify-center" />,
+            cell: ({ row }) => <Badge variant="outline" className="text-xs font-semibold">{row.original.order_count} RO</Badge>,
         },
         {
             id: 'percentage',
@@ -210,7 +208,7 @@ export default function ReportsIndex({
             minSize: 110,
             meta: { title: 'Jumlah Transaksi', cellClassName: 'text-center' },
             header: ({ column }) => <DataTableColumnHeader column={column} title="Jumlah Transaksi" className="justify-center" />,
-            cell: ({ row }) => <Badge variant="outline">{row.original.order_count} PO</Badge>,
+            cell: ({ row }) => <Badge variant="outline">{row.original.order_count} RO</Badge>,
         },
         {
             accessorKey: 'total_spending',
@@ -279,9 +277,9 @@ export default function ReportsIndex({
             accessorKey: 'order_count',
             size: 110,
             minSize: 90,
-            meta: { title: 'Jumlah PO', cellClassName: 'text-center' },
-            header: ({ column }) => <DataTableColumnHeader column={column} title="Jumlah PO" className="justify-center" />,
-            cell: ({ row }) => <Badge variant="outline" className="text-xs font-semibold">{row.original.order_count} PO</Badge>,
+            meta: { title: 'Jumlah RO', cellClassName: 'text-center' },
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Jumlah RO" className="justify-center" />,
+            cell: ({ row }) => <Badge variant="outline" className="text-xs font-semibold">{row.original.order_count} RO</Badge>,
         },
         {
             id: 'percentage',
@@ -322,7 +320,7 @@ export default function ReportsIndex({
             minSize: 110,
             meta: { title: 'Jumlah Transaksi', cellClassName: 'text-center' },
             header: ({ column }) => <DataTableColumnHeader column={column} title="Jumlah Transaksi" className="justify-center" />,
-            cell: ({ row }) => <Badge variant="outline">{row.original.order_count} PO</Badge>,
+            cell: ({ row }) => <Badge variant="outline">{row.original.order_count} RO</Badge>,
         },
         {
             accessorKey: 'total_spending',
@@ -355,9 +353,9 @@ export default function ReportsIndex({
             accessorKey: 'order_count',
             size: 130,
             minSize: 110,
-            meta: { title: 'Total PO', cellClassName: 'text-center' },
-            header: ({ column }) => <DataTableColumnHeader column={column} title="Total PO" className="justify-center" />,
-            cell: ({ row }) => <Badge variant="outline">{row.original.order_count} PO</Badge>,
+            meta: { title: 'Total RO', cellClassName: 'text-center' },
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Total RO" className="justify-center" />,
+            cell: ({ row }) => <Badge variant="outline">{row.original.order_count} RO</Badge>,
         },
         {
             accessorKey: 'total_spending',
@@ -372,8 +370,8 @@ export default function ReportsIndex({
     const recentColumns = useMemo(() => [
         {
             accessorKey: 'po_number',
-            meta: { title: 'Nomor PO' },
-            header: ({ column }) => <DataTableColumnHeader column={column} title="Nomor PO" />,
+            meta: { title: 'Nomor RO' },
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Nomor RO" />,
             cell: ({ row }) => <span className="font-mono font-semibold text-xs text-slate-800 dark:text-slate-200">{row.original.po_number}</span>,
         },
         {
@@ -447,21 +445,21 @@ export default function ReportsIndex({
                     </div>
 
                     <div className="flex items-center gap-2.5">
-                        <Button
+                        {canExport && (<Button
                             onClick={handleExportExcel}
                             variant="outline"
                             className="gap-2 border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-400 dark:hover:bg-emerald-950"
                         >
                             <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
                             Ekspor Excel (.xlsx)
-                        </Button>
-                        <Button
+                        </Button>)}
+                        {canExport && (<Button
                             onClick={handleExportPdf}
                             className="gap-2 bg-rose-600 hover:bg-rose-700 text-white shadow-sm"
                         >
                             <FileText className="w-4 h-4" />
                             Cetak / Ekspor PDF
-                        </Button>
+                        </Button>)}
                     </div>
                 </div>
 
@@ -492,7 +490,13 @@ export default function ReportsIndex({
                                 </label>
                                 <select
                                     value={period}
-                                    onChange={(e) => setPeriod(e.target.value)}
+                                    onChange={(e) => {
+                                        setPeriod(e.target.value);
+                                        if (e.target.value !== 'custom') {
+                                            setDateFrom('');
+                                            setDateTo('');
+                                        }
+                                    }}
                                     className="w-full h-9 text-xs rounded-xl border-slate-300 dark:border-slate-700 dark:bg-slate-950 focus:ring-emerald-500"
                                 >
                                     <option value="this_month">Bulan Ini</option>
@@ -625,7 +629,7 @@ export default function ReportsIndex({
                                 <span className="font-semibold text-slate-700 dark:text-slate-300">
                                     {summary.total_orders}
                                 </span>{' '}
-                                total transaksi PO
+                                total transaksi RO
                             </p>
                         </CardContent>
                     </Card>
@@ -913,7 +917,7 @@ export default function ReportsIndex({
                             <DataTable
                                 columns={recentColumns}
                                 data={recent_orders}
-                                searchPlaceholder="Cari nomor PO, vendor, pemohon..."
+                                searchPlaceholder="Cari nomor RO, vendor, pemohon..."
                                 exportFileName={`Transaksi_Terbaru_${period}`}
                                 emptyMessage="Tidak ada data transaksi."
                             />

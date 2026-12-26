@@ -1,27 +1,24 @@
 import React, { useState, useMemo } from 'react';
 import { Head, router, Link } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
-import { 
-    Layers, 
-    Palette, 
-    FileText, 
-    Droplets, 
-    Plus, 
-    Search, 
-    Filter, 
-    AlertTriangle, 
-    CheckCircle2, 
-    ArrowDownLeft, 
-    ArrowUpRight, 
-    History, 
-    Trash2, 
-    Edit, 
-    RefreshCw, 
-    Calendar,
+import { useCan } from '@/lib/permissions';
+import {
+    Layers,
+    Palette,
+    FileText,
+    Droplets,
+    Plus,
+    AlertTriangle,
+    CheckCircle2,
+    ArrowDownLeft,
+    ArrowUpRight,
+    History,
+    Trash2,
+    Edit,
     SlidersHorizontal,
     PackageCheck,
     ChevronRight,
-    Info
+    Info,
 } from 'lucide-react';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
@@ -29,7 +26,7 @@ import { Badge } from '@/Components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/Components/ui/card';
 import { DataTable, DataTableColumnHeader } from '@/Components/DataTable';
 import { toast } from 'sonner';
-import { formatDate } from '@/lib/utils';
+import { formatDate, toDateInput } from '@/lib/utils';
 import RecordTransactionModal from './Components/RecordTransactionModal';
 import CreateStockModal from './Components/CreateStockModal';
 import BulkTransactionModal from './Components/BulkTransactionModal';
@@ -46,7 +43,7 @@ const MATERIAL_CATEGORIES = [
     { 
         key: 'KAIN_WARNA', 
         label: 'Kain Warna', 
-        subtitle: 'Log Pembelian & Biaya PO',
+        subtitle: 'Log Pembelian & Biaya RO',
         icon: Palette, 
         desc: 'Pencatatan pembelian masuk proyek & riwayat distribusi langsung.',
         badge: 'Proyek'
@@ -73,14 +70,13 @@ export default function PurchasingMaterialsIndex({
     active_tab = 'KAIN_PUTIH', 
     stocks = [], 
     all_stocks = [],
-    purchase_orders = [],
     usages = { data: [], links: [] }, 
     metrics = {}, 
     locations = [],
-    departments = [],
     divisions = [],
     filters = {}
 }) {
+    const canManage = useCan('purchasing.manage-materials');
     const [search, setSearch] = useState(filters.search || '');
     const [dateFrom, setDateFrom] = useState(filters.date_from || '');
     const [dateTo, setDateTo] = useState(filters.date_to || '');
@@ -88,16 +84,9 @@ export default function PurchasingMaterialsIndex({
     // State Modals
     const [isTransactionOpen, setIsTransactionOpen] = useState(false);
     const [isBulkOpen, setIsBulkOpen] = useState(false);
-    const [bulkInitialType, setBulkInitialType] = useState('OUT');
     const [isCreateStockOpen, setIsCreateStockOpen] = useState(false);
     const [editingStock, setEditingStock] = useState(null);
     const [presetStockForModal, setPresetStockForModal] = useState(null);
-    const [presetTypeForModal, setPresetTypeForModal] = useState(null);
-
-    const handleOpenBulk = (type = 'OUT') => {
-        setBulkInitialType(type);
-        setIsBulkOpen(true);
-    };
 
     const activeMeta = MATERIAL_CATEGORIES.find(c => c.key === active_tab) || MATERIAL_CATEGORIES[0];
     const ActiveIcon = activeMeta.icon;
@@ -109,11 +98,6 @@ export default function PurchasingMaterialsIndex({
             date_from: dateFrom,
             date_to: dateTo,
         }, { preserveState: false });
-    };
-
-    const handleFilter = (e) => {
-        e.preventDefault();
-        applyUsageFilter(search, dateFrom, dateTo, 1);
     };
 
     const applyUsageFilter = (s = search, df = dateFrom, dt = dateTo, page = 1, perPage = usages?.per_page || 15) => {
@@ -237,17 +221,32 @@ export default function PurchasingMaterialsIndex({
             accessorFn: (row) => row.operator_name || '',
             size: 160,
             minSize: 140,
-            meta: { title: 'Operator & SPK' },
-            header: ({ column }) => <DataTableColumnHeader column={column} title="Operator & SPK" />,
+            meta: { title: 'Operator & Referensi' },
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Operator & Referensi" />,
             cell: ({ row }) => (
                 <div className="min-w-[130px]">
                     <div className="font-medium text-xs text-slate-800 dark:text-slate-200 truncate">{row.original.operator_name || '-'}</div>
-                    {row.original.production_ref && (
+                    {row.original.ro_number ? (
+                        <Link href={route('purchasing.orders.show', row.original.ro_number)} className="mt-0.5 inline-block rounded bg-emerald-50 px-1.5 font-mono text-[10px] font-bold text-emerald-700 hover:underline dark:bg-emerald-950/60 dark:text-emerald-400">
+                            {row.original.ro_number}
+                        </Link>
+                    ) : row.original.production_ref && (
                         <span className="inline-block font-mono text-[10px] text-indigo-600 dark:text-indigo-400 font-bold bg-indigo-50 dark:bg-indigo-950/60 px-1.5 py-0.2 rounded mt-0.5">
                             {row.original.production_ref}
                         </span>
                     )}
                 </div>
+            ),
+        },
+        {
+            id: 'supplier',
+            accessorFn: (row) => row.supplier_name || '',
+            size: 160,
+            minSize: 130,
+            meta: { title: 'Supplier' },
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Supplier" />,
+            cell: ({ row }) => (
+                <span className="text-xs text-slate-700 dark:text-slate-300">{row.original.supplier_name || '-'}</span>
             ),
         },
         {
@@ -270,14 +269,14 @@ export default function PurchasingMaterialsIndex({
             minSize: 60,
             cell: ({ row }) => (
                 <div className="text-right">
-                    <button
+                    {canManage && !row.original.ro_number && (<button
                         type="button"
                         onClick={() => handleDeleteTransaction(row.original.id, row.original.material_name)}
                         className="text-slate-400 hover:text-rose-600 p-1.5 rounded transition"
                         title="Batalkan & Hapus Catatan"
                     >
                         <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    </button>)}
                 </div>
             ),
         },
@@ -319,12 +318,15 @@ export default function PurchasingMaterialsIndex({
                             </h1>
                         </div>
                         <p className="text-sm text-slate-500 mt-1">
-                            Pencatatan persediaan fisik, batas minimum reorder, dan distribusi material khusus produksi.
+                            Master item, pantauan stok, dan pencatatan material keluar. Material masuk otomatis saat barang RO diterima di{' '}
+                            <Link href={route('purchasing.orders.index')} className="font-medium text-indigo-600 hover:underline dark:text-indigo-400">
+                                Pembelian Operasional & Pengadaan
+                            </Link>.
                         </p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                        <Button 
+                        {canManage && (<Button 
                             variant="outline" 
                             size="sm" 
                             onClick={() => { setEditingStock(null); setIsCreateStockOpen(true); }}
@@ -332,36 +334,27 @@ export default function PurchasingMaterialsIndex({
                         >
                             <Plus className="h-4 w-4 mr-1.5" />
                             Tambah Master Item
-                        </Button>
-                        <Button 
+                        </Button>)}
+                        {canManage && (<Button 
                             size="sm" 
-                            onClick={() => handleOpenBulk('IN')}
-                            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs flex items-center gap-1.5"
-                        >
-                            <ArrowDownLeft className="h-4 w-4" />
-                            Bulk Masuk (Penerimaan PO)
-                        </Button>
-                        <Button 
-                            size="sm" 
-                            onClick={() => handleOpenBulk('OUT')}
+                            onClick={() => setIsBulkOpen(true)}
                             className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs flex items-center gap-1.5"
                         >
                             <ArrowUpRight className="h-4 w-4" />
                             Bulk Keluar (Pemakaian SPK)
-                        </Button>
-                        <Button 
+                        </Button>)}
+                        {canManage && (<Button 
                             size="sm" 
                             variant="secondary"
                             onClick={() => {
                                 setPresetStockForModal(null);
-                                setPresetTypeForModal('OUT');
                                 setIsTransactionOpen(true);
                             }}
                             className="font-semibold text-xs border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200"
                         >
                             <SlidersHorizontal className="h-4 w-4 mr-1.5 text-slate-500" />
                             Catat 1 Item
-                        </Button>
+                        </Button>)}
                     </div>
                 </div>
 
@@ -499,11 +492,11 @@ export default function PurchasingMaterialsIndex({
 
                             {active_tab === 'KAIN_WARNA' ? (
                                 <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-indigo-200 dark:border-indigo-900/60 shadow-xs">
-                                    <span className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest block">Total Biaya Pembelian (PO)</span>
+                                    <span className="text-[10px] font-bold text-indigo-500 uppercase tracking-widest block">Biaya Pembelian Bulan Ini (RO)</span>
                                     <div className="text-xl font-black text-indigo-700 dark:text-indigo-300 mt-1">
                                         {formatRupiah(metrics.total_purchase_cost || 0)}
                                     </div>
-                                    <div className="text-[11px] text-slate-500 mt-1">Inbound purchase log & total biaya</div>
+                                    <div className="text-[11px] text-slate-500 mt-1">Hanya barang kain warna di RO bulan ini</div>
                                 </div>
                             ) : (
                                 <div className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs">
@@ -556,14 +549,14 @@ export default function PurchasingMaterialsIndex({
                                                         <span className="font-mono text-[10px] font-bold text-slate-400 block">{item.code}</span>
                                                         <h3 className="font-bold text-xs text-slate-800 dark:text-slate-200 truncate" title={item.name}>{item.name}</h3>
                                                     </div>
-                                                    <button 
+                                                    {canManage && (<button 
                                                         type="button" 
                                                         onClick={() => { setEditingStock(item); setIsCreateStockOpen(true); }}
                                                         className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1 rounded-md"
                                                         title="Ubah Batas Minimum"
                                                     >
                                                         <Edit className="h-3.5 w-3.5" />
-                                                    </button>
+                                                    </button>)}
                                                 </div>
 
                                                 {/* Indikator Stok */}
@@ -602,28 +595,16 @@ export default function PurchasingMaterialsIndex({
 
                                                 {/* Tombol Aksi Cepat Masuk / Keluar */}
                                                 <div className="mt-2.5 pt-2 border-t border-slate-200/60 dark:border-slate-800 flex items-center justify-end gap-1.5">
-                                                    <button
+                                                    {canManage && (<button
                                                         type="button"
                                                         onClick={() => {
                                                             setPresetStockForModal(item);
-                                                            setPresetTypeForModal('IN');
-                                                            setIsTransactionOpen(true);
-                                                        }}
-                                                        className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 transition"
-                                                    >
-                                                        + Masuk
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => {
-                                                            setPresetStockForModal(item);
-                                                            setPresetTypeForModal('OUT');
                                                             setIsTransactionOpen(true);
                                                         }}
                                                         className="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-700 hover:bg-rose-100 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200 dark:border-rose-800 transition"
                                                     >
                                                         - Keluar
-                                                    </button>
+                                                    </button>)}
                                                 </div>
                                             </div>
                                         );
@@ -652,7 +633,7 @@ export default function PurchasingMaterialsIndex({
                             }}
                             searchValue={search}
                             searchPlaceholder="Cari SPK, nama, operator..."
-                            exportFileName={`Log_Material_${new Date().toISOString().slice(0, 10)}`}
+                            exportFileName={`Log_Material_${toDateInput()}`}
                             emptyMessage="Belum ada catatan transaksi material pada periode ini."
                             filterSlot={
                                 <div className="flex flex-wrap items-center gap-2">
@@ -682,35 +663,27 @@ export default function PurchasingMaterialsIndex({
                 activeTab={active_tab}
             />
 
-            {/* Modal Catat Transaksi In/Out (Single Item) */}
+            {/* Modal Catat Pemakaian (1 Item) */}
             <RecordTransactionModal
                 isOpen={isTransactionOpen}
                 onClose={() => {
                     setIsTransactionOpen(false);
                     setPresetStockForModal(null);
-                    setPresetTypeForModal(null);
                 }}
                 stocks={stocks}
                 allStocks={all_stocks}
-                purchaseOrders={purchase_orders}
                 presetStock={presetStockForModal}
-                presetType={presetTypeForModal}
-                onOpenBulk={(type) => handleOpenBulk(type || 'OUT')}
-                activeTab={active_tab}
+                onOpenBulk={() => setIsBulkOpen(true)}
                 locations={locations}
-                departments={departments}
                 divisions={divisions}
             />
 
-            {/* Modal Catat Transaksi Massal (Bulk Inbound & Outbound) */}
+            {/* Modal Catat Transaksi Massal (Bulk Keluar) */}
             <BulkTransactionModal
                 isOpen={isBulkOpen}
                 onClose={() => setIsBulkOpen(false)}
                 allStocks={all_stocks}
-                purchaseOrders={purchase_orders}
-                initialType={bulkInitialType}
                 locations={locations}
-                departments={departments}
                 divisions={divisions}
             />
         </AppLayout>

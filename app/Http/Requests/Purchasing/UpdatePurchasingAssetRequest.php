@@ -26,7 +26,7 @@ class UpdatePurchasingAssetRequest extends FormRequest
             'removed_product_photos' => ['nullable', 'array'],
             'removed_product_photos.*' => ['string'],
             'receipt_photo' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:5120'],
-            'location_id' => ['nullable', 'integer'],
+            'location_id' => ['nullable', 'exists:purchasing_master_options,id'],
             'pic_employee_id' => ['nullable', 'exists:hcm_employees,id'],
             'unit' => ['nullable', 'string', 'max:50'],
             'notes' => ['nullable', 'string', 'max:1000'],

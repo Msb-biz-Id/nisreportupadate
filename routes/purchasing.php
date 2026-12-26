@@ -11,7 +11,7 @@ Route::prefix('purchasing')->name('purchasing.')->group(function () {
     // Dashboard & 5-Tier Alert Center
     Route::get('/dashboard', [\App\Http\Controllers\Purchasing\PurchasingDashboardController::class, 'index'])->name('dashboard');
 
-    // Pembelian Operasional (Opex/Capex) & Double Sign-Off
+    // Pembelian Operasional (Opex/Capex)
     Route::prefix('orders')->name('orders.')->group(function () {
         Route::get('/history-search', [\App\Http\Controllers\Purchasing\PurchasingOrderController::class, 'history'])->name('history');
         Route::get('/', [\App\Http\Controllers\Purchasing\PurchasingOrderController::class, 'index'])->name('index');
@@ -21,14 +21,16 @@ Route::prefix('purchasing')->name('purchasing.')->group(function () {
         Route::get('/{order}/edit', [\App\Http\Controllers\Purchasing\PurchasingOrderController::class, 'edit'])->name('edit');
         Route::match(['put', 'post'], '/{order}', [\App\Http\Controllers\Purchasing\PurchasingOrderController::class, 'update'])->name('update');
         Route::delete('/{order}', [\App\Http\Controllers\Purchasing\PurchasingOrderController::class, 'destroy'])->name('destroy');
-        Route::post('/{order}/approve', [\App\Http\Controllers\Purchasing\PurchasingOrderController::class, 'approve'])->name('approve');
+        Route::post('/{order}/pic-approval', [\App\Http\Controllers\Purchasing\PurchasingOrderController::class, 'picApproval'])->name('pic-approval');
         Route::post('/{order}/payment-terms', [\App\Http\Controllers\Purchasing\PurchasingPaymentController::class, 'storeTerms'])->name('terms.store');
         Route::post('/{order}/disburse', [\App\Http\Controllers\Purchasing\PurchasingOrderController::class, 'disburse'])->name('disburse');
         Route::post('/{order}/realize', [\App\Http\Controllers\Purchasing\PurchasingOrderController::class, 'realize'])->name('realize');
+        Route::post('/{order}/receipts', [\App\Http\Controllers\Purchasing\PurchasingReceiptController::class, 'store'])->name('receipts.store');
+        Route::delete('/{order}/receipts/{receipt}', [\App\Http\Controllers\Purchasing\PurchasingReceiptController::class, 'destroy'])->name('receipts.destroy');
         Route::post('/{order}/settle', [\App\Http\Controllers\Purchasing\PurchasingOrderController::class, 'settle'])->name('settle');
     });
 
-    // Pencairan Termin Pembayaran (TOP) oleh Keuangan
+    // Pencairan Termin Pembayaran (TOP)
     Route::post('/payments/{payment}/pay', [\App\Http\Controllers\Purchasing\PurchasingPaymentController::class, 'pay'])->name('payments.pay');
 
     // Master Data & Dropdowns Dinamis (Dikelola penuh via tabel purchasing_master_options)

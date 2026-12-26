@@ -505,7 +505,7 @@ class HcmMasterDataSeeder extends Seeder
             ],
             'hcm_payroll' => [
                 'cutoff_day' => '25',
-                'auto_send_slip_email' => '1',
+                'auto_send_slip_email' => '0',
                 'slip_email_delay_minutes' => '60',
                 'send_salary_slip_email' => '1',
                 'send_meal_slip_email' => '1',

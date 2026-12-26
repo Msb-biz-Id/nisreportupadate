@@ -20,6 +20,7 @@ import {
     Upload,
     Eye,
 } from 'lucide-react';
+import { useCan } from '@/lib/permissions';
 import AppLayout from '@/Layouts/AppLayout';
 import UniversalDocumentViewer from '@/Components/Hcm/UniversalDocumentViewer';
 import { Card, CardContent } from '@/Components/ui/card';
@@ -46,6 +47,7 @@ export default function LeavesIndex({
     employees,
     leaveTypes,
 }) {
+    const canManage = useCan('hcm.manage-attendance');
     // State Filter
     const [status, setStatus] = useState(filters.status || 'all');
     const [leaveType, setLeaveType] = useState(filters.leave_type || 'all');
@@ -311,7 +313,7 @@ export default function LeavesIndex({
                         <div className="flex items-center justify-center gap-1">
                             {req.status === 'PENDING_REVIEW' ? (
                                 <>
-                                    <Button
+                                    {canManage && (<Button
                                         size="sm"
                                         onClick={() => handleApprove(req)}
                                         className="h-7 px-2 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
@@ -319,8 +321,8 @@ export default function LeavesIndex({
                                     >
                                         <Check className="h-3 w-3" />
                                         Setujui
-                                    </Button>
-                                    <Button
+                                    </Button>)}
+                                    {canManage && (<Button
                                         size="sm"
                                         variant="outline"
                                         onClick={() => openRejectModal(req)}
@@ -329,12 +331,12 @@ export default function LeavesIndex({
                                     >
                                         <X className="h-3 w-3" />
                                         Tolak
-                                    </Button>
+                                    </Button>)}
                                 </>
                             ) : (
                                 <span className="text-[11px] text-zinc-400 italic">Selesai Ditinjau</span>
                             )}
-                            <Button
+                            {canManage && (<Button
                                 size="sm"
                                 variant="ghost"
                                 onClick={() => handleDelete(req)}
@@ -342,7 +344,7 @@ export default function LeavesIndex({
                                 title="Hapus permohonan"
                             >
                                 <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
+                            </Button>)}
                         </div>
                     );
                 },
@@ -374,14 +376,14 @@ export default function LeavesIndex({
                         Manajemen pengajuan cuti tahunan, izin sakit, dinas luar, dan persetujuan atasan.
                     </p>
 
-                    <Button
+                    {canManage && (<Button
                         onClick={() => setIsCreateModalOpen(true)}
                         size="sm"
                         className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs gap-1.5 shadow-xs w-full sm:w-auto"
                     >
                         <Plus className="h-3.5 w-3.5" />
                         <span>Ajukan Cuti / Izin Baru</span>
-                    </Button>
+                    </Button>)}
                 </div>
                 {/* 1. Baris Metrik Ringkasan */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -562,7 +564,7 @@ export default function LeavesIndex({
                             </Label>
                             <Input
                                 type="file"
-                                accept=".pdf,.png,.jpg,.jpeg"
+                                accept=".pdf,.png,.jpg,.jpeg,.webp"
                                 onChange={(e) => {
                                     if (e.target.files && e.target.files[0]) {
                                         createForm.setData('attachment_file', e.target.files[0]);

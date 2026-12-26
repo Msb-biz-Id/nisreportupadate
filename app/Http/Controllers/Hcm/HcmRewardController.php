@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Hcm;
 
+use App\Support\HcmAccess;
 use App\Http\Controllers\Controller;
 use App\Exports\HcmRewardExport;
 use App\Models\Hcm\HcmEmployee;
@@ -24,7 +25,7 @@ class HcmRewardController extends Controller
      */
     public function index(Request $request): Response
     {
-        Gate::authorize('hcm.manage-rewards');
+        HcmAccess::authorizeView('rewards');
 
         $statusFilter = $request->query('status', 'all');
         $yearFilter = $request->query('year', 'all');
@@ -95,7 +96,7 @@ class HcmRewardController extends Controller
      */
     public function exportExcel(Request $request): BinaryFileResponse
     {
-        Gate::authorize('hcm.manage-rewards');
+        HcmAccess::authorizeExport('rewards');
 
         $statusFilter = $request->query('status', 'all');
         $yearFilter = $request->query('year', 'all');

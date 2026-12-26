@@ -23,6 +23,7 @@ import {
     Filter,
     RotateCcw,
 } from 'lucide-react';
+import { useCan } from '@/lib/permissions';
 import AppLayout from '@/Layouts/AppLayout';
 import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
@@ -48,6 +49,8 @@ export default function OvertimeIndex({
     rates,
     metrics,
 }) {
+    const canManage = useCan('hcm.manage-overtime');
+    const canSettings = useCan('hcm.manage-settings');
     const [status, setStatus] = useState(filters.status || 'all');
     const [search, setSearch] = useState(filters.search || '');
     const [month, setMonth] = useState(filters.month || 'all');
@@ -155,7 +158,7 @@ export default function OvertimeIndex({
     const statusOptions = [
         { value: 'all', label: 'Semua Status Batch' },
         { value: 'DRAFT', label: 'Draf (Sedang Disusun HCM)' },
-        { value: 'APPROVED_BY_HCM', label: 'Menunggu Bayar Keuangan' },
+        { value: 'APPROVED_BY_HCM', label: 'Belum Dibayar' },
         { value: 'PAID_COMPLETED', label: 'Selesai Dibayarkan' },
     ];
 
@@ -192,7 +195,7 @@ export default function OvertimeIndex({
             icon: Unlock,
         },
         APPROVED_BY_HCM: {
-            label: 'Menunggu Sign Keuangan',
+            label: 'Belum Dibayar',
             class: 'bg-amber-500/10 text-amber-600 border-amber-300 dark:border-amber-800',
             icon: ShieldCheck,
         },
@@ -270,7 +273,7 @@ export default function OvertimeIndex({
             accessorKey: 'status',
             size: 160,
             minSize: 150,
-            header: ({ column }) => <DataTableColumnHeader column={column} title="Status Sign-Off" className="justify-center" />,
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Status" className="justify-center" />,
             cell: ({ row }) => {
                 const b = row.original;
                 const badgeConfig = STATUS_BADGES[b.status] || STATUS_BADGES.DRAFT;
@@ -316,7 +319,7 @@ export default function OvertimeIndex({
                             <span>Lihat</span>
                         </Link>
                         {isDraft && (
-                            <Button
+                            canManage && (<Button
                                 size="sm"
                                 variant="outline"
                                 onClick={() => openEditModal(b)}
@@ -324,10 +327,10 @@ export default function OvertimeIndex({
                                 title="Edit Batch"
                             >
                                 <Pencil className="h-3.5 w-3.5" />
-                            </Button>
+                            </Button>)
                         )}
                         {isDraft && (
-                            <Button
+                            canManage && (<Button
                                 size="sm"
                                 variant="outline"
                                 onClick={() => setDeleteBatchModal({ isOpen: true, batch: b })}
@@ -335,7 +338,7 @@ export default function OvertimeIndex({
                                 title="Hapus Batch"
                             >
                                 <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
+                            </Button>)
                         )}
                     </div>
                 );
@@ -350,7 +353,7 @@ export default function OvertimeIndex({
                 <div className="flex items-center gap-2 min-w-0">
                     <Clock className="h-4 w-4 text-indigo-600 shrink-0" />
                     <span className="text-sm font-semibold truncate text-zinc-900 dark:text-zinc-100">
-                        Lembur Mingguan &amp; Double Sign-Off
+                        Lembur Mingguan
                     </span>
                 </div>
             }
@@ -361,10 +364,11 @@ export default function OvertimeIndex({
                 {/* Clean Top Action Bar */}
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        Kalkulasi upah lembur reguler &amp; akhir pekan dengan validasi ganda HCM &amp; Keuangan.
+                        Kalkulasi upah lembur reguler &amp; akhir pekan dengan persetujuan HCM.
                     </p>
 
                     <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                        {canSettings && (
                         <Link
                             href={route('hcm.settings.index')}
                             className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-zinc-200 rounded-lg hover:bg-zinc-50 dark:bg-zinc-800 dark:text-zinc-200 dark:border-zinc-700 dark:hover:bg-zinc-750 transition shadow-xs w-full sm:w-auto"
@@ -372,15 +376,16 @@ export default function OvertimeIndex({
                             <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-600" />
                             <span>Pengaturan Tarif HCM</span>
                         </Link>
+                        )}
 
-                        <Button
+                        {canManage && (<Button
                             onClick={() => setIsCreateBatchModalOpen(true)}
                             size="sm"
                             className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs gap-1.5 shadow-xs w-full sm:w-auto"
                         >
                             <Plus className="h-3.5 w-3.5" />
                             <span>Buat Batch Mingguan</span>
-                        </Button>
+                        </Button>)}
                     </div>
                 </div>
 
@@ -394,9 +399,9 @@ export default function OvertimeIndex({
                     </Card>
 
                     <Card className="border border-amber-200/80 dark:border-amber-900/40 bg-amber-50/30 dark:bg-amber-950/20 shadow-sm p-4">
-                        <span className="text-xs text-amber-600 dark:text-amber-400 font-medium uppercase tracking-wider">Menunggu Bayar Keuangan</span>
+                        <span className="text-xs text-amber-600 dark:text-amber-400 font-medium uppercase tracking-wider">Belum Dibayar</span>
                         <div className="text-2xl font-bold text-amber-700 dark:text-amber-300 mt-1 font-mono">
-                            {metrics.pending_finance_sign || 0} Batch
+                            {metrics.pending_payment || 0} Batch
                         </div>
                     </Card>
 
@@ -434,9 +439,11 @@ export default function OvertimeIndex({
                                 <Landmark className="h-3.5 w-3.5" />
                                 <span>COA Akuntansi: <strong className="font-mono text-zinc-700 dark:text-zinc-300">{rates.coa_code}</strong></span>
                             </div>
+                            {canSettings && (
                             <Link href={route('hcm.settings.index')} className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-medium ml-1">
                                 Kelola Tarif &rarr;
                             </Link>
+                            )}
                         </div>
                     </div>
                 </Card>

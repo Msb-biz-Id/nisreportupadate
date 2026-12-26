@@ -2,26 +2,9 @@ import { Head, router, useForm } from '@inertiajs/react';
 import { useState, useMemo } from 'react';
 import { DataTable } from '@/Components/DataTable/DataTable';
 import { DataTableColumnHeader } from '@/Components/DataTable/DataTableColumnHeader';
-import {
-    Building2,
-    Plus,
-    Search,
-    Pencil,
-    Trash2,
-    Users,
-    Phone,
-    Mail,
-    Star,
-    MessageCircle,
-    Check,
-    X,
-    CreditCard,
-    ShieldAlert,
-    ExternalLink,
-    Briefcase,
-} from 'lucide-react';
+import { Building2, Plus, Pencil, Trash2, Users, Star, MessageCircle, CreditCard, ShieldAlert } from 'lucide-react';
+import { useCan } from '@/lib/permissions';
 import AppLayout from '@/Layouts/AppLayout';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
@@ -43,14 +26,17 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/Components/ui/select';
+import VendorBankAccountsField from './Components/VendorBankAccountsField';
 import VendorContactDrawer from './Components/VendorContactDrawer';
 
 export default function PurchasingVendorsIndex({
     vendors = { data: [] },
     vendorCategories = [],
     itemCategories = [],
+    multipleBankAccounts = true,
     filters = {},
 }) {
+    const canManage = useCan('purchasing.manage-vendors');
     const [search, setSearch] = useState(filters.search || '');
     const [categoryFilter, setCategoryFilter] = useState(filters.category || 'all');
     const [statusFilter, setStatusFilter] = useState(filters.status || 'all');
@@ -73,9 +59,7 @@ export default function PurchasingVendorsIndex({
         item_name: '',
         specification: '',
         address: '',
-        bank_name: '',
-        bank_account_no: '',
-        bank_account_holder: '',
+        bank_accounts: [],
         default_top_days: 0,
         is_active: true,
         notes: '',
@@ -91,19 +75,6 @@ export default function PurchasingVendorsIndex({
         ],
     });
 
-    function handleFilterSubmit(e) {
-        e.preventDefault();
-        router.get(
-            route('purchasing.vendors.index'),
-            {
-                search,
-                category: categoryFilter === 'all' ? '' : categoryFilter,
-                status: statusFilter === 'all' ? '' : statusFilter,
-            },
-            { preserveState: true, replace: true }
-        );
-    }
-
     function openCreateModal() {
         setEditingVendor(null);
         form.reset();
@@ -114,9 +85,7 @@ export default function PurchasingVendorsIndex({
             item_name: '',
             specification: '',
             address: '',
-            bank_name: '',
-            bank_account_no: '',
-            bank_account_holder: '',
+            bank_accounts: [{ bank_name: '', account_no: '', account_holder: '', is_primary: true }],
             default_top_days: 0,
             is_active: true,
             notes: '',
@@ -144,9 +113,13 @@ export default function PurchasingVendorsIndex({
             item_name: vendor.item_name || '',
             specification: vendor.specification || '',
             address: vendor.address || '',
-            bank_name: vendor.bank_name || '',
-            bank_account_no: vendor.bank_account_no || '',
-            bank_account_holder: vendor.bank_account_holder || '',
+            bank_accounts: (vendor.bank_accounts || []).map((a) => ({
+                id: a.id,
+                bank_name: a.bank_name || '',
+                account_no: a.account_no || '',
+                account_holder: a.account_holder || '',
+                is_primary: Boolean(a.is_primary),
+            })),
             default_top_days: vendor.default_top_days || 0,
             is_active: Boolean(vendor.is_active),
             notes: vendor.notes || '',
@@ -296,12 +269,14 @@ export default function PurchasingVendorsIndex({
                 return (
                     <div className="min-w-[180px]">
                         <div className="font-medium text-xs text-foreground">{item.name}</div>
-                        {item.bank_name && (
-                            <div className="text-[11px] text-muted-foreground flex items-center gap-1 mt-0.5">
-                                <CreditCard className="h-3 w-3 shrink-0" />
-                                <span className="truncate">{item.bank_name}: {item.bank_account_no} (a.n {item.bank_account_holder})</span>
+                        {(item.bank_accounts || []).map((a) => (
+                            <div key={a.id} className="text-[11px] text-muted-foreground flex items-center gap-1 mt-0.5">
+                                <CreditCard className={`h-3 w-3 shrink-0 ${a.is_primary ? 'text-emerald-600' : ''}`} />
+                                <span className="truncate" title={a.is_primary ? 'Rekening utama' : undefined}>
+                                    {a.bank_name}: {a.account_no}{a.account_holder && ` (a.n ${a.account_holder})`}
+                                </span>
                             </div>
-                        )}
+                        ))}
                     </div>
                 );
             },
@@ -426,7 +401,7 @@ export default function PurchasingVendorsIndex({
                             <Users className="h-3.5 w-3.5" />
                             <span>{item.contacts?.length || 0} PIC</span>
                         </Button>
-                        <Button
+                        {canManage && (<Button
                             variant="ghost"
                             size="icon"
                             className="h-7 w-7 text-muted-foreground hover:text-foreground"
@@ -434,8 +409,8 @@ export default function PurchasingVendorsIndex({
                             title="Edit Supplier"
                         >
                             <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
+                        </Button>)}
+                        {canManage && (<Button
                             variant="ghost"
                             size="icon"
                             className="h-7 w-7 text-muted-foreground hover:text-destructive"
@@ -443,7 +418,7 @@ export default function PurchasingVendorsIndex({
                             title="Hapus Supplier"
                         >
                             <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                        </Button>)}
                     </div>
                 );
             },
@@ -471,13 +446,13 @@ export default function PurchasingVendorsIndex({
                         </p>
                     </div>
 
-                    <Button
+                    {canManage && (<Button
                         onClick={openCreateModal}
                         className="bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
                     >
                         <Plus className="mr-1.5 h-4 w-4" />
                         Tambah Supplier
-                    </Button>
+                    </Button>)}
                 </div>
 
                 {/* TanStack Table v9 - Direktori Supplier */}
@@ -636,35 +611,12 @@ export default function PurchasingVendorsIndex({
                             <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground border-b pb-1">
                                 2. Rekening Pembayaran & Syarat Termin
                             </h3>
-                            <div className="grid grid-cols-3 gap-3">
-                                <div className="space-y-1">
-                                    <Label className="text-xs">Nama Bank</Label>
-                                    <Input
-                                        value={form.data.bank_name}
-                                        onChange={(e) => form.setData('bank_name', e.target.value)}
-                                        placeholder="BCA, Mandiri, BRI"
-                                        className="h-8 text-xs"
-                                    />
-                                </div>
-                                <div className="space-y-1">
-                                    <Label className="text-xs">Nomor Rekening</Label>
-                                    <Input
-                                        value={form.data.bank_account_no}
-                                        onChange={(e) => form.setData('bank_account_no', e.target.value)}
-                                        placeholder="1234567890"
-                                        className="h-8 text-xs font-mono"
-                                    />
-                                </div>
-                                <div className="space-y-1">
-                                    <Label className="text-xs">Atas Nama Rekening</Label>
-                                    <Input
-                                        value={form.data.bank_account_holder}
-                                        onChange={(e) => form.setData('bank_account_holder', e.target.value)}
-                                        placeholder="PT Sumber Makmur"
-                                        className="h-8 text-xs"
-                                    />
-                                </div>
-                            </div>
+                            <VendorBankAccountsField
+                                accounts={form.data.bank_accounts}
+                                multiple={multipleBankAccounts}
+                                errors={form.errors}
+                                onChange={(next) => form.setData('bank_accounts', next)}
+                            />
 
                             <div className="grid grid-cols-2 gap-3 items-center">
                                 <div className="space-y-1">
@@ -751,6 +703,9 @@ export default function PurchasingVendorsIndex({
                                                     onChange={(e) => updateContactField(idx, 'pic_name', e.target.value)}
                                                     className="h-7 text-xs"
                                                 />
+                                                {form.errors[`contacts.${idx}.pic_name`] && (
+                                                    <p className="mt-0.5 text-[10px] text-destructive">{form.errors[`contacts.${idx}.pic_name`]}</p>
+                                                )}
                                             </div>
                                             <div>
                                                 <Input
@@ -770,6 +725,9 @@ export default function PurchasingVendorsIndex({
                                                     onChange={(e) => updateContactField(idx, 'phone', e.target.value)}
                                                     className="h-7 text-xs font-mono"
                                                 />
+                                                {form.errors[`contacts.${idx}.phone`] && (
+                                                    <p className="mt-0.5 text-[10px] text-destructive">{form.errors[`contacts.${idx}.phone`]}</p>
+                                                )}
                                             </div>
                                             <div>
                                                 <Input
@@ -779,6 +737,9 @@ export default function PurchasingVendorsIndex({
                                                     onChange={(e) => updateContactField(idx, 'email', e.target.value)}
                                                     className="h-7 text-xs"
                                                 />
+                                                {form.errors[`contacts.${idx}.email`] && (
+                                                    <p className="mt-0.5 text-[10px] text-destructive">{form.errors[`contacts.${idx}.email`]}</p>
+                                                )}
                                             </div>
                                         </div>
                                     </div>

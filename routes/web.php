@@ -327,7 +327,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('/', [\App\Http\Controllers\Hcm\HcmPayrollController::class, 'store'])->name('store');
             Route::get('/{payroll}', [\App\Http\Controllers\Hcm\HcmPayrollController::class, 'show'])->name('show');
             Route::post('/{payroll}/sign-hcm', [\App\Http\Controllers\Hcm\HcmPayrollController::class, 'signHcm'])->name('sign-hcm');
-            Route::post('/{payroll}/sign-finance', [\App\Http\Controllers\Hcm\HcmPayrollController::class, 'signFinance'])->name('sign-finance');
+            Route::post('/{payroll}/mark-paid', [\App\Http\Controllers\Hcm\HcmPayrollController::class, 'markPaid'])->name('mark-paid');
             Route::delete('/{payroll}', [\App\Http\Controllers\Hcm\HcmPayrollController::class, 'destroy'])->name('destroy');
 
             // Ekspor Finansial Excel & PDF Resmi (Fase 5)
@@ -376,7 +376,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::delete('/{leaveRequest}', [\App\Http\Controllers\Hcm\HcmLeaveRequestController::class, 'destroy'])->name('destroy');
         });
 
-        // Lembur Mingguan & Double Sign-Off Payout
+        // Lembur Mingguan
         Route::prefix('overtime')->name('overtime.')->group(function () {
             Route::get('/', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'index'])->name('index');
             Route::post('/batches', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'storeBatch'])->name('batches.store');
@@ -387,8 +387,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::put('/batches/{batch}/items/{overtime}', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'updateOvertimeItem'])->name('items.update');
             Route::delete('/batches/{batch}/items/{overtime}', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'destroyOvertimeItem'])->name('items.destroy');
             Route::post('/batches/{batch}/sign-hcm', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'signHcm'])->name('sign-hcm');
-            Route::post('/batches/{batch}/start-finance', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'startFinance'])->name('start-finance');
-            Route::post('/batches/{batch}/sign-finance', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'signFinance'])->name('sign-finance');
+            Route::post('/batches/{batch}/mark-paid', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'markPaid'])->name('mark-paid');
             Route::post('/settings', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'updateSettings'])->name('settings.update');
             // PDF
             Route::get('/batches/{batch}/pdf', [\App\Http\Controllers\Hcm\HcmPdfController::class, 'overtimeVoucher'])->name('pdf');
@@ -396,14 +395,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/batches/{batch}/excel', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'exportBatchExcel'])->name('export');
         });
 
-        // Uang Makan Bulanan & Double Sign-Off
+        // Uang Makan Bulanan
         Route::prefix('meal-allowance')->name('meal-allowance.')->group(function () {
             Route::get('/', [\App\Http\Controllers\Hcm\HcmMealAllowanceController::class, 'index'])->name('index');
             Route::post('/generate', [\App\Http\Controllers\Hcm\HcmMealAllowanceController::class, 'generateBatch'])->name('generate');
             Route::get('/batches/{batch}', [\App\Http\Controllers\Hcm\HcmMealAllowanceController::class, 'show'])->name('show');
             Route::post('/batches/{batch}/sign-hcm', [\App\Http\Controllers\Hcm\HcmMealAllowanceController::class, 'signHcm'])->name('sign-hcm');
-            Route::post('/batches/{batch}/start-finance', [\App\Http\Controllers\Hcm\HcmMealAllowanceController::class, 'startFinance'])->name('start-finance');
-            Route::post('/batches/{batch}/sign-finance', [\App\Http\Controllers\Hcm\HcmMealAllowanceController::class, 'signFinance'])->name('sign-finance');
+            Route::post('/batches/{batch}/mark-paid', [\App\Http\Controllers\Hcm\HcmMealAllowanceController::class, 'markPaid'])->name('mark-paid');
             Route::post('/settings', [\App\Http\Controllers\Hcm\HcmMealAllowanceController::class, 'updateSettings'])->name('settings.update');
             // PDF
             Route::get('/batches/{batch}/pdf', [\App\Http\Controllers\Hcm\HcmPdfController::class, 'mealAllowanceReport'])->name('pdf');
@@ -485,8 +483,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('/overtime', [\App\Http\Controllers\Hcm\HcmSettingController::class, 'updateOvertime'])->name('overtime.update');
             Route::post('/meal-allowance', [\App\Http\Controllers\Hcm\HcmSettingController::class, 'updateMealAllowance'])->name('meal-allowance.update');
             Route::post('/payroll', [\App\Http\Controllers\Hcm\HcmSettingController::class, 'updatePayroll'])->name('payroll.update');
-            Route::post('/storage', [\App\Http\Controllers\Hcm\HcmSettingController::class, 'updateStorage'])->name('storage.update');
-            Route::post('/storage/test-connection', [\App\Http\Controllers\Hcm\HcmSettingController::class, 'testStorageConnection'])->name('storage.test-connection');
         });
     });
 

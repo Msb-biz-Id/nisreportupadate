@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Hcm;
 
+use App\Support\HcmAccess;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Hcm\HcmRecruitmentController;
 use App\Models\Hcm\HcmEmployee;
@@ -50,7 +51,7 @@ class HcmPdfController extends Controller
                 'isRemoteEnabled' => false,
                 'defaultFont' => 'sans-serif',
                 'dpi' => 96,
-            ]);
+            ], true);
 
         $typePrefix = $employee->is_intern ? 'Buku-Riwayat-Magang-' : 'Buku-Riwayat-Karyawan-';
         $filename = $typePrefix . str($employee->name)->slug() . '-' . now()->format('Ymd') . '.pdf';
@@ -70,7 +71,7 @@ class HcmPdfController extends Controller
      */
     public function overtimeVoucher(Request $request, HcmOvertimeBatch $batch): Response
     {
-        Gate::authorize('hcm.manage-overtime');
+        HcmAccess::authorizeExport('overtime');
 
         $batch->load([
             'overtimes.employee:id,name,department,division,employee_code',
@@ -87,7 +88,7 @@ class HcmPdfController extends Controller
                 'isRemoteEnabled' => false,
                 'defaultFont' => 'sans-serif',
                 'dpi' => 96,
-            ]);
+            ], true);
 
         $filename = 'Voucher-Lembur-' . $batch->batch_code . '-' . now()->format('Ymd') . '.pdf';
 
@@ -106,7 +107,7 @@ class HcmPdfController extends Controller
      */
     public function mealAllowanceReport(Request $request, HcmMealAllowanceBatch $batch): Response
     {
-        Gate::authorize('hcm.manage-meal-allowance');
+        HcmAccess::authorizeExport('meal-allowance');
 
         $batch->load([
             'items.employee:id,name,department,division,employee_code',
@@ -123,7 +124,7 @@ class HcmPdfController extends Controller
                 'isRemoteEnabled' => false,
                 'defaultFont' => 'sans-serif',
                 'dpi' => 96,
-            ]);
+            ], true);
 
         $filename = 'Rekapitulasi-Uang-Makan-' . $batch->batch_code . '-' . now()->format('Ymd') . '.pdf';
 
@@ -155,7 +156,7 @@ class HcmPdfController extends Controller
                 'isRemoteEnabled' => false,
                 'defaultFont' => 'sans-serif',
                 'dpi' => 96,
-            ]);
+            ], true);
 
         $filename = 'Surat-Keterangan-Pengalaman-Kerja-' . str($employee->name)->slug() . '-' . now()->format('Ymd') . '.pdf';
 
@@ -204,7 +205,7 @@ class HcmPdfController extends Controller
                 'isRemoteEnabled' => false,
                 'defaultFont' => 'sans-serif',
                 'dpi' => 96,
-            ]);
+            ], true);
 
         $scope = $selectedJob ? str($selectedJob->title)->slug() : 'Semua-Loker';
         $filename = 'Laporan-Rekrutmen-' . $scope . '-' . now()->format('Ymd') . '.pdf';
@@ -236,7 +237,7 @@ class HcmPdfController extends Controller
                 'isRemoteEnabled' => false,
                 'defaultFont' => 'sans-serif',
                 'dpi' => 96,
-            ]);
+            ], true);
 
         $filename = 'Profil-Pelamar-' . $applicant->applicant_code . '-' . now()->format('Ymd') . '.pdf';
 
@@ -255,7 +256,7 @@ class HcmPdfController extends Controller
      */
     public function payrollSlip(Request $request, HcmPayrollItem $item): Response
     {
-        Gate::authorize('hcm.manage-compensation');
+        HcmAccess::authorizeExport('compensation');
 
         $item->load([
             'payroll.hcmSigner:id,name',
@@ -283,7 +284,7 @@ class HcmPdfController extends Controller
                 'isRemoteEnabled' => false,
                 'defaultFont' => 'sans-serif',
                 'dpi' => 96,
-            ]);
+            ], true);
 
         $empSlug = str($employee?->name ?? 'karyawan')->slug();
         $filename = "Slip-Gaji-{$payroll->period_code}-{$empSlug}.pdf";
@@ -328,7 +329,7 @@ class HcmPdfController extends Controller
                 'isRemoteEnabled' => false,
                 'defaultFont' => 'sans-serif',
                 'dpi' => 96,
-            ]);
+            ], true);
 
         $empSlug = str($employee?->name ?? 'karyawan')->slug();
         $filename = "Verifikasi-Slip-Gaji-{$payroll->period_code}-{$empSlug}.pdf";
@@ -341,7 +342,7 @@ class HcmPdfController extends Controller
      */
     public function payrollBatchSummaryPdf(Request $request, HcmPayroll $payroll): Response
     {
-        Gate::authorize('hcm.manage-compensation');
+        HcmAccess::authorizeExport('compensation');
 
         $payroll->load([
             'creator:id,name',
@@ -401,7 +402,7 @@ class HcmPdfController extends Controller
                 'isRemoteEnabled' => false,
                 'defaultFont' => 'sans-serif',
                 'dpi' => 96,
-            ]);
+            ], true);
 
         $filename = "Rekap-Payroll-{$payroll->period_code}-" . now()->format('Ymd') . '.pdf';
 
@@ -419,7 +420,7 @@ class HcmPdfController extends Controller
      */
     public function mealAllowanceSlip(Request $request, HcmMealAllowanceItem $item): Response
     {
-        Gate::authorize('hcm.manage-meal-allowance');
+        HcmAccess::authorizeExport('meal-allowance');
 
         $pdf = self::generateMealSlipPdf($item);
         $empSlug = str($item->employee?->name ?? 'karyawan')->slug();
@@ -457,7 +458,7 @@ class HcmPdfController extends Controller
      */
     public function overtimeSlip(Request $request, HcmOvertimeBatch $batch, HcmEmployee $employee): Response
     {
-        Gate::authorize('hcm.manage-overtime');
+        HcmAccess::authorizeExport('overtime');
 
         $pdf = self::generateOvertimeSlipPdf($batch, $employee);
         $empSlug = str($employee->name)->slug();
@@ -515,7 +516,7 @@ class HcmPdfController extends Controller
                 'isRemoteEnabled' => false,
                 'defaultFont' => 'sans-serif',
                 'dpi' => 96,
-            ]);
+            ], true);
     }
 
     /**
@@ -553,7 +554,7 @@ class HcmPdfController extends Controller
                 'isRemoteEnabled' => false,
                 'defaultFont' => 'sans-serif',
                 'dpi' => 96,
-            ]);
+            ], true);
     }
 
     /**
@@ -587,6 +588,6 @@ class HcmPdfController extends Controller
                 'isRemoteEnabled' => false,
                 'defaultFont' => 'sans-serif',
                 'dpi' => 96,
-            ]);
+            ], true);
     }
 }

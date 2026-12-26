@@ -1,17 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { useForm, router } from '@inertiajs/react';
-import { 
-    X, 
-    Box, 
-    Cpu, 
-    User, 
-    Calendar, 
-    ShieldCheck, 
-    History, 
-    FileText, 
-    CheckCircle2, 
-    AlertTriangle, 
-    QrCode, 
+import {
+    X,
+    Box,
+    Cpu,
+    Calendar,
+    History,
+    FileText,
+    AlertTriangle,
+    QrCode,
     Building2,
     Save,
     ArrowRight,
@@ -22,9 +19,10 @@ import {
     Camera,
     Receipt,
     Eye,
-    Trash2
+    Trash2,
 } from 'lucide-react';
-import { formatDate, formatDateTime, formatRupiah } from '@/lib/utils';
+import { useCan } from '@/lib/permissions';
+import { formatDate, formatRupiah, toDateInput } from '@/lib/utils';
 import AssetPhotoPreviewModal from './AssetPhotoPreviewModal';
 
 export default function AssetDetailDrawer({ 
@@ -36,9 +34,12 @@ export default function AssetDetailDrawer({
     onOpenMutate,
     onOpenRetire 
 }) {
+    const canManage = useCan('purchasing.manage-assets');
+    const canMutate = useCan('purchasing.mutate-assets');
+    const canRetire = useCan('purchasing.retire-assets');
     if (!isOpen || !asset) return null;
 
-    const [activeTab, setActiveTab] = useState(asset.registration_stage === 'QUICK_REGISTERED' ? 'deep_reg' : 'overview');
+    const [activeTab, setActiveTab] = useState(canManage && asset.registration_stage === 'QUICK_REGISTERED' ? 'deep_reg' : 'overview');
     const [previewModal, setPreviewModal] = useState({ open: false, photos: [], index: 0, title: '' });
     const [newProductPreviews, setNewProductPreviews] = useState([]);
     const [newReceiptPreview, setNewReceiptPreview] = useState(null);
@@ -124,7 +125,6 @@ export default function AssetDetailDrawer({
 
     const handleDeepSubmit = (e) => {
         e.preventDefault();
-        setIsSavingDeep(true);
         router.post(
             route('purchasing.assets.update', asset.asset_code),
             {
@@ -134,6 +134,7 @@ export default function AssetDetailDrawer({
             {
                 forceFormData: true,
                 preserveScroll: true,
+                onStart: () => setIsSavingDeep(true),
                 onSuccess: () => {
                     newProductPreviews.forEach((p) => URL.revokeObjectURL(p.url));
                     if (newReceiptPreview?.url) URL.revokeObjectURL(newReceiptPreview.url);
@@ -150,7 +151,7 @@ export default function AssetDetailDrawer({
 
     const [isAddingMaintenance, setIsAddingMaintenance] = useState(false);
     const maintenanceForm = useForm({
-        maintenance_date: new Date().toISOString().split('T')[0],
+        maintenance_date: toDateInput(),
         service_type: 'Servis Berkala / Rutin',
         vendor_workshop: '',
         cost: '',
@@ -223,7 +224,7 @@ export default function AssetDetailDrawer({
                         Ringkasan
                     </button>
                     {asset.status !== 'RETIRED' && (
-                        <button
+                        canManage && (<button
                             onClick={() => setActiveTab('deep_reg')}
                             className={`py-3 px-4 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors ${
                                 activeTab === 'deep_reg'
@@ -236,7 +237,7 @@ export default function AssetDetailDrawer({
                             {asset.registration_stage === 'QUICK_REGISTERED' && (
                                 <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
                             )}
-                        </button>
+                        </button>)
                     )}
                     <button
                         onClick={() => setActiveTab('mutations')}
@@ -453,11 +454,11 @@ export default function AssetDetailDrawer({
                                 </div>
                             </div>
 
-                            {/* Informasi Finansial & Pengadaan PO */}
+                            {/* Informasi Finansial & Pengadaan RO */}
                             <div className="space-y-3">
                                 <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
                                     <DollarSign className="w-3.5 h-3.5" />
-                                    Informasi Finansial & Pengadaan PO
+                                    Informasi Finansial & Pengadaan RO
                                 </h3>
                                 <div className="p-4 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-800 grid grid-cols-2 gap-4">
                                     <div>
@@ -480,7 +481,7 @@ export default function AssetDetailDrawer({
                                         </p>
                                     </div>
                                     <div>
-                                        <span className="text-[11px] text-slate-400">Nomor Purchase Order:</span>
+                                        <span className="text-[11px] text-slate-400">Nomor Request Order:</span>
                                         {asset.order?.po_number ? (
                                             <a
                                                 href={route('purchasing.orders.show', asset.order.po_number)}
@@ -497,14 +498,14 @@ export default function AssetDetailDrawer({
                             </div>
 
                             {/* Tombol Aksi Mutasi & Retire */}
-                            {asset.status !== 'RETIRED' && (
+                            {asset.status !== 'RETIRED' && (canMutate || canRetire) && (
                                 <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
                                     <div>
                                         <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200">Aksi Inventaris</h4>
                                         <p className="text-[11px] text-slate-500">Pindahkan kepemilikan antar-departemen atau catat pelepasan aset.</p>
                                     </div>
                                     <div className="flex items-center gap-2">
-                                        <button
+                                        {canMutate && (<button
                                             onClick={() => {
                                                 onClose();
                                                 onOpenMutate(asset);
@@ -512,8 +513,8 @@ export default function AssetDetailDrawer({
                                             className="px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950 dark:text-indigo-300 dark:hover:bg-indigo-900 rounded-lg transition-colors border border-indigo-200 dark:border-indigo-800"
                                         >
                                             Mutasi Departemen
-                                        </button>
-                                        <button
+                                        </button>)}
+                                        {canRetire && (<button
                                             onClick={() => {
                                                 onClose();
                                                 onOpenRetire(asset);
@@ -521,7 +522,7 @@ export default function AssetDetailDrawer({
                                             className="px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 dark:bg-rose-950 dark:text-rose-300 dark:hover:bg-rose-900 rounded-lg transition-colors border border-rose-200 dark:border-rose-800"
                                         >
                                             Pensiunkan (Retire)
-                                        </button>
+                                        </button>)}
                                     </div>
                                 </div>
                             )}
@@ -862,13 +863,13 @@ export default function AssetDetailDrawer({
                                     Riwayat Servis, Perbaikan & Perawatan Fisik
                                 </h3>
                                 {asset.status !== 'RETIRED' && (
-                                    <button
+                                    canManage && (<button
                                         onClick={() => setIsAddingMaintenance(!isAddingMaintenance)}
                                         className="px-2.5 py-1 text-xs font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950 dark:text-indigo-300 rounded-lg flex items-center gap-1 border border-indigo-200 dark:border-indigo-800 transition-colors"
                                     >
                                         <Plus className="w-3.5 h-3.5" />
                                         {isAddingMaintenance ? 'Tutup Form' : 'Catat Servis Baru'}
-                                    </button>
+                                    </button>)
                                 )}
                             </div>
 

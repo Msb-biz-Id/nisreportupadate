@@ -133,7 +133,7 @@ class OrderController extends Controller
             $user->hasRole('admin_reseller')  => BrandContext::effectiveBrandIds($request),
             $user->hasRole('admin_brand') && ($filterBrandId === 'all' || empty($filterBrandId))
                 => $userBrandIds ?? $brandId,
-            default => $brandId,
+            default => BrandContext::queryScope($request),
         };
     }
 
@@ -366,13 +366,7 @@ class OrderController extends Controller
             ? null
             : $user->brands()->pluck('brands.id')->toArray();
 
-        $effectiveId = match(true) {
-            $user->hasRole(['admin_produksi', 'admin_keuangan']) => null,
-            $user->hasRole('admin_reseller')  => BrandContext::effectiveBrandIds($request),
-            $user->hasRole('admin_brand') && ($filterBrandId === 'all' || empty($filterBrandId))
-                => $userBrandIds ?? $brandId,
-            default => $brandId,
-        };
+        $effectiveId = $this->getEffectiveId($user, $filterBrandId, $userBrandIds, $brandId, $request);
 
         $statusPoCol = 'status_po';
         $ordersStatusPoCol = 'orders.status_po';

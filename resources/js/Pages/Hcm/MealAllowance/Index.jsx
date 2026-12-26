@@ -17,6 +17,7 @@ import {
     Sparkles,
     SlidersHorizontal,
 } from 'lucide-react';
+import { useCan } from '@/lib/permissions';
 import AppLayout from '@/Layouts/AppLayout';
 import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
@@ -40,6 +41,8 @@ export default function MealAllowanceIndex({
     settings,
     metrics,
 }) {
+    const canManage = useCan('hcm.manage-meal-allowance');
+    const canSettings = useCan('hcm.manage-settings');
     const [status, setStatus] = useState(filters.status || 'all');
     const [search, setSearch] = useState(filters.search || '');
 
@@ -90,7 +93,7 @@ export default function MealAllowanceIndex({
     const statusOptions = [
         { value: 'all', label: 'Semua Status Batch' },
         { value: 'DRAFT', label: 'Draf (Audit HCM)' },
-        { value: 'APPROVED_BY_HCM', label: 'Menunggu Bayar Keuangan' },
+        { value: 'APPROVED_BY_HCM', label: 'Belum Dibayar' },
         { value: 'PAID_COMPLETED', label: 'Selesai Dibayarkan' },
     ];
 
@@ -116,7 +119,7 @@ export default function MealAllowanceIndex({
             icon: Unlock,
         },
         APPROVED_BY_HCM: {
-            label: 'Menunggu Bayar Keuangan',
+            label: 'Belum Dibayar',
             class: 'bg-amber-500/10 text-amber-600 border-amber-300 dark:border-amber-800',
             icon: ShieldCheck,
         },
@@ -245,7 +248,7 @@ export default function MealAllowanceIndex({
                 <div className="flex items-center gap-2 min-w-0">
                     <UtensilsCrossed className="h-4 w-4 text-indigo-600 shrink-0" />
                     <span className="text-sm font-semibold truncate text-zinc-900 dark:text-zinc-100">
-                        Uang Makan Bulanan &amp; Double Sign-Off
+                        Uang Makan Bulanan
                     </span>
                 </div>
             }
@@ -256,10 +259,11 @@ export default function MealAllowanceIndex({
                 {/* Clean Top Action Bar */}
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        Kalkulasi uang makan otomatis, aturan penangguhan telat ≥ 4x (HOLD), dan double sign-off keuangan.
+                        Kalkulasi uang makan otomatis, aturan penangguhan telat ≥ 4x (HOLD), dan persetujuan HCM.
                     </p>
 
                     <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                        {canSettings && (
                         <Link
                             href={route('hcm.settings.index')}
                             className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 bg-white border border-zinc-200 rounded-lg hover:bg-zinc-50 dark:bg-zinc-800 dark:text-zinc-200 dark:border-zinc-700 dark:hover:bg-zinc-750 transition shadow-xs w-full sm:w-auto"
@@ -267,15 +271,16 @@ export default function MealAllowanceIndex({
                             <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-600" />
                             <span>Pengaturan Plafon HCM</span>
                         </Link>
+                        )}
 
-                        <Button
+                        {canManage && (<Button
                             onClick={() => setIsGenerateModalOpen(true)}
                             size="sm"
                             className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs gap-1.5 shadow-xs w-full sm:w-auto"
                         >
                             <Sparkles className="h-3.5 w-3.5" />
                             <span>Generate Rekap Bulanan</span>
-                        </Button>
+                        </Button>)}
                     </div>
                 </div>
                 {/* 1. Baris Metrik Ringkasan */}
@@ -288,9 +293,9 @@ export default function MealAllowanceIndex({
                     </Card>
 
                     <Card className="border border-amber-200/80 dark:border-amber-900/40 bg-amber-50/30 dark:bg-amber-950/20 shadow-sm p-4">
-                        <span className="text-xs text-amber-600 dark:text-amber-400 font-medium uppercase tracking-wider">Menunggu Bayar Keuangan</span>
+                        <span className="text-xs text-amber-600 dark:text-amber-400 font-medium uppercase tracking-wider">Belum Dibayar</span>
                         <div className="text-2xl font-bold text-amber-700 dark:text-amber-300 mt-1">
-                            {metrics.pending_finance || 0} Batch
+                            {metrics.pending_payment || 0} Batch
                         </div>
                     </Card>
 
@@ -331,9 +336,11 @@ export default function MealAllowanceIndex({
                                 <Landmark className="h-3.5 w-3.5" />
                                 <span>COA: <strong className="font-mono text-zinc-700 dark:text-zinc-300">{settings.coa_code}</strong></span>
                             </div>
+                            {canSettings && (
                             <Link href={route('hcm.settings.index')} className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-medium ml-1">
                                 Kelola Aturan &rarr;
                             </Link>
+                            )}
                         </div>
                     </div>
                 </Card>

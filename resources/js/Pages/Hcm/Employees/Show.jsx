@@ -2583,7 +2583,7 @@ export default function EmployeeShow({
                             </Label>
                             <Input
                                 type="file"
-                                accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+                                accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
                                 onChange={(e) => {
                                     if (e.target.files && e.target.files[0]) {
                                         contractForm.setData('file_contract', e.target.files[0]);

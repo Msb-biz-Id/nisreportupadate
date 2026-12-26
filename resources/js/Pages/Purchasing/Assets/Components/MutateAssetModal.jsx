@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import { toDateInput } from '@/lib/utils';
+import React from 'react';
 import { useForm } from '@inertiajs/react';
-import { X, ArrowRight, Building2, User, AlertCircle, Save } from 'lucide-react';
+import { X, Building2, AlertCircle, Save } from 'lucide-react';
 
 export default function MutateAssetModal({ 
     asset, 
@@ -19,7 +20,7 @@ export default function MutateAssetModal({
         to_position: '',
         to_pic_employee_id: '',
         to_location_id: asset.location_id || '',
-        mutation_date: new Date().toISOString().split('T')[0],
+        mutation_date: toDateInput(),
         notes: '',
     });
 

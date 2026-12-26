@@ -70,9 +70,10 @@ class WipeHcmPurchasingData extends Command
         ];
 
         $purchasingTables = [
-            'purchasing_payments' => 'Pembayaran PO Purchasing',
-            'purchasing_order_items' => 'Item Barang PO Purchasing',
-            'purchasing_orders' => 'Purchase Orders (PO)',
+            'purchasing_payments' => 'Pembayaran RO Purchasing',
+            'purchasing_order_items' => 'Item Barang RO Purchasing',
+            'purchasing_orders' => 'Request Order (RO)',
+            'purchasing_order_receipts' => 'Penerimaan Barang RO',
             'purchasing_material_usages' => 'Pemakaian Bahan Baku',
             'purchasing_material_stocks' => 'Stok Bahan Baku Masuk',
             'purchasing_asset_maintenances' => 'Pemeliharaan Aset',
@@ -84,6 +85,7 @@ class WipeHcmPurchasingData extends Command
 
         if ($withVendors) {
             $purchasingTables['purchasing_vendor_contacts'] = 'Kontak PIC Vendor';
+            $purchasingTables['purchasing_vendor_bank_accounts'] = 'Rekening Vendor';
             $purchasingTables['purchasing_vendors'] = 'Master Vendor / Rekanan';
         }
 
@@ -123,6 +125,7 @@ class WipeHcmPurchasingData extends Command
         if (!$withVendors) {
             $masterList['purchasing_vendors'] = 'Master Rekanan / Vendor Supplier (Aman)';
             $masterList['purchasing_vendor_contacts'] = 'Master Kontak Vendor (Aman)';
+            $masterList['purchasing_vendor_bank_accounts'] = 'Master Rekening Vendor (Aman)';
         }
 
         $masterTableRows = [];

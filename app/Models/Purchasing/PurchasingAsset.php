@@ -9,7 +9,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -150,7 +149,7 @@ class PurchasingAsset extends Model
             ->values()
             ->map(fn (string $path) => [
                 'path' => $path,
-                'url' => Storage::disk('public')->url($path),
+                'url' => '/storage/' . ltrim($path, '/'),
             ])
             ->all();
     }
@@ -161,7 +160,7 @@ class PurchasingAsset extends Model
             return null;
         }
 
-        return Storage::disk('public')->url($this->receipt_photo_path);
+        return '/storage/' . ltrim($this->receipt_photo_path, '/');
     }
 
     public function order(): BelongsTo
@@ -171,7 +170,7 @@ class PurchasingAsset extends Model
 
     public function vendor(): BelongsTo
     {
-        return $this->belongsTo(PurchasingVendor::class, 'vendor_id');
+        return $this->belongsTo(PurchasingVendor::class, 'vendor_id')->withTrashed();
     }
 
     public function picEmployee(): BelongsTo

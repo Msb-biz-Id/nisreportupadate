@@ -18,6 +18,17 @@ class DashboardController extends Controller
         $brandId = BrandContext::current($request);
         $role = $user->getRoleNames()->first();
 
+        // User tanpa brand (mis. role baru khusus HCM/Purchasing) tidak punya data order untuk ditampilkan.
+        // Jangan biarkan brand kosong: null berarti "semua brand" di sebagian query.
+        if (! $brandId && ! $user->hasRole(BrandContext::CROSS_BRAND_ROLES)) {
+            if ($user->can('hcm.view')) {
+                return redirect()->route('hcm.dashboard.index');
+            }
+            if ($user->can('purchasing.view')) {
+                return redirect()->route('purchasing.dashboard');
+            }
+        }
+
         $filterBrand = $request->string('brand_id')->toString() ?: null;
 
         $filters = [
@@ -54,16 +65,16 @@ class DashboardController extends Controller
             ],
             'admin_brand' => [
                 'view' => 'AdminBrand',
-                'stats' => $this->service->adminBrandStats($brandId, $filters),
+                'stats' => $this->service->adminBrandStats(BrandContext::queryScope($request), $filters),
             ],
             'admin_reseller' => [
                 'view' => 'AdminBrand',
                 // Pass array of branch IDs so hub context shows all branch data
-                'stats' => $this->service->adminBrandStats($effectiveIds ?: $brandId, $filters),
+                'stats' => $this->service->adminBrandStats($effectiveIds ?: BrandContext::queryScope($request), $filters),
             ],
             default => [
                 'view' => 'AdminBrand',
-                'stats' => $this->service->adminBrandStats($brandId, $filters),
+                'stats' => $this->service->adminBrandStats(BrandContext::queryScope($request), $filters),
             ],
         });
 

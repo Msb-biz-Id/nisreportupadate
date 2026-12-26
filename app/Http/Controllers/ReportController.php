@@ -224,7 +224,7 @@ class ReportController extends Controller
             return $selectedBrandId ?: null;
         }
 
-        $allowedIds = BrandContext::effectiveBrandIds($request);
+        $allowedIds = BrandContext::effectiveBrandIds($request) ?: [BrandContext::NO_BRAND];
         if ($selectedBrandId) {
             return in_array($selectedBrandId, $allowedIds) ? $selectedBrandId : $allowedIds;
         }

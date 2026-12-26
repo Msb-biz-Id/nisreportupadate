@@ -5,6 +5,7 @@ namespace App\Models\Purchasing;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Str;
 
 /**
@@ -81,6 +82,12 @@ class PurchasingMaterialUsage extends Model
             'quantity_out' => 'decimal:2',
             'balance_stock' => 'decimal:2',
         ];
+    }
+
+    /** Terisi bila catatan masuk ini berasal dari penerimaan barang RO. */
+    public function receipt(): HasOne
+    {
+        return $this->hasOne(PurchasingOrderReceipt::class, 'material_usage_id');
     }
 
     public function stock(): BelongsTo

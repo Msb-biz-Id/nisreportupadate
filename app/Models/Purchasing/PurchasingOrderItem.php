@@ -5,6 +5,7 @@ namespace App\Models\Purchasing;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
 /**
@@ -65,6 +66,11 @@ class PurchasingOrderItem extends Model
     public function order(): BelongsTo
     {
         return $this->belongsTo(PurchasingOrder::class, 'order_id');
+    }
+
+    public function receipts(): HasMany
+    {
+        return $this->hasMany(PurchasingOrderReceipt::class, 'order_item_id');
     }
 
     public function itemCategory(): BelongsTo

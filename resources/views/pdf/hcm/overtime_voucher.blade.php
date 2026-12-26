@@ -91,7 +91,7 @@
                 @if($batch->status === 'PAID_COMPLETED')
                     <span class="status-pill status-paid">&#10003; LUNAS TERBAYAR</span>
                 @elseif($batch->status === 'PENDING_FINANCE_SIGN')
-                    <span class="status-pill status-approved">&#9679; VERIFIKASI KEUANGAN</span>
+                    <span class="status-pill status-approved">&#9679; DISETUJUI HCM (BELUM DIBAYAR)</span>
                 @elseif($batch->status === 'APPROVED_BY_HCM')
                     <span class="status-pill status-approved">&#9679; DISETUJUI HCM</span>
                 @else
@@ -147,7 +147,7 @@
     </tfoot>
 </table>
 
-{{-- 4. DOUBLE SIGN-OFF (HCM & KEUANGAN) --}}
+{{-- 4. TANDA TANGAN HCM --}}
 @php
     $hcmName = $batch->hcmSigner?->name ?? $profile['signer_name'];
     $hcmRole = $profile['signer_role'];
@@ -155,7 +155,7 @@
     $showHcmSig = $profile['show_signature_on_pdf'] && !empty($profile['signature_base64']);
     $showStamp  = $profile['show_stamp_on_pdf'] && !empty($profile['stamp_base64']);
 
-    $finName = $batch->financeSigner?->name ?? 'Admin Keuangan';
+    $finName = $batch->financeSigner?->name ?? ($profile['division_name'] ?? 'Divisi HCM');
 @endphp
 
 <table class="double-sign-wrap">
@@ -186,8 +186,8 @@
         <td style="width: 4%; text-align: center;"></td>
         <td style="width: 48%; padding-left: 8px; vertical-align: top;">
             <div class="sign-card">
-                <div class="sign-header-role">Diperiksa & Dibayar (Keuangan)</div>
-                <div class="sign-title-sub">Finance & Treasury Operations</div>
+                <div class="sign-header-role">Dibayarkan Oleh (HCM)</div>
+                <div class="sign-title-sub">{{ $profile['division_name'] }}</div>
 
                 <div class="sign-holder-box">
                     @if($batch->status === 'PAID_COMPLETED')
@@ -198,7 +198,7 @@
                 </div>
 
                 <div class="sign-name-underline">{{ $finName ?: '( ______________________ )' }}</div>
-                <div class="sign-nik-text">Bagian Administrasi Keuangan & Kasir</div>
+                <div class="sign-nik-text">Petugas Pembayaran HCM</div>
                 @if($batch->finance_signed_at)
                 <div style="font-size: 6.8pt; color: #15803d; margin-top: 2px;">
                     Dibayar: {{ \Carbon\Carbon::parse($batch->finance_signed_at)->isoFormat('D MMM Y, HH:mm') }} WIB

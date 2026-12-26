@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Hcm;
 
+use App\Support\HcmAccess;
 use App\Http\Controllers\Controller;
 use App\Models\Hcm\HcmEmployee;
 use App\Models\Hcm\HcmMasterOption;
@@ -26,7 +27,7 @@ class HcmShiftController extends Controller
      */
     public function index(Request $request): Response
     {
-        Gate::authorize('hcm.manage-attendance');
+        HcmAccess::authorizeView('attendance');
 
         $selectedMonth = $request->query('month', date('Y-m'));
         $departmentFilter = $request->query('department', 'all');

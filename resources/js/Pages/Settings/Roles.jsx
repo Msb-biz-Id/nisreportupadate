@@ -1,147 +1,271 @@
 import { Head, router, useForm } from '@inertiajs/react';
-import { useState, useEffect } from 'react';
-import { ShieldCheck, Plus, Pencil, Trash2, ShieldAlert, Check, Save, BarChart3 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronDown, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import AppLayout from '@/Layouts/AppLayout';
-import { Card, CardContent, CardHeader } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
-import { Badge } from '@/Components/ui/badge';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/Components/ui/table';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/Components/ui/dialog';
-import { roleLabel } from '@/lib/utils';
-import { toast } from 'sonner';
+import { cn, roleLabel } from '@/lib/utils';
 
-function RoleFormModal({ open, onOpenChange, role, groupedPermissions, onSuccess }) {
-    const isEdit = !!role;
+const moduleNames = (mod) => mod.groups.flatMap((group) => group.permissions.map((perm) => perm.name));
+const sameSet = (a, b) => a.length === b.length && a.every((item) => b.includes(item));
+const slugify = (name) => name.trim().toLowerCase().replace(/\s+/g, '_');
 
-    const { data, setData, post, put, processing, errors, reset } = useForm({
-        name: role?.name ? role.name.replace(/[_-]/g, ' ').toUpperCase() : '',
-        permissions: role?.permissions ?? [],
-    });
+const checkboxClass = 'mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-slate-400 text-primary focus:ring-2 dark:border-slate-500 dark:bg-transparent focus:ring-ring focus:ring-offset-0';
 
-    function togglePermission(perm) {
-        if (data.permissions.includes(perm)) {
-            setData('permissions', data.permissions.filter((p) => p !== perm));
-        } else {
-            setData('permissions', [...data.permissions, perm]);
+function CheckAll({ values, selected, onChange, label }) {
+    const count = values.filter((value) => selected.includes(value)).length;
+    return (
+        <input
+            type="checkbox"
+            aria-label={label}
+            title={label}
+            checked={count === values.length}
+            ref={(el) => { if (el) el.indeterminate = count > 0 && count < values.length; }}
+            onChange={(e) => onChange(values, e.target.checked)}
+            className={checkboxClass}
+        />
+    );
+}
+
+/** Satu modul: judul yang bisa dilipat, lalu satu baris per kelompok izin. */
+function ModuleSection({ title, groups, selected, onChange, open, onToggle }) {
+    const values = groups.flatMap((group) => group.items.map((item) => item.value));
+    const active = values.filter((value) => selected.includes(value)).length;
+
+    return (
+        <section className="overflow-hidden rounded-lg border">
+            <div className="flex items-center gap-3 bg-muted/50 px-4">
+                <CheckAll values={values} selected={selected} onChange={onChange} label={`Pilih semua ${title}`} />
+                <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 py-2.5 text-left focus-visible:outline-none focus-visible:underline">
+                    <span className="truncate text-sm font-semibold">{title}</span>
+                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{active} dari {values.length}</span>
+                    <ChevronDown className={cn('ml-auto h-4 w-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} />
+                </button>
+            </div>
+            {open && (
+                <div className="divide-y border-t">
+                    {groups.map((group) => {
+                        const groupValues = group.items.map((item) => item.value);
+                        return (
+                            <div key={group.title} className="grid gap-x-4 gap-y-1 px-4 py-2 md:grid-cols-[150px_minmax(0,1fr)] 2xl:grid-cols-[210px_minmax(0,1fr)]">
+                                <label className="flex cursor-pointer items-start gap-3 self-start py-1.5 text-sm font-medium">
+                                    <CheckAll values={groupValues} selected={selected} onChange={onChange} label={`Pilih semua ${group.title}`} />
+                                    {group.title}
+                                </label>
+                                <div className="grid grid-cols-1 gap-x-1 pl-7 min-[480px]:grid-cols-[repeat(auto-fill,minmax(176px,1fr))] md:pl-0 2xl:grid-cols-[repeat(auto-fill,minmax(210px,1fr))]">
+                                    {group.items.map((item) => {
+                                        const checked = selected.includes(item.value);
+                                        return (
+                                            <label
+                                                key={item.value}
+                                                title={item.description || undefined}
+                                                className={cn(
+                                                    'flex cursor-pointer items-start gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-muted/60',
+                                                    checked ? 'text-foreground' : 'text-muted-foreground',
+                                                )}
+                                            >
+                                                <input
+                                                    type="checkbox"
+                                                    id={`toggle-${item.value}`}
+                                                    checked={checked}
+                                                    onChange={(e) => onChange([item.value], e.target.checked)}
+                                                    className={checkboxClass}
+                                                />
+                                                <span className="min-w-0">{item.label}</span>
+                                            </label>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
+        </section>
+    );
+}
+
+function RoleEditor({ role, modules, reports, savedReports, onDirtyChange, onRename, onDelete }) {
+    const [permissions, setPermissions] = useState(role.permissions);
+    const [allowedReports, setAllowedReports] = useState(savedReports);
+    // Layar lebar: semua modul terbuka. HP: hanya modul pertama, supaya tidak panjang.
+    const [closed, setClosed] = useState(() => (window.innerWidth < 768 ? [...modules.slice(1).map((mod) => mod.module), 'Laporan'] : []));
+    const [search, setSearch] = useState('');
+    const [saving, setSaving] = useState(false);
+
+    const isSuperadmin = role.name === 'superadmin';
+    const permissionsDirty = !sameSet(permissions, role.permissions);
+    const reportsDirty = !sameSet(allowedReports, savedReports);
+    const dirty = permissionsDirty || reportsDirty;
+    const query = search.trim().toLowerCase();
+
+    useEffect(() => {
+        onDirtyChange(dirty);
+        return () => onDirtyChange(false);
+    }, [dirty]);
+
+    function togglePermissions(names, on) {
+        if (!on) {
+            setPermissions((current) => current.filter((name) => !names.includes(name)));
+            return;
         }
+        // Izin HCM/Purchasing tidak berguna tanpa izin buka modulnya, jadi ikut dinyalakan
+        const bases = modules
+            .filter((mod) => mod.base && moduleNames(mod).some((name) => names.includes(name)))
+            .map((mod) => mod.base);
+        setPermissions((current) => [...new Set([...current, ...bases, ...names])]);
     }
 
-    function toggleGroup(perms, checked) {
-        if (checked) {
-            // Add all permissions in group that are not already in list
-            const newPerms = [...data.permissions];
-            perms.forEach((p) => {
-                if (!newPerms.includes(p)) newPerms.push(p);
-            });
-            setData('permissions', newPerms);
-        } else {
-            // Remove all permissions in group
-            setData('permissions', data.permissions.filter((p) => !perms.includes(p)));
-        }
+    function toggleReports(slugs, on) {
+        setAllowedReports((current) => (on ? [...new Set([...current, ...slugs])] : current.filter((slug) => !slugs.includes(slug))));
     }
+
+    function saveReports() {
+        router.put(route('roles.report-visibility.update'), { role: role.name, allowed_reports: allowedReports }, {
+            preserveScroll: true,
+            onFinish: () => setSaving(false),
+        });
+    }
+
+    function save() {
+        setSaving(true);
+        if (!permissionsDirty) {
+            saveReports();
+            return;
+        }
+        let saved = false;
+        router.put(route('roles.update', role.id), { name: role.name, permissions }, {
+            preserveScroll: true,
+            onSuccess: () => { saved = true; },
+            onFinish: () => (saved && reportsDirty ? saveReports() : setSaving(false)),
+        });
+    }
+
+    const matches = (item) => !query || `${item.value} ${item.label} ${item.description ?? ''}`.toLowerCase().includes(query);
+    const sections = [
+        ...modules.map((mod) => ({
+            title: mod.module,
+            selected: permissions,
+            onChange: togglePermissions,
+            groups: mod.groups.map((group) => ({
+                title: group.title,
+                items: group.permissions.map((perm) => ({ value: perm.name, label: perm.label, description: perm.description })),
+            })),
+        })),
+        {
+            title: 'Laporan',
+            selected: allowedReports,
+            onChange: toggleReports,
+            groups: [...new Set(reports.map((report) => report.group))].map((title) => ({
+                title,
+                items: reports.filter((report) => report.group === title).map((report) => ({ value: report.slug, label: report.name })),
+            })),
+        },
+    ]
+        .map((section) => ({
+            ...section,
+            groups: section.groups.map((group) => ({ ...group, items: group.items.filter(matches) })).filter((group) => group.items.length > 0),
+        }))
+        .filter((section) => section.groups.length > 0);
+
+    const toggleSection = (title) => setClosed((current) => (current.includes(title) ? current.filter((item) => item !== title) : [...current, title]));
+
+    return (
+        <div className="min-w-0">
+            <div className="sticky top-[63px] z-10 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-t-xl border-b bg-card px-4 py-3 sm:px-5">
+                <div className="min-w-0 flex-1">
+                    <h2 className="truncate text-base font-semibold">{roleLabel(role.name)}</h2>
+                    <p className="text-xs text-muted-foreground">
+                        {dirty ? 'Ada perubahan yang belum disimpan' : `${role.users_count} user memakai role ini`}
+                    </p>
+                </div>
+                {!role.is_system && !dirty && (
+                    <div className="flex">
+                        <Button variant="ghost" size="icon" onClick={onRename} title="Ganti nama role" aria-label="Ganti nama role">
+                            <Pencil className="h-4 w-4" />
+                        </Button>
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={onDelete}
+                            disabled={role.users_count > 0}
+                            title={role.users_count > 0 ? 'Masih dipakai user, tidak dapat dihapus' : 'Hapus role'}
+                            aria-label="Hapus role"
+                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        >
+                            <Trash2 className="h-4 w-4" />
+                        </Button>
+                    </div>
+                )}
+                {!isSuperadmin && (
+                    <div className="flex gap-2">
+                        {dirty && (
+                            <Button variant="outline" size="sm" disabled={saving} onClick={() => { setPermissions(role.permissions); setAllowedReports(savedReports); }}>
+                                Batalkan
+                            </Button>
+                        )}
+                        <Button size="sm" disabled={!dirty || saving} onClick={save}>{saving ? 'Menyimpan...' : 'Simpan'}</Button>
+                    </div>
+                )}
+            </div>
+
+            {isSuperadmin ? (
+                <p className="px-5 py-10 text-center text-sm text-muted-foreground">
+                    Superadmin selalu punya semua izin dan semua laporan, jadi tidak ada yang perlu diatur.
+                </p>
+            ) : (
+                <div className="space-y-3 p-4 sm:p-5">
+                    <div className="relative">
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari izin atau laporan" aria-label="Cari izin atau laporan" className="pl-9" />
+                    </div>
+                    {sections.map((section) => (
+                        <ModuleSection
+                            key={section.title}
+                            {...section}
+                            open={!!query || !closed.includes(section.title)}
+                            onToggle={() => toggleSection(section.title)}
+                        />
+                    ))}
+                    {sections.length === 0 && (
+                        <p className="py-12 text-center text-sm text-muted-foreground">Tidak ada yang cocok dengan "{search}".</p>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+}
+
+/** Dialog nama role: membuat role baru atau mengganti nama role buatan sendiri. */
+function RoleNameDialog({ role, onClose, onSaved }) {
+    const { data, setData, post, put, processing, errors } = useForm({ name: role ? roleLabel(role.name) : '' });
 
     function submit(e) {
         e.preventDefault();
-        const opts = {
-            preserveScroll: true,
-            onSuccess: () => {
-                reset();
-                onSuccess?.();
-            },
-        };
-        if (isEdit) {
-            put(route('roles.update', role.id), opts);
-        } else {
-            post(route('roles.store'), opts);
-        }
+        const options = { preserveScroll: true, onSuccess: () => onSaved(slugify(data.name)) };
+        role ? put(route('roles.update', role.id), options) : post(route('roles.store'), options);
     }
 
     return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col p-6">
-                <form onSubmit={submit} className="flex flex-col h-full overflow-hidden">
+        <Dialog open onOpenChange={(open) => !open && onClose()}>
+            <DialogContent className="max-w-md">
+                <form onSubmit={submit} className="space-y-5">
                     <DialogHeader>
-                        <DialogTitle>{isEdit ? `Edit Role: ${roleLabel(role.name)}` : 'Tambah Role Baru'}</DialogTitle>
+                        <DialogTitle>{role ? 'Ganti nama role' : 'Role baru'}</DialogTitle>
                         <DialogDescription>
-                            Tentukan nama role dan pilih izin/akses fitur yang diberikan untuk role ini.
+                            {role ? 'Izin dan user pada role ini tidak berubah.' : 'Setelah dibuat, atur izinnya di halaman ini.'}
                         </DialogDescription>
                     </DialogHeader>
-
-                    <div className="flex-1 overflow-y-auto my-4 pr-2 space-y-5">
-                        <div>
-                            <Label htmlFor="name">Nama Role <span className="text-destructive">*</span></Label>
-                            <Input
-                                id="name"
-                                value={data.name}
-                                onChange={(e) => setData('name', e.target.value)}
-                                placeholder="CONTOH: SUPERVISOR OUTLET"
-                                className="mt-1.5 uppercase font-semibold tracking-wider"
-                                disabled={isEdit && role.name === 'superadmin'}
-                            />
-                            {errors.name && <p className="mt-1 text-xs text-destructive">{errors.name}</p>}
-                        </div>
-
-                        <div className="space-y-4">
-                            <Label className="text-base font-semibold">Izin & Hak Akses Fitur</Label>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                {Object.entries(groupedPermissions).map(([category, perms]) => {
-                                    const allChecked = perms.every((p) => data.permissions.includes(p));
-                                    const someChecked = perms.some((p) => data.permissions.includes(p)) && !allChecked;
-
-                                    return (
-                                        <Card key={category} className="border border-muted/80 shadow-none bg-muted/10">
-                                            <CardHeader className="p-3 bg-muted/40 border-b flex flex-row items-center justify-between space-y-0">
-                                                <span className="font-semibold text-sm">{category}</span>
-                                                <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={allChecked}
-                                                        ref={(el) => {
-                                                            if (el) el.indeterminate = someChecked;
-                                                        }}
-                                                        onChange={(e) => toggleGroup(perms, e.target.checked)}
-                                                        className="h-3.5 w-3.5 rounded border-input text-primary focus:ring-ring"
-                                                    />
-                                                    Pilih Semua
-                                                </label>
-                                            </CardHeader>
-                                            <CardContent className="p-3 grid grid-cols-1 gap-2">
-                                                {perms.map((perm) => (
-                                                    <label
-                                                        key={perm}
-                                                        className={`flex items-start gap-2.5 p-2 rounded-lg border text-xs cursor-pointer transition ${
-                                                            data.permissions.includes(perm)
-                                                                ? 'border-primary bg-accent/60'
-                                                                : 'bg-background hover:bg-muted/30'
-                                                        }`}
-                                                    >
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={data.permissions.includes(perm)}
-                                                            onChange={() => togglePermission(perm)}
-                                                            className="h-4 w-4 mt-0.5 rounded border-input text-primary focus:ring-ring"
-                                                        />
-                                                        <div className="flex-1">
-                                                            <div className="font-medium text-foreground">{perm.replace(/[_-]/g, ' ').toUpperCase()}</div>
-                                                            <div className="text-muted-foreground mt-0.5 scale-95 origin-top-left">
-                                                                Code: <code className="bg-muted px-1 py-0.5 rounded text-[10px]">{perm}</code>
-                                                            </div>
-                                                        </div>
-                                                    </label>
-                                                ))}
-                                            </CardContent>
-                                        </Card>
-                                    );
-                                })}
-                            </div>
-                        </div>
+                    <div>
+                        <Label htmlFor="role-name">Nama role</Label>
+                        <Input id="role-name" value={data.name} onChange={(e) => setData('name', e.target.value)} placeholder="Contoh: Supervisor Outlet" required autoFocus className="mt-1.5" />
+                        {errors.name && <p className="mt-1.5 text-xs text-destructive">{errors.name}</p>}
                     </div>
-
-                    <DialogFooter className="border-t pt-4">
-                        <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={processing}>Batal</Button>
-                        <Button type="submit" disabled={processing}>{isEdit ? 'Simpan Perubahan' : 'Buat Role'}</Button>
+                    <DialogFooter>
+                        <Button type="button" variant="ghost" onClick={onClose} disabled={processing}>Batal</Button>
+                        <Button type="submit" disabled={processing}>{role ? 'Simpan nama' : 'Buat role'}</Button>
                     </DialogFooter>
                 </form>
             </DialogContent>
@@ -149,379 +273,133 @@ function RoleFormModal({ open, onOpenChange, role, groupedPermissions, onSuccess
     );
 }
 
-function ReportVisibilitySettings({ roles, reports, initialVisibility }) {
-    const [selectedRole, setSelectedRole] = useState(roles[0]?.name || '');
-    const [visibility, setVisibility] = useState(initialVisibility || {});
-    const [saving, setSaving] = useState(false);
-
-    useEffect(() => {
-        if (initialVisibility) {
-            setVisibility(initialVisibility);
-        }
-    }, [initialVisibility]);
-
-    // Group reports by group
-    const groupedReports = reports.reduce((acc, r) => {
-        if (!acc[r.group]) acc[r.group] = [];
-        acc[r.group].push(r);
-        return acc;
-    }, {});
-
-    const allowedReports = visibility[selectedRole] || [];
-
-    function handleToggleReport(slug) {
-        const current = visibility[selectedRole] || [];
-        const updated = current.includes(slug)
-            ? current.filter((s) => s !== slug)
-            : [...current, slug];
-        
-        setVisibility({
-            ...visibility,
-            [selectedRole]: updated,
-        });
-    }
-
-    function handleToggleGroup(groupReports, checked) {
-        const current = visibility[selectedRole] || [];
-        const groupSlugs = groupReports.map((r) => r.slug);
-        const updated = checked
-            ? [...new Set([...current, ...groupSlugs])]
-            : current.filter((s) => !groupSlugs.includes(s));
-
-        setVisibility({
-            ...visibility,
-            [selectedRole]: updated,
-        });
-    }
-
-    function handleSave() {
-        setSaving(true);
-        router.put(route('roles.report-visibility.update'), {
-            role: selectedRole,
-            allowed_reports: visibility[selectedRole] || [],
-        }, {
-            preserveScroll: true,
-            onSuccess: () => {
-                toast.success(`Hak akses laporan untuk role ${roleLabel(selectedRole)} berhasil disimpan.`);
-            },
-            onError: () => {
-                toast.error('Gagal menyimpan hak akses laporan.');
-            },
-            onFinish: () => {
-                setSaving(false);
-            },
-        });
-    }
-
+function ConfirmDialog({ title, description, confirmLabel, onConfirm, onClose }) {
     return (
-        <Card className="border border-muted/80 shadow-sm bg-card mt-6">
-            <CardHeader className="border-b bg-muted/20">
-                <div className="flex items-center gap-2 text-xl font-semibold">
-                    <BarChart3 className="h-5 w-5 text-primary" /> Pengaturan Hak Akses Laporan
-                </div>
-                <p className="text-sm text-muted-foreground">
-                    Tentukan menu laporan mana saja yang dapat dilihat dan diekspor oleh masing-masing role pengguna.
-                </p>
-            </CardHeader>
-            <CardContent className="p-0">
-                <div className="flex flex-col md:flex-row min-h-[450px]">
-                    {/* Left Pane - Roles List */}
-                    <div className="w-full md:w-72 border-r border-muted bg-muted/10 p-4 space-y-1">
-                        <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-3 mb-2">
-                            Pilih Role Pengguna
-                        </div>
-                        {roles.map((role) => (
-                            <button
-                                key={role.name}
-                                type="button"
-                                onClick={() => setSelectedRole(role.name)}
-                                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
-                                    selectedRole === role.name
-                                        ? 'bg-primary text-primary-foreground shadow-sm'
-                                        : 'text-foreground hover:bg-muted/80'
-                                }`}
-                            >
-                                <span className="tracking-wide">{roleLabel(role.name)}</span>
-                                <Badge 
-                                    variant={selectedRole === role.name ? 'outline' : 'secondary'} 
-                                    className={`text-[10px] ${
-                                        selectedRole === role.name ? 'text-primary-foreground border-primary-foreground/30' : ''
-                                    }`}
-                                >
-                                    {role.users_count} User
-                                </Badge>
-                            </button>
-                        ))}
-                    </div>
-
-                    {/* Right Pane - Reports Checkbox Grid */}
-                    <div className="flex-1 p-6 flex flex-col justify-between">
-                        <div className="space-y-6">
-                            <div className="flex items-center justify-between border-b pb-3">
-                                <div>
-                                    <h4 className="text-base font-semibold tracking-wide text-foreground">
-                                        Hak Akses Laporan - {roleLabel(selectedRole)}
-                                    </h4>
-                                    <p className="text-xs text-muted-foreground mt-0.5">
-                                        Centang laporan yang boleh diakses oleh pengguna dengan role ini.
-                                    </p>
-                                </div>
-                                <div className="flex gap-2">
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        className="h-8 text-xs"
-                                        onClick={() => {
-                                            const allSlugs = reports.map(r => r.slug);
-                                            setVisibility({ ...visibility, [selectedRole]: allSlugs });
-                                        }}
-                                    >
-                                        Pilih Semua
-                                    </Button>
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        className="h-8 text-xs"
-                                        onClick={() => {
-                                            setVisibility({ ...visibility, [selectedRole]: [] });
-                                        }}
-                                    >
-                                        Kosongkan
-                                    </Button>
-                                </div>
-                            </div>
-
-                            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                                {Object.entries(groupedReports).map(([group, groupReports]) => {
-                                    const groupSlugs = groupReports.map((r) => r.slug);
-                                    const allChecked = groupSlugs.every((slug) => allowedReports.includes(slug));
-                                    const someChecked = groupSlugs.some((slug) => allowedReports.includes(slug)) && !allChecked;
-
-                                    return (
-                                        <Card key={group} className="border border-muted/80 shadow-none bg-muted/5">
-                                            <CardHeader className="p-3 bg-muted/20 border-b flex flex-row items-center justify-between space-y-0">
-                                                <span className="font-semibold text-xs text-foreground/90 uppercase tracking-wider">{group}</span>
-                                                <label className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground cursor-pointer">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={allChecked}
-                                                        ref={(el) => {
-                                                            if (el) el.indeterminate = someChecked;
-                                                        }}
-                                                        onChange={(e) => handleToggleGroup(groupReports, e.target.checked)}
-                                                        className="h-3.5 w-3.5 rounded border-input text-primary focus:ring-ring"
-                                                    />
-                                                    Pilih Semua
-                                                </label>
-                                            </CardHeader>
-                                            <CardContent className="p-3 space-y-2">
-                                                {groupReports.map((report) => {
-                                                    const isChecked = allowedReports.includes(report.slug);
-                                                    return (
-                                                        <label
-                                                            key={report.slug}
-                                                            className={`flex items-start gap-2.5 p-2 rounded-lg border text-xs cursor-pointer transition ${
-                                                                isChecked
-                                                                    ? 'border-primary/50 bg-primary/5 font-medium'
-                                                                    : 'bg-background hover:bg-muted/30 border-muted'
-                                                            }`}
-                                                        >
-                                                            <input
-                                                                type="checkbox"
-                                                                checked={isChecked}
-                                                                onChange={() => handleToggleReport(report.slug)}
-                                                                className="h-3.5 w-3.5 mt-0.5 rounded border-input text-primary focus:ring-ring"
-                                                            />
-                                                            <div className="flex-1">
-                                                                <div className="font-medium text-foreground">{report.name}</div>
-                                                                <div className="text-[10px] text-muted-foreground mt-0.5">
-                                                                    slug: <code className="bg-muted px-1 py-0.5 rounded text-[9px]">{report.slug}</code>
-                                                                </div>
-                                                            </div>
-                                                        </label>
-                                                    );
-                                                })}
-                                            </CardContent>
-                                        </Card>
-                                    );
-                                })}
-                            </div>
-                        </div>
-
-                        <div className="mt-8 pt-4 border-t flex justify-end">
-                            <Button 
-                                onClick={handleSave} 
-                                disabled={saving} 
-                                className="gap-1.5 shadow-sm px-5"
-                            >
-                                <Save className="h-4 w-4" /> 
-                                {saving ? 'Menyimpan...' : `Simpan Hak Akses Laporan - ${roleLabel(selectedRole)}`}
-                            </Button>
-                        </div>
-                    </div>
-                </div>
-            </CardContent>
-        </Card>
+        <Dialog open onOpenChange={(open) => !open && onClose()}>
+            <DialogContent className="max-w-md">
+                <DialogHeader>
+                    <DialogTitle>{title}</DialogTitle>
+                    <DialogDescription>{description}</DialogDescription>
+                </DialogHeader>
+                <DialogFooter>
+                    <Button variant="ghost" onClick={onClose}>Kembali</Button>
+                    <Button variant="destructive" onClick={onConfirm}>{confirmLabel}</Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     );
 }
 
-export default function RolesIndex({ roles, grouped_permissions, reports = [], report_visibility = {} }) {
-    const [openForm, setOpenForm] = useState(false);
-    const [editingRole, setEditingRole] = useState(null);
-    const [confirmDelete, setConfirmDelete] = useState(null);
+export default function RolesIndex({ roles, permission_modules = [], reports = [], report_visibility = {} }) {
+    const [selectedName, setSelectedName] = useState(() => (roles.find((role) => role.name !== 'superadmin') ?? roles[0])?.name);
+    const [nameDialog, setNameDialog] = useState(null); // null | { role }
+    const [deleting, setDeleting] = useState(null);
+    const [pending, setPending] = useState(null); // tindakan yang menunggu konfirmasi "buang perubahan"
+    const dirtyRef = useRef(false);
 
-    function openCreate() {
-        setEditingRole(null);
-        setOpenForm(true);
+    const selected = roles.find((role) => role.name === selectedName) ?? roles[0];
+
+    function leaveEditor(action) {
+        dirtyRef.current ? setPending(() => action) : action();
     }
 
-    function openEdit(role) {
-        setEditingRole(role);
-        setOpenForm(true);
-    }
+    const selectRole = (name) => name !== selected?.name && leaveEditor(() => setSelectedName(name));
 
-    function doDelete() {
-        if (!confirmDelete) return;
-        router.delete(route('roles.destroy', confirmDelete.id), {
-            preserveScroll: true,
-            onSuccess: () => setConfirmDelete(null),
-        });
+    function destroy() {
+        router.delete(route('roles.destroy', deleting.id), { preserveScroll: true, onFinish: () => setDeleting(null) });
     }
 
     return (
-        <AppLayout title="Manajemen Role & Izin">
+        <AppLayout title="Role & Izin">
             <Head title="Role & Izin" />
 
-            <div className="space-y-5">
-                <Card>
-                    <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div>
-                            <div className="flex items-center gap-2 text-xl font-semibold">
-                                <ShieldCheck className="h-5 w-5 text-primary" /> Dynamic Role & Permission Matrix
-                            </div>
-                            <p className="text-sm text-muted-foreground">
-                                Kelola role pengguna sistem dan atur hak akses/izin secara dinamis dan real-time.
-                            </p>
-                        </div>
-                        <Button onClick={openCreate} className="gap-1.5 shadow-sm">
-                            <Plus className="h-4 w-4" /> Tambah Role Baru
-                        </Button>
-                    </CardHeader>
-                    <CardContent className="pt-0">
-                        <div className="overflow-hidden rounded-lg border">
-                            <Table>
-                                <TableHeader>
-                                    <TableRow className="bg-muted/40 hover:bg-muted/40">
-                                        <TableHead className="w-1/4">Nama Role</TableHead>
-                                        <TableHead className="w-1/6">Jumlah User</TableHead>
-                                        <TableHead>Daftar Izin Aktif</TableHead>
-                                        <TableHead className="text-right w-[120px]">Aksi</TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {roles.length === 0 && (
-                                        <TableRow>
-                                            <TableCell colSpan={4} className="py-8 text-center text-sm text-muted-foreground">
-                                                Belum ada role terdaftar.
-                                            </TableCell>
-                                        </TableRow>
-                                    )}
-                                    {roles.map((role) => {
-                                        const isSystemRole = ['superadmin', 'owner'].includes(role.name);
-                                        return (
-                                            <TableRow key={role.id} className="hover:bg-muted/10 transition">
-                                                <TableCell>
-                                                    <div className="font-semibold text-sm tracking-wide text-foreground">
-                                                        {roleLabel(role.name)}
-                                                    </div>
-                                                    <div className="text-[11px] text-muted-foreground mt-0.5">
-                                                        slug: <code className="bg-muted px-1 rounded">{role.name}</code>
-                                                    </div>
-                                                </TableCell>
-                                                <TableCell>
-                                                    <Badge variant="secondary" className="px-2 py-0.5 font-medium">
-                                                        {role.users_count} User
-                                                    </Badge>
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex flex-wrap gap-1 max-w-2xl py-1">
-                                                        {role.name === 'superadmin' ? (
-                                                            <Badge variant="default" className="bg-emerald-600 hover:bg-emerald-700">
-                                                                ALL PERMISSIONS (BYPASS)
-                                                            </Badge>
-                                                        ) : role.permissions.length === 0 ? (
-                                                            <span className="text-xs text-muted-foreground italic">Tidak ada izin aktif</span>
-                                                        ) : (
-                                                            role.permissions.map((perm) => (
-                                                                <Badge key={perm} variant="outline" className="text-[10px] py-0 bg-background">
-                                                                    {perm}
-                                                                </Badge>
-                                                            ))
-                                                        )}
-                                                    </div>
-                                                </TableCell>
-                                                <TableCell className="text-right">
-                                                    <div className="flex justify-end gap-1">
-                                                        <Button size="icon" variant="ghost" title="Edit Role & Izin" onClick={() => openEdit(role)}>
-                                                            <Pencil className="h-4 w-4" />
-                                                        </Button>
-                                                        {!isSystemRole && (
-                                                            <Button
-                                                                size="icon"
-                                                                variant="ghost"
-                                                                title={role.users_count > 0 ? "Role tidak dapat dihapus karena masih digunakan" : "Hapus Role"}
-                                                                className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                                                                disabled={role.users_count > 0}
-                                                                onClick={() => setConfirmDelete(role)}
-                                                            >
-                                                                <Trash2 className="h-4 w-4" />
-                                                            </Button>
-                                                        )}
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                        );
-                                    })}
-                                </TableBody>
-                            </Table>
-                        </div>
-                    </CardContent>
-                </Card>
+            <div>
+                <div className="grid gap-4 lg:grid-cols-[230px_minmax(0,1fr)]">
+                    <select
+                        value={selected?.name}
+                        onChange={(e) => selectRole(e.target.value)}
+                        aria-label="Pilih role"
+                        className="h-11 w-full rounded-lg border border-input bg-background px-3 text-base focus:border-ring focus:ring-ring lg:hidden"
+                    >
+                        {roles.map((role) => <option key={role.id} value={role.name}>{roleLabel(role.name)} ({role.users_count} user)</option>)}
+                    </select>
 
-                <ReportVisibilitySettings 
-                    roles={roles}
-                    reports={reports}
-                    initialVisibility={report_visibility}
-                />
+                    <Button variant="outline" onClick={() => leaveEditor(() => setNameDialog({ role: null }))} className="gap-1.5 lg:hidden">
+                        <Plus className="h-4 w-4" /> Role baru
+                    </Button>
+
+                    <nav aria-label="Daftar role" className="hidden self-start rounded-xl border bg-card p-2 lg:sticky lg:top-20 lg:block">
+                        <div className="flex items-center justify-between pb-1 pl-3">
+                            <span className="text-sm font-semibold">Role</span>
+                            <Button variant="ghost" size="sm" onClick={() => leaveEditor(() => setNameDialog({ role: null }))} className="gap-1 px-2 text-primary hover:text-primary">
+                                <Plus className="h-4 w-4" /> Baru
+                            </Button>
+                        </div>
+                        <ul className="space-y-0.5">
+                            {roles.map((role) => {
+                                const active = role.name === selected?.name;
+                                return (
+                                    <li key={role.id}>
+                                        <button
+                                            type="button"
+                                            aria-current={active ? 'true' : undefined}
+                                            onClick={() => selectRole(role.name)}
+                                            className={cn(
+                                                'flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                                active ? 'bg-primary/10 font-medium text-primary' : 'text-foreground hover:bg-muted/60',
+                                            )}
+                                        >
+                                            <span className="truncate">{roleLabel(role.name)}</span>
+                                            <span title={`${role.users_count} user`} className="text-xs font-normal tabular-nums text-muted-foreground">{role.users_count}</span>
+                                        </button>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    </nav>
+
+                    {selected && (
+                        <div className="min-w-0 rounded-xl border bg-card">
+                            <RoleEditor
+                                key={selected.id}
+                                role={selected}
+                                modules={permission_modules}
+                                reports={reports}
+                                savedReports={report_visibility[selected.name] ?? []}
+                                onDirtyChange={(dirty) => { dirtyRef.current = dirty; }}
+                                onRename={() => leaveEditor(() => setNameDialog({ role: selected }))}
+                                onDelete={() => setDeleting(selected)}
+                            />
+                        </div>
+                    )}
+                </div>
             </div>
 
-            <RoleFormModal
-                key={editingRole?.id ?? 'new'}
-                open={openForm}
-                onOpenChange={setOpenForm}
-                role={editingRole}
-                groupedPermissions={grouped_permissions}
-                onSuccess={() => setOpenForm(false)}
-            />
-
-            <Dialog open={!!confirmDelete} onOpenChange={(v) => !v && setConfirmDelete(null)}>
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle className="flex items-center gap-2 text-destructive">
-                            <ShieldAlert className="h-5 w-5" /> Hapus Role?
-                        </DialogTitle>
-                        <DialogDescription>
-                            Role <span className="font-semibold text-foreground">{roleLabel(confirmDelete?.name)}</span> akan dihapus secara permanen dari sistem. Tindakan ini tidak dapat dibatalkan.
-                        </DialogDescription>
-                    </DialogHeader>
-                    <DialogFooter>
-                        <Button variant="outline" onClick={() => setConfirmDelete(null)}>Batal</Button>
-                        <Button variant="destructive" onClick={doDelete}>Hapus Permanen</Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            {nameDialog && (
+                <RoleNameDialog
+                    role={nameDialog.role}
+                    onClose={() => setNameDialog(null)}
+                    onSaved={(name) => { setSelectedName(name); setNameDialog(null); }}
+                />
+            )}
+            {pending && (
+                <ConfirmDialog
+                    title="Buang perubahan?"
+                    description={`Perubahan izin ${roleLabel(selected?.name)} belum disimpan.`}
+                    confirmLabel="Buang perubahan"
+                    onClose={() => setPending(null)}
+                    onConfirm={() => { pending(); setPending(null); }}
+                />
+            )}
+            {deleting && (
+                <ConfirmDialog
+                    title={`Hapus role ${roleLabel(deleting.name)}?`}
+                    description="Role dihapus permanen dan tidak dapat dikembalikan."
+                    confirmLabel="Hapus role"
+                    onClose={() => setDeleting(null)}
+                    onConfirm={destroy}
+                />
+            )}
         </AppLayout>
     );
 }

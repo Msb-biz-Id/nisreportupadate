@@ -35,8 +35,10 @@ import {
     Paperclip,
     Upload,
 } from 'lucide-react';
+import { useCan } from '@/lib/permissions';
 import WhatsAppSummaryModal from './Components/WhatsAppSummaryModal';
 import AppLayout from '@/Layouts/AppLayout';
+import CanLink from '@/Components/CanLink';
 import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
@@ -74,6 +76,7 @@ export default function AttendanceIndex({
     metrics = {},
     filters = {},
 }) {
+    const canManage = useCan('hcm.manage-attendance');
     // State Tab Navigasi ('matrix', 'dossier', 'daily', 'gatepass')
     const [currentTab, setCurrentTab] = useState(filters.tab || initialTab || 'matrix');
 
@@ -188,7 +191,8 @@ export default function AttendanceIndex({
     const handleEditGatePassSubmit = (e) => {
         e.preventDefault();
         if (!editGatePassModal.permit) return;
-        editGatePassForm.put(route('hcm.attendance.exit-permits.update', editGatePassModal.permit.id), {
+        editGatePassForm.transform((data) => ({ ...data, _method: 'put' }));
+        editGatePassForm.post(route('hcm.attendance.exit-permits.update', editGatePassModal.permit.id), {
             forceFormData: true,
             preserveScroll: true,
             onSuccess: () => {
@@ -406,6 +410,7 @@ export default function AttendanceIndex({
 
     // Buka Modal Detail Cell
     const handleCellClick = (emp, dayInfo, record) => {
+        if (!canManage) return;
         setCellDetailModal({
             isOpen: true,
             employee: emp,
@@ -435,6 +440,7 @@ export default function AttendanceIndex({
 
     // Handler Entri Harian
     const handleDailyRowChange = (employeeId, field, value) => {
+        if (!canManage) return;
         setDailyRows((prev) =>
             prev.map((r) => (r.employee_id === employeeId ? { ...r, [field]: value } : r))
         );
@@ -673,7 +679,7 @@ export default function AttendanceIndex({
                         </select>
                         <div className="flex items-center gap-1 mt-1">
                             {quick.map((q) => (
-                                <button
+                                canManage && (<button
                                     key={q.key}
                                     type="button"
                                     title={q.title}
@@ -681,7 +687,7 @@ export default function AttendanceIndex({
                                     className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${r.attendance_category === q.key ? q.active : q.idle}`}
                                 >
                                     {q.label}
-                                </button>
+                                </button>)
                             ))}
                         </div>
                     </div>
@@ -914,7 +920,7 @@ export default function AttendanceIndex({
                 return (
                     <div className="flex items-center justify-end gap-1">
                         {permit.status === 'Masih di Luar' && (
-                            <Button
+                            canManage && (<Button
                                 type="button"
                                 size="xs"
                                 variant="outline"
@@ -930,9 +936,9 @@ export default function AttendanceIndex({
                             >
                                 <Check className="h-3 w-3 mr-1" />
                                 Kembali
-                            </Button>
+                            </Button>)
                         )}
-                        <Button
+                        {canManage && (<Button
                             type="button"
                             size="xs"
                             variant="ghost"
@@ -953,8 +959,8 @@ export default function AttendanceIndex({
                             title="Edit Izin Keluar"
                         >
                             <FileText className="h-3 w-3" />
-                        </Button>
-                        <Button
+                        </Button>)}
+                        {canManage && (<Button
                             type="button"
                             size="xs"
                             variant="ghost"
@@ -963,7 +969,7 @@ export default function AttendanceIndex({
                             title="Hapus Izin Keluar"
                         >
                             <Trash2 className="h-3 w-3" />
-                        </Button>
+                        </Button>)}
                     </div>
                 );
             },
@@ -1350,14 +1356,14 @@ export default function AttendanceIndex({
                                     <span className="hidden sm:inline">Cetak</span>
                                 </Button>
 
-                                <Button
+                                {canManage && (<Button
                                     size="sm"
                                     onClick={() => setIsBulkShiftModalOpen(true)}
                                     className="h-8 text-xs gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white"
                                 >
                                     <Sparkles className="h-3.5 w-3.5" />
                                     Catat Absen Massal
-                                </Button>
+                                </Button>)}
                             </div>
                         </div>
 
@@ -1628,13 +1634,13 @@ export default function AttendanceIndex({
                                                                 >
                                                                     {isOpen ? 'Tutup ▴' : 'Detail ▾'}
                                                                 </button>
-                                                                <Link
+                                                                <CanLink permission="hcm.manage-employees"
                                                                     href={route('hcm.employees.pdf.dossier', emp.employee_id)}
                                                                     target="_blank"
                                                                     className="ml-1.5 inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400"
                                                                 >
                                                                     PDF
-                                                                </Link>
+                                                                </CanLink>
                                                             </td>
                                                         </tr>
 
@@ -1750,7 +1756,7 @@ export default function AttendanceIndex({
                                     <span className="hidden sm:inline">Export Excel</span>
                                 </Button>
 
-                                <Button
+                                {canManage && (<Button
                                     variant="outline"
                                     size="sm"
                                     onClick={() => setIsBulkShiftModalOpen(true)}
@@ -1758,9 +1764,9 @@ export default function AttendanceIndex({
                                 >
                                     <Sparkles className="h-3.5 w-3.5" />
                                     Catat Absen Massal
-                                </Button>
+                                </Button>)}
 
-                                <Button
+                                {canManage && (<Button
                                     size="sm"
                                     disabled={!isDirty || isSavingDaily}
                                     onClick={handleSaveDailyBatch}
@@ -1768,7 +1774,7 @@ export default function AttendanceIndex({
                                 >
                                     <Save className="h-3.5 w-3.5" />
                                     {isSavingDaily ? 'Menyimpan...' : 'Simpan Presensi Harian'}
-                                </Button>
+                                </Button>)}
                             </div>
                         </div>
 
@@ -1916,7 +1922,7 @@ export default function AttendanceIndex({
                             </div>
 
                             <div className="flex items-center gap-2">
-                                <Button
+                                {canManage && (<Button
                                     type="button"
                                     onClick={() => {
                                         createGatePassForm.setData({
@@ -1936,7 +1942,7 @@ export default function AttendanceIndex({
                                 >
                                     <Plus className="h-3.5 w-3.5" />
                                     Terbitkan Izin Keluar (Gate Pass)
-                                </Button>
+                                </Button>)}
                             </div>
                         </div>
 
@@ -2440,7 +2446,7 @@ export default function AttendanceIndex({
                                 <Label className="text-xs font-medium">Unggah Berkas Lampiran (Foto/PDF)</Label>
                                 <Input
                                     type="file"
-                                    accept="image/*,application/pdf"
+                                    accept=".pdf,.jpg,.jpeg,.png,.webp"
                                     onChange={(e) => {
                                         const file = e.target.files?.[0];
                                         createGatePassForm.setData({
@@ -2580,7 +2586,7 @@ export default function AttendanceIndex({
                                 <Label className="text-xs font-medium">Ganti Berkas Lampiran</Label>
                                 <Input
                                     type="file"
-                                    accept="image/*,application/pdf"
+                                    accept=".pdf,.jpg,.jpeg,.png,.webp"
                                     onChange={(e) => {
                                         const file = e.target.files?.[0];
                                         editGatePassForm.setData({

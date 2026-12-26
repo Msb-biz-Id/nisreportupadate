@@ -165,7 +165,7 @@ class HcmContractController extends Controller
             'start_date' => ['required', 'date'],
             'end_date' => ['nullable', 'date'],
             'review_status' => ['required', 'string', 'max:100'],
-            'file_contract' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,doc,docx', 'max:10240'], // Max 10MB
+            'file_contract' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp,doc,docx', 'max:10240'], // Max 10MB
             'notes' => ['nullable', 'string'],
         ]);
 
@@ -247,15 +247,13 @@ class HcmContractController extends Controller
             'start_date' => ['required', 'date'],
             'end_date' => ['nullable', 'date'],
             'review_status' => ['required', 'string', 'max:100'],
-            'file_contract' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,doc,docx', 'max:10240'],
+            'file_contract' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp,doc,docx', 'max:10240'],
             'notes' => ['nullable', 'string'],
         ]);
 
-        $fileUrl = $contract->file_contract_url;
+        $oldFileUrl = $contract->file_contract_url;
+        $fileUrl = $oldFileUrl;
         if ($request->hasFile('file_contract')) {
-            if ($fileUrl) {
-                HcmFileStorageService::deleteFile($fileUrl);
-            }
             $uploaded = HcmFileStorageService::uploadFile(
                 $request->file('file_contract'),
                 HcmFileStorageService::FOLDER_CONTRACTS,
@@ -271,7 +269,7 @@ class HcmContractController extends Controller
             'contract_number' => $validated['contract_number'],
             'contract_sequence' => $validated['contract_sequence'],
             'employment_status' => $validated['employment_status'],
-            'position' => $validated['position'],
+            'position' => $validated['position'] ?? $contract->position,
             'legal_entity' => $validated['legal_entity'],
             'duration_text' => $validated['duration_text'],
             'trainee_start_month' => $validated['trainee_start_month'] ?? null,
@@ -286,6 +284,11 @@ class HcmContractController extends Controller
             'notes' => $validated['notes'] ?? null,
         ]);
 
+        // Berkas lama baru dihapus setelah data baru tersimpan
+        if ($oldFileUrl !== $fileUrl) {
+            HcmFileStorageService::deleteFile($oldFileUrl);
+        }
+
         ActivityLogger::log('update', 'hcm', $contract, "Memperbarui naskah kontrak PKWT: {$contract->contract_number}");
 
         return redirect()->back()->with('success', "Data kontrak '{$contract->contract_number}' berhasil diperbarui.");
@@ -299,13 +302,10 @@ class HcmContractController extends Controller
         Gate::authorize('hcm.manage-contracts');
 
         $request->validate([
-            'file_contract' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,doc,docx', 'max:10240'],
+            'file_contract' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,webp,doc,docx', 'max:10240'],
         ]);
 
-        if ($contract->file_contract_url) {
-            HcmFileStorageService::deleteFile($contract->file_contract_url);
-        }
-
+        $oldFileUrl = $contract->file_contract_url;
         $uploaded = HcmFileStorageService::uploadFile(
             $request->file('file_contract'),
             HcmFileStorageService::FOLDER_CONTRACTS,
@@ -315,6 +315,7 @@ class HcmContractController extends Controller
         $contract->update([
             'file_contract_url' => $uploaded['url'],
         ]);
+        HcmFileStorageService::deleteFile($oldFileUrl);
 
         ActivityLogger::log('update', 'hcm', $contract, "Upload berkas digital kontrak: {$contract->contract_number}");
 

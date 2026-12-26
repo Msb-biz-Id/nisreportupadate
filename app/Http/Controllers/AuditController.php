@@ -19,6 +19,10 @@ class AuditController extends Controller
 
         $query = ActivityLog::with(['user:id,name,email', 'brand:id,nama_brand,kode']);
 
+        if (! $isSuperadmin && ! $brandId) {
+            $query->whereNull('brand_id');
+        }
+
         if (! $isSuperadmin && $brandId) {
             $query->where(function ($q) use ($request, $brandId) {
                 if ($brandId === 'all') {

@@ -14,6 +14,7 @@ use App\Services\Purchasing\PurchasingHrisService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -29,6 +30,8 @@ class PurchasingAssetController extends Controller
      */
     public function index(Request $request): Response
     {
+        Gate::authorize('purchasing.view');
+
         $query = PurchasingAsset::with([
             'picEmployee:id,employee_code,name,department,division,position',
             'order:id,uuid,po_number,grand_total',
@@ -77,10 +80,10 @@ class PurchasingAssetController extends Controller
         $stats = [
             'total_assets' => PurchasingAsset::count(),
             'active_assets' => PurchasingAsset::where('status', 'ACTIVE')->count(),
-            'quick_registered' => PurchasingAsset::where('registration_stage', 'QUICK_REGISTERED')->where('status', 'ACTIVE')->count(),
+            'quick_registered' => PurchasingAsset::where('registration_stage', 'QUICK_REGISTERED')->where('status', '!=', 'RETIRED')->count(),
             'retired_assets' => PurchasingAsset::where('status', 'RETIRED')->count(),
-            'total_acquisition_cost' => (float) PurchasingAsset::where('status', 'ACTIVE')->sum('acquisition_cost'),
-            'total_book_value' => (float) PurchasingAsset::where('status', 'ACTIVE')->sum('acquisition_cost'),
+            // Aset yang sedang diservis tetap milik perusahaan
+            'total_acquisition_cost' => (float) PurchasingAsset::where('status', '!=', 'RETIRED')->sum('acquisition_cost'),
         ];
 
         // Opsi-opsi master data pendukung
@@ -133,6 +136,8 @@ class PurchasingAssetController extends Controller
      */
     public function show(Request $request, PurchasingAsset $asset): JsonResponse|RedirectResponse
     {
+        Gate::authorize('purchasing.view');
+
         $asset->load([
             'picEmployee:id,employee_code,name,department,division,position',
             'order:id,uuid,po_number,grand_total,transaction_date',
@@ -164,6 +169,8 @@ class PurchasingAssetController extends Controller
      */
     public function storeMaintenance(Request $request, PurchasingAsset $asset): RedirectResponse
     {
+        Gate::authorize('purchasing.manage-assets');
+
         $validated = $request->validate([
             'maintenance_date' => 'required|date',
             'service_type' => 'required|string|max:100',
@@ -177,12 +184,10 @@ class PurchasingAssetController extends Controller
 
         $validated['performed_by_user_id'] = $request->user()?->id;
 
-        $asset->maintenances()->create($validated);
-
-        if ($validated['status'] === 'IN_PROGRESS') {
-            $asset->update(['status' => 'MAINTENANCE']);
-        } elseif ($asset->status === 'MAINTENANCE' && $validated['status'] === 'COMPLETED') {
-            $asset->update(['status' => 'ACTIVE']);
+        try {
+            $this->assetService->recordMaintenance($asset, $validated);
+        } catch (\InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
         }
 
         return redirect()->back()->with('success', "Catatan riwayat servis untuk aset {$asset->asset_code} berhasil disimpan.");
@@ -193,13 +198,17 @@ class PurchasingAssetController extends Controller
      */
     public function update(UpdatePurchasingAssetRequest $request, PurchasingAsset $asset): RedirectResponse
     {
-        $this->assetService->completeRegistration(
-            $asset,
-            $request->validated(),
-            $request->user(),
-            $request->file('product_photos', []),
-            $request->file('receipt_photo')
-        );
+        try {
+            $this->assetService->completeRegistration(
+                $asset,
+                $request->validated(),
+                $request->user(),
+                $request->file('product_photos', []),
+                $request->file('receipt_photo')
+            );
+        } catch (\InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         return redirect()->back()->with('success', "Data fisik aset {$asset->asset_code} berhasil dilengkapi dan disinkronkan.");
     }
@@ -236,6 +245,8 @@ class PurchasingAssetController extends Controller
      */
     public function suggestCategory(Request $request): JsonResponse
     {
+        Gate::authorize('purchasing.view');
+
         $keyword = (string) $request->query('keyword', '');
         $suggestions = $this->assetService->suggestCategories($keyword);
 

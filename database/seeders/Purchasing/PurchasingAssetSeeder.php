@@ -9,6 +9,7 @@ use App\Models\Purchasing\PurchasingAssetRetirement;
 use App\Models\Purchasing\PurchasingMasterOption;
 use App\Models\Purchasing\PurchasingOrder;
 use App\Models\Purchasing\PurchasingVendor;
+use App\Services\Purchasing\PurchasingOrderService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Str;
 
@@ -28,9 +29,9 @@ class PurchasingAssetSeeder extends Seeder
         $vBudi = PurchasingVendor::where('vendor_code', 'VND-002')->first();
         $vElektronik = PurchasingVendor::where('vendor_code', 'VND-004')->first();
 
-        $poMesin = PurchasingOrder::where('po_number', 'PO-202603-0004')->first();
-        $poMeja = PurchasingOrder::where('po_number', 'PO-202603-0005')->first();
-        $poLaptop = PurchasingOrder::where('po_number', 'PO-202603-0007')->first();
+        $poMesin = PurchasingOrder::where('po_number', 'RO-202603-0004')->first();
+        $poMeja = PurchasingOrder::where('po_number', 'RO-202603-0005')->first();
+        $poLaptop = PurchasingOrder::where('po_number', 'RO-202603-0007')->first();
 
         // 1. Aset Mesin Potong (Dari Excel Sheet 3 Row 18)
         PurchasingAsset::updateOrCreate(
@@ -120,7 +121,7 @@ class PurchasingAssetSeeder extends Seeder
                 'supplier_name' => $vBudi?->name,
                 'purchase_date' => '2026-03-22',
                 'received_date' => '2026-03-24',
-                'acquisition_cost' => 3285037.00,
+                'acquisition_cost' => $poMeja?->grand_total ?? 3297037.00,
                 'warranty_duration' => '6 Bulan',
                 'warranty_expires_at' => now()->addMonths(3)->toDateString(),
                 'serial_number' => 'FUR-PRD-014',
@@ -152,7 +153,7 @@ class PurchasingAssetSeeder extends Seeder
                 'supplier_name' => $vElektronik?->name,
                 'purchase_date' => '2026-03-25',
                 'received_date' => '2026-03-26',
-                'acquisition_cost' => 16500000.00,
+                'acquisition_cost' => $poLaptop?->grand_total ?? 16000000.00,
                 'warranty_duration' => '36 Bulan',
                 'warranty_expires_at' => now()->addMonths(24)->toDateString(),
                 'serial_number' => 'PF-4X889K-TP14',
@@ -361,5 +362,12 @@ class PurchasingAssetSeeder extends Seeder
                 ]
             );
         }
+
+        // RO CAPEX lain juga punya aset, sama seperti RO yang dibuat lewat aplikasi
+        $orderService = app(PurchasingOrderService::class);
+        PurchasingOrder::where('order_type', 'CAPEX')->notVoid()
+            ->whereNotIn('id', PurchasingAsset::whereNotNull('order_id')->select('order_id'))
+            ->get()
+            ->each(fn (PurchasingOrder $order) => $orderService->syncAssetsFromOrder($order));
     }
 }

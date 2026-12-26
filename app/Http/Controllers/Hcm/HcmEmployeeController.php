@@ -711,7 +711,7 @@ class HcmEmployeeController extends Controller
             'start_date' => ['required', 'date'],
             'end_date' => ['nullable', 'date'],
             'review_status' => ['required', 'string', 'max:100'],
-            'file_contract' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,doc,docx', 'max:10240'],
+            'file_contract' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp,doc,docx', 'max:10240'],
             'file_contract_url' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string'],
         ]);

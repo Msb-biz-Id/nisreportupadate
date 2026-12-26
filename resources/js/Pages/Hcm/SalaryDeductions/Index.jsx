@@ -2,6 +2,7 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import { formatDateTime } from '@/lib/utils';
 import { useState, useMemo } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
+import { useCan } from '@/lib/permissions';
 import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
@@ -50,6 +51,7 @@ export default function SalaryDeductionIndex({
     categories = [],
     employees = [],
 }) {
+    const canManage = useCan('hcm.manage-compensation');
     const [month, setMonth] = useState(filters.month || new Date().toISOString().slice(0, 7));
     const [search, setSearch] = useState(filters.search || '');
     const [category, setCategory] = useState(filters.category || 'all');
@@ -395,22 +397,22 @@ export default function SalaryDeductionIndex({
                         >
                             <History className="h-3.5 w-3.5" />
                         </button>
-                        <button
+                        {canManage && (<button
                             type="button"
                             onClick={() => handleOpenEdit(item)}
                             className="p-1 rounded text-zinc-500 hover:text-indigo-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition"
                             title="Edit Pemotongan"
                         >
                             <Edit3 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
+                        </button>)}
+                        {canManage && (<button
                             type="button"
                             onClick={() => handleOpenDelete(item)}
                             className="p-1 rounded text-zinc-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
                             title="Hapus Pemotongan"
                         >
                             <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        </button>)}
                     </div>
                 );
             },
@@ -451,14 +453,14 @@ export default function SalaryDeductionIndex({
                     </div>
 
                     <div className="flex items-center gap-2 w-full sm:w-auto">
-                        <Button
+                        {canManage && (<Button
                             type="button"
                             onClick={handleOpenCreate}
                             className="w-full sm:w-auto bg-rose-600 hover:bg-rose-700 text-white font-semibold gap-1.5 h-9 text-xs shadow-xs"
                         >
                             <PlusCircle className="h-4 w-4" />
                             <span>+ Catat Pemotongan Gaji</span>
-                        </Button>
+                        </Button>)}
                     </div>
                 </div>
 

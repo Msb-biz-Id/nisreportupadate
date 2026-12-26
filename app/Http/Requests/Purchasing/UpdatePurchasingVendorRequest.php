@@ -2,11 +2,14 @@
 
 namespace App\Http\Requests\Purchasing;
 
+use App\Http\Requests\Purchasing\Concerns\ValidatesVendorBankAccounts;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class UpdatePurchasingVendorRequest extends FormRequest
 {
+    use ValidatesVendorBankAccounts;
+
     public function authorize(): bool
     {
         return $this->user()->can('purchasing.manage-vendors');
@@ -31,12 +34,12 @@ class UpdatePurchasingVendorRequest extends FormRequest
             'item_name' => ['nullable', 'string', 'max:150'],
             'specification' => ['nullable', 'string', 'max:1000'],
             'address' => ['nullable', 'string', 'max:1000'],
-            'bank_name' => ['nullable', 'string', 'max:100'],
-            'bank_account_no' => ['nullable', 'string', 'max:100'],
-            'bank_account_holder' => ['nullable', 'string', 'max:100'],
             'default_top_days' => ['nullable', 'integer', 'min:0', 'max:365'],
             'is_active' => ['nullable', 'boolean'],
             'notes' => ['nullable', 'string', 'max:1000'],
+
+            // Rekening bank (boleh lebih dari satu)
+            ...$this->bankAccountRules(),
 
             // Multi-PIC Contacts
             'contacts' => ['nullable', 'array'],
@@ -53,6 +56,8 @@ class UpdatePurchasingVendorRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
+        $this->dropEmptyBankAccounts();
+
         $this->merge([
             'name' => trim(strip_tags((string) $this->name)),
             'item_name' => $this->item_name ? trim(strip_tags((string) $this->item_name)) : null,

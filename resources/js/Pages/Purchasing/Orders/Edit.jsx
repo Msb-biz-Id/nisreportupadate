@@ -1,5 +1,7 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import { toDateInput } from '@/lib/utils';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Head, Link, useForm } from '@inertiajs/react';
+import PicApprovalCheckbox from './Components/PicApprovalCheckbox';
 import AppLayout from '@/Layouts/AppLayout';
 import {
     Card,
@@ -25,7 +27,6 @@ import {
     History,
     UploadCloud,
     FileText,
-    Calculator,
     Building2,
     UserCheck,
     CheckCircle2,
@@ -34,7 +35,6 @@ import {
     Trash2,
     CreditCard,
     Split,
-    Check,
     X,
     ExternalLink,
     DollarSign,
@@ -52,7 +52,6 @@ export default function Edit({
     locations = [],
     paymentTypes = [],
     hrisEmployees = [],
-    hrisReferences = {},
 }) {
     const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
     const [benchmarkTargetIndex, setBenchmarkTargetIndex] = useState(0);
@@ -121,7 +120,7 @@ export default function Edit({
         ];
     }, [order]);
 
-    const { data, setData, post, processing, errors } = useForm({
+    const { data, setData, post, transform, processing, errors } = useForm({
         _method: 'PUT',
         transaction_date: order.transaction_date ? order.transaction_date.split('T')[0] : '',
         order_type: order.order_type || 'OPEX',
@@ -140,6 +139,7 @@ export default function Edit({
         invoice_number: order.invoice_number || '',
         invoice_file: null,
         notes: order.notes || '',
+        pic_approved: !!order.pic_approved,
         items: initialItems,
         terms: initialTerms,
     });
@@ -323,7 +323,7 @@ export default function Edit({
                         term_name: 'Termin 2 (Pelunasan 50%)',
                         term_percentage: 50,
                         amount: remainAmount,
-                        due_date: nextMonth.toISOString().split('T')[0],
+                        due_date: toDateInput(nextMonth),
                         notes: 'Pelunasan sisa setelah barang diterima',
                     },
                 ],
@@ -337,7 +337,7 @@ export default function Edit({
         const datePlusDays = (days) => {
             const d = new Date();
             d.setDate(today.getDate() + days);
-            return d.toISOString().split('T')[0];
+            return toDateInput(d);
         };
 
         if (presetType === '2_EQUAL') {
@@ -443,7 +443,7 @@ export default function Edit({
                 term_name: `Termin ${step}`,
                 term_percentage: grandTotal > 0 ? Math.round(((remainder / grandTotal) * 100) * 100) / 100 : 0,
                 amount: remainder,
-                due_date: d.toISOString().split('T')[0],
+                due_date: toDateInput(d),
                 notes: `Pembayaran termin ke-${step}`,
             },
         ]);
@@ -531,13 +531,28 @@ export default function Edit({
             return;
         }
 
+        transform((form) => ({ ...form, due_date: form.payment_mode === 'SINGLE' ? form.terms[0]?.due_date : undefined }));
         post(route('purchasing.orders.update', order.po_number));
     };
 
     const selectedVendor = vendors.find((v) => String(v.id) === String(data.vendor_id));
 
+    // Jatuh tempo 1 kali bayar mengikuti tanggal transaksi, ditambah hari tempo supplier bila pembayarannya Tempo
+    const tempoDays = /^(Tempo|Termin)/.test(data.payment_type || '') ? selectedVendor?.term_days || 0 : 0;
+    const dueDateBasis = useRef(`${data.transaction_date}|${tempoDays}`);
+    useEffect(() => {
+        const basis = `${data.transaction_date}|${tempoDays}`;
+        if (dueDateBasis.current === basis || !data.transaction_date) return;
+        dueDateBasis.current = basis;
+        const due = new Date(`${data.transaction_date}T00:00:00`);
+        due.setDate(due.getDate() + tempoDays);
+        setData((prev) => (prev.payment_mode === 'SINGLE'
+            ? { ...prev, terms: [{ ...prev.terms[0], due_date: toDateInput(due) }] }
+            : prev));
+    }, [data.transaction_date, tempoDays]);
+
     return (
-        <AppLayout title={`Edit PO ${order.po_number || ''}`}>
+        <AppLayout title={`Edit RO ${order.po_number || ''}`}>
             <Head title={`Edit Order ${order.po_number}`} />
 
             <div className="space-y-6">
@@ -553,7 +568,7 @@ export default function Edit({
                             <div className="flex items-center gap-2">
                                 <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
                                     <ShoppingBag className="w-6 h-6 text-blue-600" />
-                                    Edit PO: {order.po_number}
+                                    Edit RO: {order.po_number}
                                 </h1>
                             </div>
                             <p className="text-sm text-slate-500">
@@ -800,7 +815,7 @@ export default function Edit({
                                     className="h-8 text-xs gap-1.5 border-amber-300 text-amber-700 hover:bg-amber-50 dark:border-amber-800 dark:text-amber-400"
                                 >
                                     <History className="w-3.5 h-3.5" />
-                                    Cari Riwayat Harga PO
+                                    Cari Riwayat Harga RO
                                 </Button>
                             </div>
                         </CardHeader>
@@ -1028,7 +1043,7 @@ export default function Edit({
                                             </strong>
                                         </div>
                                         <div className="pt-2 border-t border-slate-800 flex items-center justify-between">
-                                            <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold">Grand Total PO</span>
+                                            <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold">Grand Total RO</span>
                                             <span className="text-2xl font-extrabold text-emerald-400 font-mono">
                                                 {formatRupiah(grandTotal)}
                                             </span>
@@ -1130,7 +1145,7 @@ export default function Edit({
                                                 1 Kali Pembayaran Langsung (Lunas Penuh)
                                             </h4>
                                             <p className="text-xs text-emerald-700 dark:text-emerald-400">
-                                                Seluruh nilai PO ditagihkan sebesar {formatRupiah(grandTotal)}.
+                                                Seluruh nilai RO ditagihkan sebesar {formatRupiah(grandTotal)}.
                                             </p>
                                         </div>
                                     </div>
@@ -1380,6 +1395,21 @@ export default function Edit({
                         </CardContent>
                     </Card>
 
+                    <Card className="border-slate-200 dark:border-slate-800">
+                        <CardContent className="p-4">
+                            <PicApprovalCheckbox checked={data.pic_approved} onChange={(checked) => setData('pic_approved', checked)} />
+                        </CardContent>
+                    </Card>
+
+                    {Object.keys(errors).length > 0 && (
+                        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+                            <p className="font-medium">RO belum tersimpan. Periksa isian berikut:</p>
+                            <ul className="mt-1 list-disc pl-5">
+                                {[...new Set(Object.values(errors))].map((message) => <li key={message}>{message}</li>)}
+                            </ul>
+                        </div>
+                    )}
+
                     {/* Tombol Aksi */}
                     <div className="flex items-center justify-end gap-3 pt-2">
                         <Link href={route('purchasing.orders.show', order.po_number)}>
@@ -1393,7 +1423,7 @@ export default function Edit({
                             disabled={processing}
                             className="bg-blue-600 hover:bg-blue-700 text-white min-w-[140px]"
                         >
-                            {processing ? 'Menyimpan Perubahan...' : 'Simpan Perubahan PO'}
+                            {processing ? 'Menyimpan...' : 'Simpan'}
                         </Button>
                     </div>
                 </form>

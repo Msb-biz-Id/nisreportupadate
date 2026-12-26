@@ -507,7 +507,7 @@
         </tr>
     </table>
 
-    {{-- TANDA TANGAN DOUBLE SIGN-OFF RESMI --}}
+    {{-- TANDA TANGAN RESMI --}}
     <table class="signature-table">
         <tr>
             {{-- Disahkan HCM --}}
@@ -525,9 +525,9 @@
                 <div class="sig-date">{{ $batch->hcm_signed_at ? \Carbon\Carbon::parse($batch->hcm_signed_at)->translatedFormat('d M Y H:i') : 'Divisi HCM' }}</div>
             </td>
 
-            {{-- Dibayarkan Keuangan --}}
+            {{-- Dibayarkan HCM --}}
             <td>
-                <div class="sig-role">Dibayarkan & Disetor Keuangan</div>
+                <div class="sig-role">Dibayarkan & Disetor (HCM)</div>
                 <div class="sig-box">
                     @if($batch->status === 'PAID_COMPLETED')
                         <div style="display: inline-block; border: 1.5px solid #059669; color: #059669; padding: 3px 8px; border-radius: 4px; font-weight: 800; font-size: 7.5pt; transform: rotate(-5deg); margin-top: 10px;">
@@ -535,12 +535,12 @@
                         </div>
                     @else
                         <div style="font-size: 7pt; color: #94a3b8; font-style: italic; line-height: 48px;">
-                            Menunggu Realisasi Keuangan
+                            Menunggu Pembayaran
                         </div>
                     @endif
                 </div>
-                <div class="sig-name">{{ $batch->financeSigner?->name ?? ('Tim Keuangan ' . ($profile['company_name'] ?? '')) }}</div>
-                <div class="sig-date">{{ $batch->finance_signed_at ? \Carbon\Carbon::parse($batch->finance_signed_at)->translatedFormat('d M Y H:i') : 'Divisi Keuangan' }}</div>
+                <div class="sig-name">{{ $batch->financeSigner?->name ?? ($profile['division_name'] ?? 'Divisi HCM') }}</div>
+                <div class="sig-date">{{ $batch->finance_signed_at ? \Carbon\Carbon::parse($batch->finance_signed_at)->translatedFormat('d M Y H:i') : ($profile['division_name'] ?? 'Divisi HCM') }}</div>
             </td>
 
             {{-- Penerima Karyawan --}}

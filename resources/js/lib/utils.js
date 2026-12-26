@@ -25,6 +25,18 @@ export function formatDate(value, opts = {}) {
     }).format(new Date(value));
 }
 
+/** Nilai input tanggal (YYYY-MM-DD) menurut jam setempat. toISOString() memakai UTC: sebelum 07.00 WIB hasilnya masih kemarin. */
+export function toDateInput(date = new Date()) {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+export function daysFromNow(days) {
+    const date = new Date();
+    date.setDate(date.getDate() + days);
+    return toDateInput(date);
+}
+
 export function formatDateTime(value) {
     if (!value) return '-';
     return new Intl.DateTimeFormat('id-ID', {
@@ -54,6 +66,10 @@ export const ROLE_LABELS = {
     admin_reseller: 'Admin Reseller',
     admin_produksi: 'Admin Produksi',
     admin_keuangan: 'Admin Keuangan',
+    admin_hcm: 'Admin HCM',
+    staff_hcm: 'Staff HCM',
+    admin_purchasing: 'Admin Purchasing',
+    staff_purchasing: 'Staff Purchasing',
 };
 
 export function roleLabel(slug) {

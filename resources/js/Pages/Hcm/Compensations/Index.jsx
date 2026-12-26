@@ -2,6 +2,8 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import { formatDate } from '@/lib/utils';
 import { useState, useEffect, useMemo } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
+import CanLink from '@/Components/CanLink';
+import { useCan } from '@/lib/permissions';
 import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
@@ -60,6 +62,7 @@ export default function CompensationIndex({
     entities = [],
     statuses = [],
 }) {
+    const canManage = useCan('hcm.manage-compensation');
     const [search, setSearch] = useState(filters.search || '');
     const [status, setStatus] = useState(filters.status || 'all');
     const [employmentStatus, setEmploymentStatus] = useState(filters.employment_status || 'all');
@@ -747,7 +750,7 @@ export default function CompensationIndex({
                 const emp = c.employee;
                 return (
                     <div className="flex items-center justify-end gap-1 whitespace-nowrap">
-                        <Button
+                        {canManage && (<Button
                             type="button"
                             variant="outline"
                             size="sm"
@@ -757,7 +760,7 @@ export default function CompensationIndex({
                         >
                             <FileText className="h-3 w-3 text-indigo-500" />
                             <span>Evaluasi</span>
-                        </Button>
+                        </Button>)}
                         <Button
                             type="button"
                             variant="outline"
@@ -769,7 +772,7 @@ export default function CompensationIndex({
                             <History className="h-3 w-3 text-indigo-500" />
                             <span>Riwayat</span>
                         </Button>
-                        <Button
+                        {canManage && (<Button
                             type="button"
                             size="sm"
                             onClick={() => handleOpenIncrement(c)}
@@ -778,17 +781,17 @@ export default function CompensationIndex({
                         >
                             <ArrowUpRight className="h-3 w-3" />
                             <span>Naikkan</span>
-                        </Button>
-                        <button
+                        </Button>)}
+                        {canManage && (<button
                             type="button"
                             onClick={() => handleOpenEdit(c)}
                             className="p-1 rounded text-zinc-500 hover:text-indigo-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition shrink-0"
                             title="Edit Data Kompensasi"
                         >
                             <Edit3 className="h-3.5 w-3.5" />
-                        </button>
+                        </button>)}
                         {(emp?.employee_code || emp?.id) && (
-                            <Link href={route('hcm.employees.show', emp.employee_code || emp.id)}>
+                            <CanLink permission="hcm.manage-employees" href={route('hcm.employees.show', emp.employee_code || emp.id)}>
                                 <button
                                     type="button"
                                     className="p-1 rounded text-zinc-500 hover:text-indigo-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition shrink-0"
@@ -796,16 +799,16 @@ export default function CompensationIndex({
                                 >
                                     <Eye className="h-3.5 w-3.5" />
                                 </button>
-                            </Link>
+                            </CanLink>
                         )}
-                        <button
+                        {canManage && (<button
                             type="button"
                             onClick={() => handleOpenDelete(c)}
                             className="p-1 rounded text-zinc-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition shrink-0"
                             title="Hapus Data Kompensasi"
                         >
                             <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        </button>)}
                     </div>
                 );
             },
@@ -845,14 +848,14 @@ export default function CompensationIndex({
                             </Button>
                         </Link>
 
-                        <Button
+                        {canManage && (<Button
                             type="button"
                             onClick={handleOpenCreate}
                             className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs font-semibold gap-1.5 h-9 text-xs"
                         >
                             <PlusCircle className="h-4 w-4" />
                             <span>+ Tambah Data Kompensasi</span>
-                        </Button>
+                        </Button>)}
                     </div>
                 </div>
 

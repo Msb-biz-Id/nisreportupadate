@@ -511,7 +511,7 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                                     <input
                                                         type="file"
                                                         id="signature_file"
-                                                        accept="image/*"
+                                                        accept=".png,.jpg,.jpeg,.webp"
                                                         onChange={handleSignatureChange}
                                                         className="hidden"
                                                     />
@@ -568,7 +568,7 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                                     <input
                                                         type="file"
                                                         id="stamp_file"
-                                                        accept="image/*"
+                                                        accept=".png,.jpg,.jpeg,.webp"
                                                         onChange={handleStampChange}
                                                         className="hidden"
                                                     />
@@ -685,7 +685,7 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                             Logo Resmi Kop Dokumen HCM
                                         </CardTitle>
                                         <CardDescription>
-                                            Upload file logo perusahaan (PNG, JPG, SVG, WebP, maks. 3MB) untuk disematkan di kop surat dan berkas PDF.
+                                            Upload file logo perusahaan (PNG, JPG, WebP, maks. 3MB) untuk disematkan di kop surat dan berkas PDF.
                                         </CardDescription>
                                     </CardHeader>
                                     <CardContent className="space-y-4">
@@ -708,7 +708,7 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                                 <input
                                                     type="file"
                                                     id="logo"
-                                                    accept="image/*"
+                                                    accept=".png,.jpg,.jpeg,.webp"
                                                     onChange={handleLogoChange}
                                                     className="hidden"
                                                 />
@@ -1263,7 +1263,15 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                 {/* TAB: DISTRIBUSI SLIP & NOTIFIKASI EMAIL OTOMATIS (DELAY SETOR BRI) */}
                 {activeTab === 'payroll' && (
                     <div className="max-w-4xl space-y-6">
-                        <form onSubmit={submitPayroll} className="space-y-6">
+                        {!payroll.auto_slip_email_available && (
+                            <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+                                <Info className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+                                <p>
+                                    <strong>Fitur ini dinonaktifkan sementara.</strong> Tidak ada slip yang dikirim otomatis ke email karyawan. Slip tetap bisa diunduh dari halaman payroll, uang makan, dan lembur.
+                                </p>
+                            </div>
+                        )}
+                        <form onSubmit={submitPayroll} className={payroll.auto_slip_email_available ? 'space-y-6' : 'pointer-events-none space-y-6 opacity-60'} inert={payroll.auto_slip_email_available ? undefined : ''}>
                             {/* CARD 1: SAKLAR OTOMASI PENGIRIMAN EMAIL */}
                             <Card className="border-l-4 border-l-red-600">
                                 <CardHeader>
@@ -1274,7 +1282,7 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                                 Pengiriman Otomatis Slip ke Email Karyawan
                                             </CardTitle>
                                             <CardDescription>
-                                                Kirimkan slip digital resmi (PDF terlampir) ke alamat email masing-masing karyawan secara terjadwal setelah approval Keuangan.
+                                                Kirimkan slip digital resmi (PDF terlampir) ke alamat email masing-masing karyawan secara terjadwal setelah pembayaran dicatat.
                                             </CardDescription>
                                         </div>
                                         <Badge
@@ -1299,10 +1307,10 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                         />
                                         <div className="space-y-1 cursor-pointer" onClick={() => payrollForm.setData('auto_send_slip_email', !payrollForm.data.auto_send_slip_email)}>
                                             <Label htmlFor="auto_send_slip_email" className="font-bold text-sm cursor-pointer text-zinc-900 dark:text-zinc-100">
-                                                Aktifkan Pengiriman Slip Otomatis Setelah Double Sign-Off Keuangan
+                                                Aktifkan Pengiriman Slip Otomatis Setelah Pembayaran Dicatat
                                             </Label>
                                             <p className="text-xs text-zinc-500 leading-relaxed">
-                                                Ketika staf Keuangan menyetujui pencairan batch (status <code className="bg-zinc-200 dark:bg-zinc-800 px-1 py-0.5 rounded text-[11px]">PAID_COMPLETED</code>), sistem akan memproses antrean email secara otomatis ke email pribadi masing-masing karyawan yang terdaftar.
+                                                Ketika HCM mencatat pembayaran batch (status <code className="bg-zinc-200 dark:bg-zinc-800 px-1 py-0.5 rounded text-[11px]">PAID_COMPLETED</code>), sistem akan memproses antrean email secara otomatis ke email pribadi masing-masing karyawan yang terdaftar.
                                             </p>
                                         </div>
                                     </div>
@@ -1317,7 +1325,7 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                         Selang Waktu Tunda Pengiriman (Delay Penyetoran Bank BRI)
                                     </CardTitle>
                                     <CardDescription>
-                                        Atur jeda waktu tunda sebelum slip email dikirim ke karyawan agar Tim Keuangan memiliki waktu yang cukup untuk menyetorkan dana ke Bank BRI.
+                                        Atur jeda waktu tunda sebelum slip email dikirim ke karyawan agar ada waktu yang cukup untuk menyetorkan dana ke Bank BRI.
                                     </CardDescription>
                                 </CardHeader>
                                 <CardContent className="space-y-4">
@@ -1328,7 +1336,7 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                                 Mengapa Selang Waktu Penyetoran Diperlukan?
                                             </p>
                                             <p className="leading-relaxed opacity-90">
-                                                Setelah Keuangan melakukan persetujuan (sign-off), staf keuangan biasanya memerlukan waktu perjalanan/antrean untuk <strong>setor tunai fisik</strong> atau <strong>pemrosesan transfer massal ke Bank BRI</strong>. Dengan jeda waktu ini, slip tidak langsung sampai ke karyawan secara instan, mencegah karyawan bertanya sebelum uangnya masuk ke rekening.
+                                                Setelah pembayaran dicatat, biasanya masih diperlukan waktu perjalanan/antrean untuk <strong>setor tunai fisik</strong> atau <strong>pemrosesan transfer massal ke Bank BRI</strong>. Dengan jeda waktu ini, slip tidak langsung sampai ke karyawan secara instan, mencegah karyawan bertanya sebelum uangnya masuk ke rekening.
                                             </p>
                                         </div>
                                     </div>
@@ -1363,9 +1371,9 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                                     {payrollForm.data.slip_email_delay_minutes === 0 ? (
                                                         <span className="text-emerald-600">Langsung Terkirim Seketika</span>
                                                     ) : payrollForm.data.slip_email_delay_minutes < 60 ? (
-                                                        `+ ${payrollForm.data.slip_email_delay_minutes} Menit setelah Approve`
+                                                        `+ ${payrollForm.data.slip_email_delay_minutes} Menit setelah Dibayar`
                                                     ) : (
-                                                        `+ ${(payrollForm.data.slip_email_delay_minutes / 60).toFixed(1)} Jam setelah Keuangan Setor`
+                                                        `+ ${(payrollForm.data.slip_email_delay_minutes / 60).toFixed(1)} Jam setelah Dibayar`
                                                     )}
                                                 </div>
                                             </div>

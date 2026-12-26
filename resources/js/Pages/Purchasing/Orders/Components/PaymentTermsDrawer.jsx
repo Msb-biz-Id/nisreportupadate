@@ -1,5 +1,6 @@
+import { toDateInput, daysFromNow } from '@/lib/utils';
 import React, { useState } from 'react';
-import { useForm, router } from '@inertiajs/react';
+import { useForm } from '@inertiajs/react';
 import {
     Sheet,
     SheetContent,
@@ -27,11 +28,8 @@ import {
     Trash2,
     CheckCircle2,
     AlertCircle,
-    Clock,
-    UploadCloud,
     ExternalLink,
     ShieldCheck,
-    DollarSign,
     Sparkles,
     Lock,
 } from 'lucide-react';
@@ -45,16 +43,14 @@ export default function PaymentTermsDrawer({
 }) {
     const [isPayModalOpen, setIsPayModalOpen] = useState(false);
     const [selectedPayment, setSelectedPayment] = useState(null);
-    const [receiptFileName, setReceiptFileName] = useState('');
 
     const grandTotal = parseFloat(order?.grand_total || 0);
 
     const isFullyPaid = order?.status === 'PAID_COMPLETED' || order?.status === 'PURCHASE_COMPLETED' ||
         (order?.payments?.length > 0 && order.payments.every((p) => p.status === 'PAID'));
     const isTermsLocked = isFullyPaid ||
-        ['APPROVED_BY_PIC', 'PAID_COMPLETED', 'PURCHASE_COMPLETED'].includes(order?.status) ||
         (order?.payments?.some((p) => p.status === 'PAID')) ||
-        (order?.payment_mode !== 'SPLIT');
+        (order?.payment_mode !== 'SPLIT' && !/^(Tempo|Termin)/.test(order?.payment_type || ''));
 
     const allowEditing = canManageTerms && !isTermsLocked;
 
@@ -75,15 +71,15 @@ export default function PaymentTermsDrawer({
                     term_name: 'Pelunasan 100%',
                     term_percentage: 100,
                     amount: grandTotal,
-                    due_date: new Date().toISOString().split('T')[0],
+                    due_date: toDateInput(),
                     notes: 'Pembayaran penuh',
                 },
             ],
     });
 
-    // Form Pencairan Pembayaran oleh Keuangan
+    // Form catat pembayaran
     const { data: payData, setData: setPayData, post: postPay, processing: processingPay, reset: resetPay } = useForm({
-        paid_at: new Date().toISOString().split('T')[0],
+        paid_at: toDateInput(),
         payment_method: 'Transfer Bank',
         receipt_file: null,
         notes: '',
@@ -113,9 +109,9 @@ export default function PaymentTermsDrawer({
 
     // Presets
     const applyPreset = (presetType) => {
-        const todayStr = new Date().toISOString().split('T')[0];
-        const next14Days = new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0];
-        const next30Days = new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0];
+        const todayStr = toDateInput();
+        const next14Days = daysFromNow(14);
+        const next30Days = daysFromNow(30);
 
         if (presetType === 'FULL') {
             setTermsData('terms', [
@@ -194,7 +190,7 @@ export default function PaymentTermsDrawer({
                 term_name: `Termin ${nextStep}`,
                 term_percentage: remainingPct,
                 amount: remainingAmount,
-                due_date: new Date().toISOString().split('T')[0],
+                due_date: toDateInput(),
                 notes: '',
             },
         ]);
@@ -233,9 +229,8 @@ export default function PaymentTermsDrawer({
 
     const openPayModal = (payment) => {
         setSelectedPayment(payment);
-        setReceiptFileName('');
         setPayData({
-            paid_at: new Date().toISOString().split('T')[0],
+            paid_at: toDateInput(),
             payment_method: 'Transfer Bank',
             receipt_file: null,
             notes: '',
@@ -281,7 +276,7 @@ export default function PaymentTermsDrawer({
                                 Manajemen Termin (Term of Payment)
                             </SheetTitle>
                             <SheetDescription className="text-xs">
-                                PO {order?.po_number} - Total Kewajiban: <strong className="font-mono text-emerald-600">{formatRupiah(grandTotal)}</strong>
+                                RO {order?.po_number} - Total Kewajiban: <strong className="font-mono text-emerald-600">{formatRupiah(grandTotal)}</strong>
                             </SheetDescription>
                         </div>
                     </div>
@@ -367,7 +362,7 @@ export default function PaymentTermsDrawer({
                                 <div>
                                     <p className="font-bold">Pembayaran Selesai & Lunas 100%</p>
                                     <p className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-0.5">
-                                        Seluruh kewajiban pembayaran telah diselesaikan. Konfigurasi termin terkunci permanen demi integritas pencatatan keuangan.
+                                        Seluruh kewajiban pembayaran telah diselesaikan. Konfigurasi termin terkunci permanen demi integritas pencatatan.
                                     </p>
                                 </div>
                             </div>
@@ -377,7 +372,7 @@ export default function PaymentTermsDrawer({
                                 <div>
                                     <p className="font-bold">Jadwal Termin Terkunci</p>
                                     <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-0.5">
-                                        Jadwal termin tidak dapat diubah karena order telah diverifikasi/disetujui atau proses pembayaran termin telah berjalan.
+                                        Jadwal termin tidak dapat diubah karena proses pembayaran termin telah berjalan.
                                     </p>
                                 </div>
                             </div>
@@ -515,7 +510,7 @@ export default function PaymentTermsDrawer({
                                     {isBalanced ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <AlertCircle className="w-4 h-4 text-rose-600" />}
                                     <span>
                                         {isBalanced
-                                            ? 'Alokasi termin tepat 100% sama dengan Grand Total PO'
+                                            ? 'Alokasi termin tepat 100% sama dengan Grand Total RO'
                                             : `Selisih nominal alokasi: ${formatRupiah(diff)}`}
                                     </span>
                                 </div>
@@ -537,7 +532,7 @@ export default function PaymentTermsDrawer({
                 )}
             </SheetContent>
 
-            {/* Modal Pencairan Pembayaran Keuangan */}
+            {/* Modal catat pembayaran */}
             <Dialog open={isPayModalOpen} onOpenChange={setIsPayModalOpen}>
                 <DialogContent>
                     <DialogHeader>
@@ -546,7 +541,7 @@ export default function PaymentTermsDrawer({
                             Pencairan Dana {selectedPayment?.term_name}
                         </DialogTitle>
                         <DialogDescription className="text-xs">
-                            Verifikasi pencairan pembayaran sebesar <strong className="font-mono text-emerald-600">{formatRupiah(selectedPayment?.amount)}</strong> untuk PO {order?.po_number}.
+                            Verifikasi pencairan pembayaran sebesar <strong className="font-mono text-emerald-600">{formatRupiah(selectedPayment?.amount)}</strong> untuk RO {order?.po_number}.
                         </DialogDescription>
                     </DialogHeader>
 
@@ -587,7 +582,6 @@ export default function PaymentTermsDrawer({
                                     const file = e.target.files?.[0];
                                     if (file) {
                                         setPayData('receipt_file', file);
-                                        setReceiptFileName(file.name);
                                     }
                                 }}
                                 className="mt-1"
@@ -595,7 +589,7 @@ export default function PaymentTermsDrawer({
                         </div>
 
                         <div>
-                            <Label htmlFor="pay_notes">Catatan Transaksi Keuangan</Label>
+                            <Label htmlFor="pay_notes">Catatan Pembayaran</Label>
                             <Textarea
                                 id="pay_notes"
                                 value={payData.notes}

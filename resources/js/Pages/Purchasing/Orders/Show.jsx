@@ -1,6 +1,8 @@
+import { toDateInput } from '@/lib/utils';
 import React, { useState, useMemo } from 'react';
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
+import { useCan } from '@/lib/permissions';
 import { DataTable, DataTableColumnHeader } from '@/Components/DataTable';
 import {
     Card,
@@ -24,7 +26,6 @@ import { Textarea } from '@/Components/ui/textarea';
 import {
     ArrowLeft,
     CheckCircle2,
-    XCircle,
     Building2,
     Calendar,
     Clock,
@@ -35,43 +36,34 @@ import {
     Pencil,
     Printer,
     ShieldCheck,
-    ShoppingBag,
-    Trash2,
     UserCheck,
     Wallet,
     Box,
     Calculator,
 } from 'lucide-react';
+import PicApprovalCheckbox from './Components/PicApprovalCheckbox';
+import GoodsReceiptCard from './Components/GoodsReceiptCard';
 import PaymentTermsDrawer from './Components/PaymentTermsDrawer';
 
-export default function Show({ order, auth }) {
+export default function Show({ order, receiving, auth }) {
+    const canManageOrders = useCan('purchasing.manage-orders');
+    const canPay = useCan('purchasing.manage-payments');
     const [isTermsDrawerOpen, setIsTermsDrawerOpen] = useState(false);
     const [isDisburseModalOpen, setIsDisburseModalOpen] = useState(false);
     const [isRealizeModalOpen, setIsRealizeModalOpen] = useState(false);
     const [isSettleModalOpen, setIsSettleModalOpen] = useState(false);
 
-    const [actionModal, setActionModal] = useState({
-        isOpen: false,
-        action: '',
-        title: '',
-        description: '',
-    });
-
-    const { data, setData, post, processing, reset } = useForm({
-        action: '',
-        notes: '',
-        rejection_reason: '',
-    });
+    const [savingPic, setSavingPic] = useState(false);
 
     const disburseForm = useForm({
         disbursed_amount: parseFloat(order.disbursed_amount || 0) > 0 ? parseFloat(order.disbursed_amount) : parseFloat(order.grand_total || 0),
-        disbursed_at: order.disbursed_at ? order.disbursed_at.split('T')[0] : new Date().toISOString().split('T')[0],
+        disbursed_at: order.disbursed_at ? order.disbursed_at.split('T')[0] : toDateInput(),
         notes: '',
     });
 
     const realizeForm = useForm({
         realized_amount: parseFloat(order.realized_amount || 0) > 0 ? parseFloat(order.realized_amount) : (parseFloat(order.disbursed_amount || 0) > 0 ? parseFloat(order.disbursed_amount) : parseFloat(order.grand_total || 0)),
-        realized_at: order.realized_at ? order.realized_at.split('T')[0] : new Date().toISOString().split('T')[0],
+        realized_at: order.realized_at ? order.realized_at.split('T')[0] : toDateInput(),
         invoice_file: null,
         notes: '',
     });
@@ -142,14 +134,14 @@ export default function Show({ order, auth }) {
     const getStatusBadge = (st) => {
         switch (st) {
             case 'DRAFT':
-                return <Badge variant="outline" className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">Draft Pengajuan</Badge>;
+                return <Badge variant="outline" className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">Belum disetujui PIC</Badge>;
             case 'PENDING_PIC_CHECK':
-                return <Badge className="bg-blue-500/10 text-blue-600 border border-blue-200 dark:border-blue-800">Menunggu Verifikasi PIC</Badge>;
+                return <Badge className="bg-blue-500/10 text-blue-600 border border-blue-200 dark:border-blue-800">Belum disetujui PIC</Badge>;
             case 'APPROVED_BY_PIC':
-                return <Badge className="bg-amber-500/10 text-amber-600 border border-amber-200 dark:border-amber-800">Menunggu Approval Finance</Badge>;
+                return <Badge className="bg-amber-500/10 text-amber-600 border border-amber-200 dark:border-amber-800">Disetujui PIC</Badge>;
             case 'PURCHASE_COMPLETED':
             case 'PAID_COMPLETED':
-                return <Badge className="bg-emerald-500/10 text-emerald-600 border border-emerald-200 dark:border-emerald-800">Disetujui & Selesai</Badge>;
+                return <Badge className="bg-emerald-500/10 text-emerald-600 border border-emerald-200 dark:border-emerald-800">Selesai</Badge>;
             case 'REJECTED':
                 return <Badge className="bg-rose-500/10 text-rose-600 border border-rose-200 dark:border-rose-800">Pengadaan Ditolak</Badge>;
             default:
@@ -157,65 +149,27 @@ export default function Show({ order, auth }) {
         }
     };
 
-    const openActionModal = (actionType) => {
-        setData({
-            action: actionType,
-            notes: '',
-            rejection_reason: '',
-        });
-
-        if (actionType === 'approve_pic') {
-            setActionModal({
-                isOpen: true,
-                action: 'approve_pic',
-                title: 'Verifikasi Teknis & Kebutuhan oleh PIC Purchasing',
-                description: 'Konfirmasi bahwa spesifikasi teknis barang, kebutuhan unit kerja, dan kesesuaian harga telah divalidasi.',
-            });
-        } else if (actionType === 'approve_finance') {
-            setActionModal({
-                isOpen: true,
-                action: 'approve_finance',
-                title: 'Otorisasi Anggaran oleh Keuangan (Double Sign-Off)',
-                description: 'Konfirmasi ketersediaan anggaran dan persetujuan pencairan dana untuk order pembelian ini.',
-            });
-        } else if (actionType === 'reject') {
-            setActionModal({
-                isOpen: true,
-                action: 'reject',
-                title: 'Tolak Pengajuan Pembelian',
-                description: 'Berikan alasan yang jelas mengapa order pembelian ini ditolak.',
-            });
-        }
-    };
-
-    const handleActionSubmit = (e) => {
-        e.preventDefault();
-        post(route('purchasing.orders.approve', order.po_number), {
-            onSuccess: () => {
-                setActionModal({ isOpen: false, action: '', title: '', description: '' });
-                reset();
-            },
+    const togglePicApproval = (checked) => {
+        router.post(route('purchasing.orders.pic-approval', order.po_number), { pic_approved: checked }, {
+            preserveScroll: true,
+            onStart: () => setSavingPic(true),
+            onFinish: () => setSavingPic(false),
         });
     };
 
-    const canApprovePic = (order.status === 'PENDING_PIC_CHECK' || order.status === 'DRAFT') &&
-        (auth?.user?.is_superadmin || auth?.user?.permissions?.includes('purchasing.approve-pic') || auth?.user?.roles?.includes('admin_purchasing'));
-
-    const canApproveFinance = order.status === 'APPROVED_BY_PIC' &&
-        (auth?.user?.is_superadmin || auth?.user?.permissions?.includes('purchasing.approve-finance') || auth?.user?.roles?.includes('admin_keuangan'));
-
-    const canEdit = inArray(['DRAFT', 'PENDING_PIC_CHECK', 'REJECTED'], order.status) &&
-        (auth?.user?.is_superadmin || auth?.user?.permissions?.includes('purchasing.manage-orders') || auth?.user?.roles?.includes('admin_purchasing'));
+    const canEdit = order.is_editable && canManageOrders;
 
     function inArray(arr, val) {
         return arr.indexOf(val) !== -1;
     }
 
-    const isSplitPayment = order.payment_mode === 'SPLIT';
+    // RO Tempo juga memakai jadwal termin, walau baru satu kali bayar
+    const isSplitPayment = order.payment_mode === 'SPLIT' || /^(Tempo|Termin)/.test(order.payment_type || '');
+    const cashAdvance = parseFloat(order.disbursed_amount || 0);
+    const estimatedRemaining = cashAdvance - parseFloat(realizeForm.data.realized_amount || 0);
     const isFullyPaid = inArray(['PAID_COMPLETED', 'PURCHASE_COMPLETED'], order.status) ||
         (order.payments && order.payments.length > 0 && order.payments.every((p) => p.status === 'PAID'));
     const isTermsLocked = isFullyPaid ||
-        inArray(['APPROVED_BY_PIC', 'PAID_COMPLETED', 'PURCHASE_COMPLETED'], order.status) ||
         (order.payments && order.payments.some((p) => p.status === 'PAID')) ||
         (!isSplitPayment);
 
@@ -316,7 +270,7 @@ export default function Show({ order, auth }) {
 
     return (
         <AppLayout>
-            <Head title={`Purchase Order ${order.po_number}`} />
+            <Head title={`Request Order ${order.po_number}`} />
 
             <div className="space-y-6">
                 {/* Top Action Bar */}
@@ -355,7 +309,7 @@ export default function Show({ order, auth }) {
                             <Link href={route('purchasing.orders.edit', order.po_number)}>
                                 <Button variant="outline" size="sm" className="gap-1.5">
                                     <Pencil className="w-3.5 h-3.5" />
-                                    Edit PO
+                                    Edit RO
                                 </Button>
                             </Link>
                         )}
@@ -394,49 +348,15 @@ export default function Show({ order, auth }) {
                             Cetak
                         </Button>
 
-                        {/* Tombol Approval Segregation of Duties */}
-                        {canApprovePic && (
-                            <Button
-                                size="sm"
-                                onClick={() => openActionModal('approve_pic')}
-                                className="gap-1.5 bg-blue-600 hover:bg-blue-700 text-white"
-                            >
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                Verifikasi PIC
-                            </Button>
-                        )}
-
-                        {canApproveFinance && (
-                            <Button
-                                size="sm"
-                                onClick={() => openActionModal('approve_finance')}
-                                className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
-                            >
-                                <ShieldCheck className="w-3.5 h-3.5" />
-                                Otorisasi Finance (Sign & Paid)
-                            </Button>
-                        )}
-
-                        {(canApprovePic || canApproveFinance) && (
-                            <Button
-                                size="sm"
-                                variant="destructive"
-                                onClick={() => openActionModal('reject')}
-                                className="gap-1.5"
-                            >
-                                <XCircle className="w-3.5 h-3.5" />
-                                Tolak
-                            </Button>
-                        )}
                     </div>
                 </div>
 
-                {/* Timeline Status Double Sign-Off */}
+                {/* Timeline Status */}
                 <Card>
                     <CardHeader className="pb-3 border-b border-slate-100 dark:border-slate-800">
                         <CardTitle className="text-sm font-semibold flex items-center gap-2">
                             <Clock className="w-4 h-4 text-blue-600" />
-                            Alur Persetujuan & Double Sign-Off
+                            Alur Pembelian
                         </CardTitle>
                     </CardHeader>
                     <CardContent className="pt-4">
@@ -447,7 +367,7 @@ export default function Show({ order, auth }) {
                                     <div className="w-5 h-5 rounded-full bg-blue-100 dark:bg-blue-900/50 text-blue-600 flex items-center justify-center text-[10px]">
                                         1
                                     </div>
-                                    <span>Pengajuan Pemohon</span>
+                                    <span>Pemohon</span>
                                 </div>
                                 <div className="mt-2 text-xs space-y-0.5 text-slate-500">
                                     <p className="font-medium text-slate-800 dark:text-slate-200">{order.requester_name}</p>
@@ -458,60 +378,51 @@ export default function Show({ order, auth }) {
 
                             {/* Step 2: PIC Purchasing Check */}
                             <div className={`p-3.5 rounded-xl border ${
-                                order.pic_approved_at
+                                order.pic_approved
                                     ? 'border-blue-200 dark:border-blue-900 bg-blue-50/30 dark:bg-blue-950/20'
-                                    : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 opacity-70'
+                                    : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50'
                             }`}>
                                 <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
                                     <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] ${
-                                        order.pic_approved_at
+                                        order.pic_approved
                                             ? 'bg-blue-600 text-white'
                                             : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
                                     }`}>
                                         2
                                     </div>
-                                    <span>Verifikasi PIC Purchasing</span>
+                                    <span>Persetujuan PIC</span>
                                 </div>
-                                <div className="mt-2 text-xs space-y-0.5 text-slate-500">
-                                    {order.pic_approved_at ? (
-                                        <>
-                                            <p className="font-medium text-blue-700 dark:text-blue-300">
-                                                Disetujui: {order.pic_approver?.name || 'PIC Purchasing'}
-                                            </p>
-                                            <p className="text-[10px] text-slate-400">{formatDateTime(order.pic_approved_at)}</p>
-                                        </>
-                                    ) : (
-                                        <p className="text-slate-400 italic">Menunggu verifikasi fisik/teknis</p>
-                                    )}
+                                <div className="mt-2.5">
+                                    <PicApprovalCheckbox
+                                        checked={!!order.pic_approved}
+                                        onChange={togglePicApproval}
+                                        disabled={savingPic || !canManageOrders || (order.pic_approved && !order.is_editable)}
+                                        note={order.pic_approved_at && `Dicentang ${order.pic_approver?.name ? `oleh ${order.pic_approver.name}, ` : ''}${formatDateTime(order.pic_approved_at)}`}
+                                    />
                                 </div>
                             </div>
 
-                            {/* Step 3: Finance Clearance */}
+                            {/* Step 3: Pembelian selesai */}
                             <div className={`p-3.5 rounded-xl border ${
-                                order.finance_approved_at
+                                isFullyPaid
                                     ? 'border-emerald-200 dark:border-emerald-900 bg-emerald-50/30 dark:bg-emerald-950/20'
                                     : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 opacity-70'
                             }`}>
                                 <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
                                     <div className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] ${
-                                        order.finance_approved_at
+                                        isFullyPaid
                                             ? 'bg-emerald-600 text-white'
                                             : 'bg-slate-200 dark:bg-slate-800 text-slate-500'
                                     }`}>
                                         3
                                     </div>
-                                    <span>Otorisasi Keuangan (Finance)</span>
+                                    <span>Pembelian & Pembayaran</span>
                                 </div>
                                 <div className="mt-2 text-xs space-y-0.5 text-slate-500">
-                                    {order.finance_approved_at ? (
-                                        <>
-                                            <p className="font-medium text-emerald-700 dark:text-emerald-300">
-                                                Anggaran Disetujui: {order.finance_approver?.name || 'Keuangan'}
-                                            </p>
-                                            <p className="text-[10px] text-slate-400">{formatDateTime(order.finance_approved_at)}</p>
-                                        </>
+                                    {isFullyPaid ? (
+                                        <p className="font-medium text-emerald-700 dark:text-emerald-300">Selesai</p>
                                     ) : (
-                                        <p className="text-slate-400 italic">Menunggu otorisasi pencairan dana</p>
+                                        <p className="text-slate-400 italic">Menunggu nota belanja atau pembayaran</p>
                                     )}
                                 </div>
                             </div>
@@ -613,15 +524,15 @@ export default function Show({ order, auth }) {
                                         {formatRupiah(order.disbursed_amount || 0)}
                                     </p>
                                 </div>
-                                {!order.disbursed_at && (
-                                    <Button
+                                {!order.disbursed_at && !order.realized_at && !isFullyPaid && !order.payments?.some((p) => p.status === 'PAID') && (
+                                    canManageOrders && (<Button
                                         size="sm"
                                         variant="outline"
                                         onClick={() => setIsDisburseModalOpen(true)}
                                         className="w-full text-xs h-7 mt-1 border-blue-300 text-blue-700 hover:bg-blue-50"
                                     >
                                         Catat Kas Bon Cair
-                                    </Button>
+                                    </Button>)
                                 )}
                             </div>
 
@@ -671,14 +582,14 @@ export default function Show({ order, auth }) {
                                         Lihat Nota Belanja Asli
                                     </a>
                                 )}
-                                <Button
+                                {canManageOrders && (<Button
                                     size="sm"
                                     variant="outline"
                                     onClick={() => setIsRealizeModalOpen(true)}
                                     className="w-full text-xs h-7 mt-1 border-emerald-300 text-emerald-700 hover:bg-emerald-50"
                                 >
                                     {order.realized_at ? 'Perbarui Nota' : 'Input Nota Belanja'}
-                                </Button>
+                                </Button>)}
                             </div>
 
                             {/* Penyelesaian Sisa Kas Bon */}
@@ -719,13 +630,13 @@ export default function Show({ order, auth }) {
                                 </div>
 
                                 {inArray(['REFUND_PENDING', 'REIMBURSE_PENDING'], order.settlement_status) && (
-                                    <Button
+                                    canManageOrders && (<Button
                                         size="sm"
                                         onClick={() => setIsSettleModalOpen(true)}
                                         className="w-full text-xs h-7 mt-1 bg-amber-600 hover:bg-amber-700 text-white font-medium"
                                     >
                                         Validasi Selesai (Settle)
-                                    </Button>
+                                    </Button>)
                                 )}
                             </div>
                         </div>
@@ -814,7 +725,7 @@ export default function Show({ order, auth }) {
                             <div>
                                 <CardTitle className="text-sm font-semibold flex items-center gap-2 text-indigo-950 dark:text-indigo-200">
                                     <Box className="w-4 h-4 text-indigo-600" />
-                                    Aset Terdaftar dari PO Ini ({order.assets.length} Unit Aset)
+                                    Aset Terdaftar dari RO Ini ({order.assets.length} Unit Aset)
                                 </CardTitle>
                                 <p className="text-xs text-slate-500 mt-0.5">
                                     Klik kode aset untuk melihat spesifikasi lengkap, riwayat mutasi, dan log servis.
@@ -864,6 +775,8 @@ export default function Show({ order, auth }) {
                     </Card>
                 )}
 
+                {receiving && <GoodsReceiptCard order={order} receiving={receiving} canManage={canManageOrders} />}
+
                 {/* Rincian Item Barang & Kalkulasi Angka */}
                 <Card>
                     <CardHeader className="pb-2 flex flex-row items-center justify-between">
@@ -874,7 +787,7 @@ export default function Show({ order, auth }) {
                             </CardTitle>
                             <p className="text-xs text-slate-500 mt-0.5">
                                 {order.items && order.items.length > 0
-                                    ? `Total ${order.items.length} item barang / jasa terdaftar pada PO ini`
+                                    ? `Total ${order.items.length} item barang / jasa terdaftar pada RO ini`
                                     : '1 item barang / jasa terdaftar'}
                             </p>
                         </div>
@@ -890,7 +803,7 @@ export default function Show({ order, auth }) {
                             data={orderItems}
                             searchPlaceholder="Cari nama barang / jasa..."
                             exportFileName={`Item_PO_${order.po_number}`}
-                            emptyMessage="Tidak ada item pada PO ini."
+                            emptyMessage="Tidak ada item pada RO ini."
                         />
 
 
@@ -934,7 +847,7 @@ export default function Show({ order, auth }) {
                             </div>
                         </div>
 
-                        {/* Jadwal Termin Pembayaran Live Display (HANYA untuk SPLIT) */}
+                        {/* Jadwal Termin Pembayaran Live Display (termin & Tempo) */}
                         {isSplitPayment && order.payments && order.payments.length > 0 ? (
                             <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
                                 <div className="flex items-center justify-between">
@@ -991,7 +904,7 @@ export default function Show({ order, auth }) {
                                     variant={isFullyPaid ? 'default' : 'secondary'}
                                     className={isFullyPaid ? 'bg-emerald-600 text-white text-xs' : 'text-xs'}
                                 >
-                                    {isFullyPaid ? 'Lunas 100%' : 'Menunggu Otorisasi Finance'}
+                                    {isFullyPaid ? 'Lunas 100%' : 'Belum Lunas'}
                                 </Badge>
                             </div>
                         ) : null}
@@ -1034,72 +947,6 @@ export default function Show({ order, auth }) {
                 )}
             </div>
 
-            {/* Modal Dialog Approval / Rejection */}
-            <Dialog open={actionModal.isOpen} onOpenChange={(open) => !open && setActionModal({ isOpen: false, action: '', title: '', description: '' })}>
-                <DialogContent>
-                    <DialogHeader>
-                        <DialogTitle className="text-lg font-bold">{actionModal.title}</DialogTitle>
-                        <DialogDescription className="text-xs text-slate-500">
-                            {actionModal.description}
-                        </DialogDescription>
-                    </DialogHeader>
-
-                    <form onSubmit={handleActionSubmit} className="space-y-4 my-2">
-                        {actionModal.action === 'reject' ? (
-                            <div>
-                                <Label htmlFor="rejection_reason" className="text-rose-600 font-semibold">
-                                    Alasan Penolakan (Wajib) *
-                                </Label>
-                                <Textarea
-                                    id="rejection_reason"
-                                    value={data.rejection_reason}
-                                    onChange={(e) => setData('rejection_reason', e.target.value)}
-                                    placeholder="Jelaskan alasan penolakan order pengadaan ini..."
-                                    rows={3}
-                                    className="mt-1"
-                                    required
-                                />
-                            </div>
-                        ) : (
-                            <div>
-                                <Label htmlFor="notes">Catatan Tambahan (Opsional)</Label>
-                                <Textarea
-                                    id="notes"
-                                    value={data.notes}
-                                    onChange={(e) => setData('notes', e.target.value)}
-                                    placeholder="Tuliskan catatan verifikasi atau arahan pencairan dana..."
-                                    rows={3}
-                                    className="mt-1"
-                                />
-                            </div>
-                        )}
-
-                        <DialogFooter className="gap-2">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => setActionModal({ isOpen: false, action: '', title: '', description: '' })}
-                                disabled={processing}
-                            >
-                                Batal
-                            </Button>
-
-                            <Button
-                                type="submit"
-                                disabled={processing}
-                                className={
-                                    actionModal.action === 'reject'
-                                        ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                                }
-                            >
-                                {processing ? 'Memproses...' : 'Konfirmasi & Terapkan'}
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
-
             {/* Modal 1: Pencairan Kas Bon Pengajuan (Kas Bon Diterima) */}
             <Dialog open={isDisburseModalOpen} onOpenChange={setIsDisburseModalOpen}>
                 <DialogContent className="max-w-md">
@@ -1109,7 +956,7 @@ export default function Show({ order, auth }) {
                             Pencairan Dana Kas Bon Operasional
                         </DialogTitle>
                         <DialogDescription className="text-xs">
-                            Catat tanggal dan nominal uang kas bon yang dicairkan Keuangan kepada tim Purchasing untuk belanja PO {order.po_number}.
+                            Catat tanggal dan nominal uang kas bon yang diterima tim Purchasing untuk belanja RO {order.po_number}.
                         </DialogDescription>
                     </DialogHeader>
 
@@ -1222,24 +1069,24 @@ export default function Show({ order, auth }) {
                                 className="mt-1 font-mono font-bold"
                                 required
                             />
-                            <div className="mt-1.5 p-2 rounded-lg bg-slate-50 dark:bg-slate-900 border text-[11px] space-y-0.5">
+                            {cashAdvance > 0 && (<div className="mt-1.5 p-2 rounded-lg bg-slate-50 dark:bg-slate-900 border text-[11px] space-y-0.5">
                                 <div className="flex justify-between">
                                     <span className="text-slate-500">Kas Bon Diterima:</span>
-                                    <span className="font-semibold">{formatRupiah(order.disbursed_amount || order.grand_total)}</span>
+                                    <span className="font-semibold">{formatRupiah(cashAdvance)}</span>
                                 </div>
                                 <div className="flex justify-between">
                                     <span className="text-slate-500">Estimasi Sisa Uang:</span>
                                     <span className={`font-bold ${
-                                        ((order.disbursed_amount || order.grand_total) - parseFloat(realizeForm.data.realized_amount || 0)) > 0
+                                        estimatedRemaining > 0
                                             ? 'text-emerald-600'
-                                            : ((order.disbursed_amount || order.grand_total) - parseFloat(realizeForm.data.realized_amount || 0)) < 0
+                                            : estimatedRemaining < 0
                                             ? 'text-rose-600'
                                             : 'text-slate-700'
                                     }`}>
-                                        {formatRupiah((order.disbursed_amount || order.grand_total) - parseFloat(realizeForm.data.realized_amount || 0))}
+                                        {formatRupiah(estimatedRemaining)}
                                     </span>
                                 </div>
-                            </div>
+                            </div>)}
                         </div>
 
                         <div>
@@ -1250,7 +1097,7 @@ export default function Show({ order, auth }) {
                             <Input
                                 id="invoice_file"
                                 type="file"
-                                accept="image/*,application/pdf"
+                                accept=".pdf,.jpg,.jpeg,.png,.webp"
                                 onChange={(e) => realizeForm.setData('invoice_file', e.target.files[0])}
                                 className="mt-1 text-xs"
                             />
@@ -1300,7 +1147,7 @@ export default function Show({ order, auth }) {
                         <DialogDescription className="text-xs">
                             {order.settlement_status === 'REFUND_PENDING'
                                 ? `Konfirmasi bahwa sisa uang kembalian sebesar ${formatRupiah(order.remaining_amount)} telah disetor staf Purchasing ke Kasir CV.`
-                                : `Konfirmasi bahwa kekurangan belanja sebesar ${formatRupiah(Math.abs(order.remaining_amount))} telah dicairkan oleh Keuangan ke staf pemohon.`}
+                                : `Konfirmasi bahwa kekurangan belanja sebesar ${formatRupiah(Math.abs(order.remaining_amount))} telah diganti ke staf pemohon.`}
                         </DialogDescription>
                     </DialogHeader>
 
@@ -1312,7 +1159,7 @@ export default function Show({ order, auth }) {
                                     : `Klaim Reimburse Wajib Keluar Kas: ${formatRupiah(Math.abs(order.remaining_amount))}`}
                             </p>
                             <p className="text-slate-500">
-                                Dengan menyetujui, status PO {order.po_number} akan diselesaikan penuh (SETTLED) dan status transaksi ditutup.
+                                Dengan menyetujui, status RO {order.po_number} akan diselesaikan penuh (SETTLED) dan status transaksi ditutup.
                             </p>
                         </div>
 
@@ -1354,8 +1201,8 @@ export default function Show({ order, auth }) {
                 isOpen={isTermsDrawerOpen}
                 onClose={() => setIsTermsDrawerOpen(false)}
                 order={order}
-                canManageTerms={isSplitPayment && !isTermsLocked && (auth?.user?.is_superadmin || auth?.user?.permissions?.includes('purchasing.manage-orders') || auth?.user?.roles?.includes('admin_purchasing'))}
-                canDisbursePayment={auth?.user?.is_superadmin || auth?.user?.permissions?.includes('purchasing.approve-finance') || auth?.user?.roles?.includes('admin_keuangan')}
+                canManageTerms={isSplitPayment && !isTermsLocked && (auth?.user?.is_superadmin || auth?.user?.permissions?.includes('purchasing.manage-orders'))}
+                canDisbursePayment={canPay}
             />
         </AppLayout>
     );

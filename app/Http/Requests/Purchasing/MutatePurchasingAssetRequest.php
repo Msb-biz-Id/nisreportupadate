@@ -18,7 +18,7 @@ class MutatePurchasingAssetRequest extends FormRequest
             'to_division' => ['nullable', 'string', 'max:100'],
             'to_position' => ['nullable', 'string', 'max:100'],
             'to_pic_employee_id' => ['nullable', 'exists:hcm_employees,id'],
-            'to_location_id' => ['nullable', 'integer'],
+            'to_location_id' => ['nullable', 'exists:purchasing_master_options,id'],
             'mutation_date' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ];

@@ -22,7 +22,7 @@ class StorePurchasingAssetRequest extends FormRequest
             'position' => ['nullable', 'string', 'max:100'],
             'order_id' => ['nullable', 'exists:purchasing_orders,id'],
             'pic_employee_id' => ['nullable', 'exists:hcm_employees,id'],
-            'location_id' => ['nullable', 'integer'],
+            'location_id' => ['nullable', 'exists:purchasing_master_options,id'],
             'vendor_id' => ['nullable', 'exists:purchasing_vendors,id'],
             'supplier_name' => ['nullable', 'string', 'max:150'],
             'purchase_date' => ['nullable', 'date'],

@@ -191,18 +191,16 @@ export default function DocumentIndex({
     const handleSubmitForm = (e) => {
         e.preventDefault();
         if (editingDoc) {
+            form.transform((data) => ({ ...data, _method: 'put' }));
             form.post(route('hcm.documents.update', editingDoc.document_code || editingDoc.id), {
                 forceFormData: true,
-                data: {
-                    ...form.data,
-                    _method: 'PUT',
-                },
                 onSuccess: () => {
                     setIsModalOpen(false);
                     setEditingDoc(null);
                 },
             });
         } else {
+            form.transform((data) => data);
             form.post(route('hcm.documents.store'), {
                 forceFormData: true,
                 onSuccess: () => {
@@ -870,7 +868,7 @@ export default function DocumentIndex({
                             </Label>
                             <Input
                                 type="file"
-                                accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg"
+                                accept=".pdf,.doc,.docx,.xls,.xlsx,.png,.jpg,.jpeg,.webp"
                                 onChange={(e) => {
                                     if (e.target.files && e.target.files[0]) {
                                         form.setData('file_upload', e.target.files[0]);

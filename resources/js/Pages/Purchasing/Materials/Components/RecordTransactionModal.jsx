@@ -1,3 +1,4 @@
+import { toDateInput } from '@/lib/utils';
 import React, { useState, useEffect } from 'react';
 import { useForm } from '@inertiajs/react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/Components/ui/dialog';
@@ -5,18 +6,9 @@ import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/Components/ui/select';
-import { 
-    ArrowDownLeft, 
-    ArrowUpRight, 
-    AlertCircle, 
-    Sparkles, 
-    Search, 
-    CheckCircle2, 
-    Layers, 
-    FileText, 
-    Building2,
-    PackageCheck,
-    RotateCcw
+import {
+    ArrowUpRight,
+    Layers
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -32,24 +24,18 @@ export default function RecordTransactionModal({
     onClose, 
     stocks = [], 
     allStocks = [],
-    purchaseOrders = [],
-    activeTab = 'KAIN_PUTIH',
     locations = [],
-    departments = [],
     divisions = [],
     onOpenBulk,
     presetStock = null,
-    presetType = null,
 }) {
-    const [selectedPOId, setSelectedPOId] = useState('');
-    const [selectedPO, setSelectedPO] = useState(null);
     const [useAllStocks, setUseAllStocks] = useState(false);
 
-    const { data, setData, post, processing, reset, errors } = useForm({
+    const { data, setData, post, processing, reset } = useForm({
         material_stock_id: '',
         transaction_type: 'OUT',
         quantity: '',
-        usage_date: new Date().toISOString().slice(0, 10),
+        usage_date: toDateInput(),
         location_id: '',
         department: 'Produksi',
         division: 'Produksi',
@@ -67,82 +53,16 @@ export default function RecordTransactionModal({
                 setData(prev => ({
                     ...prev,
                     material_stock_id: String(presetStock.id),
-                    transaction_type: presetType || prev.transaction_type,
                 }));
             } else if (stocks.length > 0 && !data.material_stock_id) {
                 setData('material_stock_id', String(stocks[0].id));
             }
-        } else {
-            setSelectedPOId('');
-            setSelectedPO(null);
         }
-    }, [isOpen, stocks, presetStock, presetType]);
+    }, [isOpen, stocks, presetStock]);
 
     const selectedStock = (allStocks.length > 0 ? allStocks : stocks).find(
         s => String(s.id) === String(data.material_stock_id)
     );
-
-    // Auto tarik data dari Pengajuan PO
-    const handleSelectPO = (poId) => {
-        setSelectedPOId(poId);
-        if (!poId) {
-            setSelectedPO(null);
-            return;
-        }
-
-        const po = purchaseOrders.find(p => String(p.id) === String(poId));
-        if (!po) return;
-
-        setSelectedPO(po);
-
-        // Cari kecocokan material stock
-        let matchedStockId = data.material_stock_id;
-        const availableStocks = allStocks.length > 0 ? allStocks : stocks;
-        const poItemLower = (po.item_name || '').toLowerCase();
-
-        const matched = availableStocks.find(s => {
-            const stockNameLower = s.name.toLowerCase();
-            return poItemLower.includes(stockNameLower) || stockNameLower.includes(poItemLower) ||
-                (stockNameLower.includes('milano') && poItemLower.includes('milano')) ||
-                (stockNameLower.includes('serena') && poItemLower.includes('serena')) ||
-                (stockNameLower.includes('dryfit') && poItemLower.includes('dryfit')) ||
-                (stockNameLower.includes('sublime') && poItemLower.includes('sublime')) ||
-                (stockNameLower.includes('cyan') && poItemLower.includes('cyan')) ||
-                (stockNameLower.includes('magenta') && poItemLower.includes('magenta')) ||
-                (stockNameLower.includes('yellow') && poItemLower.includes('yellow')) ||
-                (stockNameLower.includes('black') && poItemLower.includes('black')) ||
-                (stockNameLower.includes('abu') && poItemLower.includes('abu'));
-        });
-
-        if (matched) {
-            matchedStockId = String(matched.id);
-        }
-
-        setData(prev => ({
-            ...prev,
-            transaction_type: 'IN', // PO pasti transaksi masuk / inbound
-            production_ref: po.po_number,
-            quantity: String(po.quantity || ''),
-            location_id: po.location_id ? String(po.location_id) : (locations[0] ? (typeof locations[0] === 'object' ? String(locations[0].id) : String(locations[0])) : ''),
-            department: po.department || prev.department,
-            division: po.division || prev.division,
-            notes: `Penerimaan barang dari ${po.vendor_name} (PO: ${po.po_number})`,
-            material_stock_id: matchedStockId,
-        }));
-
-        toast.success(`Data berhasil ditarik dari ${po.po_number}: ${po.item_name} (${po.quantity} ${po.unit})`);
-    };
-
-    const handleResetPO = () => {
-        setSelectedPOId('');
-        setSelectedPO(null);
-        setData(prev => ({
-            ...prev,
-            production_ref: '',
-            quantity: '',
-            notes: '',
-        }));
-    };
 
     const handleSubmit = (e) => {
         e.preventDefault();
@@ -157,10 +77,8 @@ export default function RecordTransactionModal({
 
         post(route('purchasing.materials.transactions.store'), {
             onSuccess: () => {
-                toast.success('Transaksi material berhasil dicatat dan saldo stok diperbarui.');
+                toast.success('Pemakaian material berhasil dicatat dan saldo stok diperbarui.');
                 reset();
-                setSelectedPOId('');
-                setSelectedPO(null);
                 onClose();
             },
             onError: (errs) => {
@@ -177,17 +95,13 @@ export default function RecordTransactionModal({
                 <DialogHeader className="p-5 pb-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60">
                     <div className="flex items-start justify-between gap-3">
                         <DialogTitle className="text-base font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2.5">
-                            <div className={`p-2 rounded-xl shadow-2xs ${
-                                data.transaction_type === 'IN' 
-                                    ? 'bg-emerald-600 text-white' 
-                                    : 'bg-rose-600 text-white'
-                            }`}>
-                                {data.transaction_type === 'IN' ? <ArrowDownLeft className="h-5 w-5" /> : <ArrowUpRight className="h-5 w-5" />}
+                            <div className="p-2 rounded-xl shadow-2xs bg-rose-600 text-white">
+                                <ArrowUpRight className="h-5 w-5" />
                             </div>
                             <div>
-                                <span>Pencatatan Keluar / Masuk Material</span>
+                                <span>Pencatatan Material Keluar</span>
                                 <p className="text-xs font-normal text-slate-500 mt-0.5">
-                                    Catat arus keluar (pemakaian SPK) atau barang masuk (inbound pengadaan).
+                                    Catat pemakaian material untuk SPK atau produksi.
                                 </p>
                             </div>
                         </DialogTitle>
@@ -196,107 +110,22 @@ export default function RecordTransactionModal({
 
                 <form onSubmit={handleSubmit} className="flex-1 flex flex-col overflow-hidden">
                     <div className="flex-1 overflow-y-auto p-5 space-y-4">
-                        {/* 1. Mode Transaksi Switcher */}
-                        <div>
-                            <Label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase">
-                                Jenis Transaksi
-                            </Label>
-                            <div className="grid grid-cols-2 gap-2 mt-1.5">
-                                <button
-                                    type="button"
-                                    onClick={() => setData('transaction_type', 'OUT')}
-                                    className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition ${
-                                        data.transaction_type === 'OUT' 
-                                            ? 'bg-rose-50 border-rose-500 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800 shadow-2xs' 
-                                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-100'
-                                    }`}
-                                >
-                                    <ArrowUpRight className="h-4 w-4" />
-                                    Pemakaian / Distribusi (Keluar)
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setData('transaction_type', 'IN')}
-                                    className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border text-xs font-bold transition ${
-                                        data.transaction_type === 'IN' 
-                                            ? 'bg-emerald-50 border-emerald-500 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800 shadow-2xs' 
-                                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-100'
-                                    }`}
-                                >
-                                    <ArrowDownLeft className="h-4 w-4" />
-                                    Pembelian / Inbound (Masuk)
-                                </button>
-                            </div>
-                        </div>
-
                         {/* Banner shortcut ke Bulk Record */}
                         {onOpenBulk && (
                             <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900/60 flex items-center justify-between gap-3 text-xs">
                                 <div className="flex items-center gap-2 text-indigo-900 dark:text-indigo-200">
                                     <Layers className="w-4 h-4 text-indigo-600 shrink-0" />
                                     <span>
-                                        {data.transaction_type === 'IN' 
-                                            ? 'Menerima banyak barang sekaligus dari PO/Supplier?' 
-                                            : 'Mengeluarkan banyak material sekaligus untuk 1 SPK?'}
+                                        Mengeluarkan banyak material sekaligus untuk 1 SPK?
                                     </span>
                                 </div>
                                 <button
                                     type="button"
-                                    onClick={() => { onClose(); onOpenBulk(data.transaction_type); }}
+                                    onClick={() => { onClose(); onOpenBulk(); }}
                                     className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-semibold shrink-0 text-[11px] shadow-2xs"
                                 >
-                                    Buka Mode Massal (Bulk {data.transaction_type === 'IN' ? 'Masuk' : 'Keluar'})
+                                    Buka Mode Massal (Bulk Keluar)
                                 </button>
-                            </div>
-                        )}
-
-                        {/* 2. FITUR UTAMA: Tarik Data Otomatis dari Pengajuan PO (Khusus Mode Masuk / Inbound) */}
-                        {data.transaction_type === 'IN' && (
-                            <div className="p-3.5 rounded-xl bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/50 space-y-2">
-                                <div className="flex items-center justify-between">
-                                    <Label className="text-xs font-bold text-emerald-800 dark:text-emerald-300 uppercase flex items-center gap-1.5">
-                                        <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-                                        Tarik Data Otomatis dari Pengajuan PO
-                                    </Label>
-                                    {selectedPO && (
-                                        <button
-                                            type="button"
-                                            onClick={handleResetPO}
-                                            className="text-[11px] text-slate-500 hover:text-slate-700 flex items-center gap-1"
-                                        >
-                                            <RotateCcw className="w-3 h-3" /> Reset Pilihan PO
-                                        </button>
-                                    )}
-                                </div>
-
-                                <Select value={selectedPOId} onValueChange={handleSelectPO}>
-                                    <SelectTrigger className="h-8 text-xs bg-white dark:bg-slate-800 border-emerald-300 dark:border-emerald-800">
-                                        <SelectValue placeholder="— Pilih Nomor PO / Nama Pengajuan untuk Tarik Data —" />
-                                    </SelectTrigger>
-                                    <SelectContent className="max-h-60">
-                                        {purchaseOrders.length === 0 ? (
-                                            <SelectItem value="none" disabled>Tidak ada pengajuan PO aktif</SelectItem>
-                                        ) : (
-                                            purchaseOrders.map((po) => (
-                                                <SelectItem key={po.id} value={String(po.id)}>
-                                                    [{po.po_number}] {po.item_name} ({po.quantity} {po.unit}) — {po.vendor_name}
-                                                </SelectItem>
-                                            ))
-                                        )}
-                                    </SelectContent>
-                                </Select>
-
-                                {selectedPO && (
-                                    <div className="p-2.5 rounded-lg bg-emerald-100/70 dark:bg-emerald-900/40 text-[11px] text-emerald-900 dark:text-emerald-200 space-y-1">
-                                        <div className="flex items-center gap-1 font-bold">
-                                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                                            Berhasil menarik data PO {selectedPO.po_number}
-                                        </div>
-                                        <p className="text-slate-600 dark:text-slate-300">
-                                            Barang: <strong>{selectedPO.item_name}</strong> - Kuantitas: <strong>{selectedPO.quantity} {selectedPO.unit}</strong> - Suplier: <strong>{selectedPO.vendor_name}</strong>
-                                        </p>
-                                    </div>
-                                )}
                             </div>
                         )}
 
@@ -373,7 +202,7 @@ export default function RecordTransactionModal({
                             </div>
                         </div>
 
-                        {/* 5. Lokasi & Referensi SPK / PO */}
+                        {/* 5. Lokasi & Referensi SPK / RO */}
                         <div className="grid grid-cols-2 gap-3">
                             <div>
                                 <Label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase">
@@ -401,7 +230,7 @@ export default function RecordTransactionModal({
                             </div>
                             <div>
                                 <Label className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase">
-                                    No. SPK / No. PO / Referensi
+                                    No. SPK / No. PO Produksi / Referensi
                                 </Label>
                                 <Input
                                     type="text"
@@ -458,7 +287,7 @@ export default function RecordTransactionModal({
                                 type="text"
                                 value={data.notes}
                                 onChange={(e) => setData('notes', e.target.value)}
-                                placeholder="Alasan pemakaian, kondisi kain, atau nama suplier pengirim..."
+                                placeholder="Alasan pemakaian atau kondisi kain..."
                                 className="mt-1 h-9 text-xs"
                             />
                         </div>
@@ -473,11 +302,7 @@ export default function RecordTransactionModal({
                             type="submit" 
                             size="sm" 
                             disabled={processing}
-                            className={`font-bold text-xs ${
-                                data.transaction_type === 'IN' 
-                                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white' 
-                                    : 'bg-rose-600 hover:bg-rose-700 text-white'
-                            } shadow-2xs`}
+                            className="font-bold text-xs bg-rose-600 hover:bg-rose-700 text-white shadow-2xs"
                         >
                             {processing ? 'Menyimpan...' : 'Simpan Transaksi'}
                         </Button>

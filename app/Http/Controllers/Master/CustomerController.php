@@ -21,7 +21,7 @@ class CustomerController extends Controller
     {
         $this->authorizeBrandMaster($request->user());
 
-        $brandId = BrandContext::masterDataId($request);
+        $brandId = BrandContext::masterDataId($request) ?? BrandContext::NO_BRAND;
         $query = Customer::query()->with(['customerType:id,nama'])
             ->when($brandId, fn ($q) => $q->where(function ($w) use ($brandId) {
                 $w->where('brand_id', $brandId)->orWhereNull('brand_id');

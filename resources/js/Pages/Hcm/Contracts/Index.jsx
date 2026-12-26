@@ -549,7 +549,7 @@ export default function ContractIndex({ contracts, filters, metrics, dropdowns }
                                 <span>Upload</span>
                                 <input
                                     type="file"
-                                    accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+                                    accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
                                     className="hidden"
                                     onChange={(e) => {
                                         if (e.target.files?.[0]) {
@@ -1116,7 +1116,7 @@ export default function ContractIndex({ contracts, filters, metrics, dropdowns }
                             </Label>
                             <Input
                                 type="file"
-                                accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+                                accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
                                 onChange={(e) => form.setData('file_contract', e.target.files[0])}
                                 className="text-xs file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100"
                             />

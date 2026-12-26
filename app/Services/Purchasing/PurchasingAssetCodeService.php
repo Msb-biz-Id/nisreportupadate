@@ -4,7 +4,6 @@ namespace App\Services\Purchasing;
 
 use App\Models\Hcm\HcmMasterOption;
 use App\Models\Purchasing\PurchasingAsset;
-use App\Models\Purchasing\PurchasingMasterOption;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -91,7 +90,8 @@ class PurchasingAssetCodeService
 
         // Ambil sequence berikutnya dengan lockForUpdate
         $nextSequence = DB::transaction(function () use ($categoryCode, $departmentCode, $yearCode) {
-            $lastSequence = PurchasingAsset::where('category_code', $categoryCode)
+            // Aset terhapus ikut dihitung karena kodenya tetap terpakai
+            $lastSequence = PurchasingAsset::withTrashed()->where('category_code', $categoryCode)
                 ->where('department_code', $departmentCode)
                 ->where('year_code', $yearCode)
                 ->lockForUpdate()

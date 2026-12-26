@@ -11,7 +11,6 @@ use App\Models\Purchasing\PurchasingMasterOption;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use Carbon\Carbon;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -113,6 +112,33 @@ class PurchasingAssetService
         });
     }
 
+    /** Buat atau perbarui aset otomatis dari satu barang RO. Kode hanya berganti bila departemennya berubah. */
+    public function registerFromOrder(array $data, ?PurchasingAsset $asset, ?User $user): PurchasingAsset
+    {
+        if (!$asset) {
+            return $this->quickRegister($data + ['category_code' => $this->categoryCodeFor($data['asset_name'])], $user);
+        }
+
+        if ($asset->department !== $data['department']) {
+            $code = $this->codeService->generateMutatedAssetCode($asset, $data['department']);
+            $data += array_intersect_key($code, array_flip(['asset_code', 'department_code', 'sequence_number'])) + ['barcode_qr_code' => $code['asset_code']];
+        }
+        $asset->update($data);
+
+        return $asset;
+    }
+
+    /** Kategori aset dari kata kunci terpanjang yang ada di nama barang; bila tidak ada, Peralatan Kantor (KTK). */
+    private function categoryCodeFor(string $itemName): string
+    {
+        $match = PurchasingAssetSuggestion::pluck('category_code', 'keyword')
+            ->filter(fn ($code, $keyword) => $keyword !== '' && mb_stripos($itemName, (string) $keyword) !== false)
+            ->sortKeysUsing(fn ($a, $b) => mb_strlen($b) <=> mb_strlen($a))
+            ->first();
+
+        return $match ?? 'KTK';
+    }
+
     /**
      * Registrasi Aset Tahap 2: Deep Registration (Lengkapi spesifikasi fisik, serial number, garansi, dll).
      *
@@ -125,6 +151,8 @@ class PurchasingAssetService
         array $productPhotos = [],
         ?UploadedFile $receiptPhoto = null
     ): PurchasingAsset {
+        $this->assertNotRetired($asset);
+
         return DB::transaction(function () use ($asset, $data, $productPhotos, $receiptPhoto) {
             $updates = [
                 'registration_stage' => 'COMPLETED',
@@ -207,21 +235,39 @@ class PurchasingAssetService
         });
     }
 
+    /** Catat servis aset dan ubah status aset sesuai hasil servisnya. */
+    public function recordMaintenance(PurchasingAsset $asset, array $data): void
+    {
+        $this->assertNotRetired($asset);
+
+        DB::transaction(function () use ($asset, $data) {
+            $asset->maintenances()->create($data);
+            $asset->update(['status' => $data['status'] === 'IN_PROGRESS' ? 'MAINTENANCE' : 'ACTIVE']);
+        });
+    }
+
+    private function assertNotRetired(PurchasingAsset $asset): void
+    {
+        if ($asset->status === 'RETIRED') {
+            throw new InvalidArgumentException("Aset {$asset->asset_code} sudah dipensiunkan, jadi datanya tidak dapat diubah lagi.");
+        }
+    }
+
     /**
      * Mutasi Aset Antar-Departemen (Regenerasi kode resmi & catat riwayat permanen).
      */
     public function mutateAsset(PurchasingAsset $asset, array $data, User $user): PurchasingAssetMutation
     {
-        if ($asset->status === 'RETIRED') {
-            throw new InvalidArgumentException("Aset yang telah berstatus RETIRED tidak dapat dimutasi.");
-        }
+        $this->assertNotRetired($asset);
 
         return DB::transaction(function () use ($asset, $data, $user) {
             $toDepartmentName = $data['to_department'];
             $toDepartmentCode = $this->codeService->resolveDepartmentCode($toDepartmentName);
 
-            // Generate kode aset baru
-            $codeResult = $this->codeService->generateMutatedAssetCode($asset, $toDepartmentCode);
+            // Kode aset hanya berganti bila departemennya memang pindah
+            $codeResult = $toDepartmentCode === $asset->department_code
+                ? $asset->only(['asset_code', 'department_code', 'sequence_number'])
+                : $this->codeService->generateMutatedAssetCode($asset, $toDepartmentCode);
 
             // Simpan riwayat mutasi
             $mutation = PurchasingAssetMutation::create([
@@ -276,13 +322,9 @@ class PurchasingAssetService
      */
     public function retireAsset(PurchasingAsset $asset, array $data, User $user): PurchasingAssetRetirement
     {
-        if ($asset->status === 'RETIRED') {
-            throw new InvalidArgumentException("Aset {$asset->asset_code} sudah berstatus RETIRED.");
-        }
+        $this->assertNotRetired($asset);
 
         return DB::transaction(function () use ($asset, $data, $user) {
-            $isFinanceOrSuper = $user->hasRole(['admin_keuangan', 'superadmin']);
-
             $retirement = PurchasingAssetRetirement::create([
                 'asset_id' => $asset->id,
                 'retired_at' => $data['retired_at'] ?? Carbon::today()->toDateString(),
@@ -295,8 +337,6 @@ class PurchasingAssetService
                 'disposal_method' => $data['disposal_method'],
                 'book_value' => (float) ($data['book_value'] ?? 0.00),
                 'disposal_price' => isset($data['disposal_price']) ? (float) $data['disposal_price'] : null,
-                'finance_approved_by' => $isFinanceOrSuper ? $user->id : null,
-                'finance_approved_at' => $isFinanceOrSuper ? Carbon::now() : null,
                 'handover_document_path' => $data['handover_document_path'] ?? null,
                 'notes' => $data['notes'] ?? null,
                 'created_by' => $user->id,
@@ -378,7 +418,7 @@ class PurchasingAssetService
 
         foreach ($productPhotos as $idx => $file) {
             if ($file instanceof UploadedFile && $file->isValid()) {
-                $ext = $file->getClientOriginalExtension() ?: 'jpg';
+                $ext = $file->extension() ?: 'jpg';
                 $filename = time() . "_{$idx}_" . Str::random(6) . ".{$ext}";
                 $storedProducts[] = $file->storeAs("{$baseDir}/products", $filename, 'public');
             }
@@ -386,7 +426,7 @@ class PurchasingAssetService
 
         $storedReceipt = null;
         if ($receiptPhoto instanceof UploadedFile && $receiptPhoto->isValid()) {
-            $ext = $receiptPhoto->getClientOriginalExtension() ?: 'jpg';
+            $ext = $receiptPhoto->extension() ?: 'jpg';
             $filename = time() . '_nota_' . Str::random(6) . ".{$ext}";
             $storedReceipt = $receiptPhoto->storeAs("{$baseDir}/receipts", $filename, 'public');
         }

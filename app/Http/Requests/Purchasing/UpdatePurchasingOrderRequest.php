@@ -16,8 +16,7 @@ class UpdatePurchasingOrderRequest extends FormRequest
             return false;
         }
 
-        // Hanya boleh edit jika DRAFT atau PENDING_PIC_CHECK
-        if (!in_array($order->status, ['DRAFT', 'PENDING_PIC_CHECK', 'REJECTED'])) {
+        if (!$order->is_editable) {
             return false;
         }
 
@@ -54,7 +53,40 @@ class UpdatePurchasingOrderRequest extends FormRequest
             'payment_type' => ['sometimes', 'required', 'string', 'max:50'],
             'invoice_number' => ['nullable', 'string', 'max:100'],
             'invoice_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
+            'items' => ['nullable', 'array', 'min:1', 'max:100'],
+            'items.*.item_category_id' => ['nullable', 'exists:purchasing_master_options,id'],
+            'items.*.item_name' => ['required', 'string', 'max:150'],
+            'items.*.specification' => ['nullable', 'string', 'max:2000'],
+            'items.*.unit' => ['required', 'string', 'max:50'],
+            'items.*.quantity' => ['required', 'numeric', 'min:0.01'],
+            'items.*.unit_price' => ['required', 'numeric', 'min:0'],
+            'items.*.discount_amount' => ['nullable', 'numeric', 'min:0'],
+            'payment_mode' => ['nullable', 'in:SINGLE,SPLIT'],
+            // Jatuh tempo untuk 1 kali pembayaran
+            'due_date' => ['nullable', 'date'],
+            'terms' => ['exclude_unless:payment_mode,SPLIT', 'required', 'array', 'min:1', 'max:60'],
+            'terms.*.term_step' => ['exclude_unless:payment_mode,SPLIT', 'nullable', 'integer', 'min:1'],
+            'terms.*.term_name' => ['exclude_unless:payment_mode,SPLIT', 'required', 'string', 'max:100'],
+            'terms.*.term_percentage' => ['exclude_unless:payment_mode,SPLIT', 'nullable', 'numeric', 'min:0', 'max:100'],
+            'terms.*.amount' => ['exclude_unless:payment_mode,SPLIT', 'required', 'numeric', 'min:0'],
+            'terms.*.due_date' => ['exclude_unless:payment_mode,SPLIT', 'required', 'date'],
+            'terms.*.notes' => ['exclude_unless:payment_mode,SPLIT', 'nullable', 'string', 'max:500'],
+            // Persetujuan PIC terjadi di WhatsApp; di sistem hanya dicatat sebagai centang
+            'pic_approved' => ['nullable', 'boolean'],
             'notes' => ['nullable', 'string', 'max:1000'],
+        ];
+    }
+
+    public function attributes(): array
+    {
+        return [
+            'items.*.item_name' => 'Nama barang / jasa',
+            'items.*.unit' => 'Satuan',
+            'items.*.quantity' => 'Jumlah',
+            'items.*.unit_price' => 'Harga satuan',
+            'terms.*.term_name' => 'Nama termin',
+            'terms.*.amount' => 'Nominal termin',
+            'terms.*.due_date' => 'Jatuh tempo termin',
         ];
     }
 }

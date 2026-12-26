@@ -24,6 +24,7 @@ import {
     ArrowRight,
     Info,
 } from 'lucide-react';
+import { useCan } from '@/lib/permissions';
 import AppLayout from '@/Layouts/AppLayout';
 import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
@@ -76,6 +77,7 @@ export default function ShiftsIndex({
     metrics = {},
     filters = {},
 }) {
+    const canManage = useCan('hcm.manage-attendance');
     const [currentTab, setCurrentTab] = useState(filters.tab || initialTab || 'roster');
     const [currentMonth, setCurrentMonth] = useState(filters.month || propMonth || new Date().toISOString().substring(0, 7));
     const [selectedDepartment, setSelectedDepartment] = useState(filters.department || 'all');
@@ -232,6 +234,7 @@ export default function ShiftsIndex({
 
     // Open Cell Quick Edit
     const handleCellClick = (employee, dayNum, dayInfo) => {
+        if (!canManage) return;
         const cell = employee.days[dayNum];
         setSelectedCell({ employee, dayNum, dayInfo, cell });
         singleCellForm.setData({
@@ -415,6 +418,7 @@ export default function ShiftsIndex({
                     <button
                         type="button"
                         onClick={() => handleToggleActive(shift)}
+                        disabled={!canManage}
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold transition-colors ${
                             shift.is_active
                                 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-400'
@@ -444,7 +448,7 @@ export default function ShiftsIndex({
                 const shift = row.original;
                 return (
                     <div className="flex items-center justify-end gap-1.5">
-                        <Button
+                        {canManage && (<Button
                             variant="ghost"
                             size="icon"
                             onClick={() => handleOpenEditShift(shift)}
@@ -452,8 +456,8 @@ export default function ShiftsIndex({
                             title="Edit Shift"
                         >
                             <Edit3 className="h-3.5 w-3.5" />
-                        </Button>
-                        <Button
+                        </Button>)}
+                        {canManage && (<Button
                             variant="ghost"
                             size="icon"
                             onClick={() => handleDeleteShift(shift)}
@@ -461,7 +465,7 @@ export default function ShiftsIndex({
                             title="Hapus Shift"
                         >
                             <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                        </Button>)}
                     </div>
                 );
             },
@@ -590,14 +594,14 @@ export default function ShiftsIndex({
                             <div>
                                 <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">Aksi Cepat Roster</p>
                                 <div className="flex items-center gap-2 mt-2">
-                                    <Button
+                                    {canManage && (<Button
                                         size="xs"
                                         onClick={() => setIsBulkRosterOpen(true)}
                                         className="bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] shadow-xs"
                                     >
                                         <Plus className="h-3 w-3 mr-1" />
                                         Atur Roster Massal
-                                    </Button>
+                                    </Button>)}
                                 </div>
                             </div>
                             <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400">
@@ -680,7 +684,7 @@ export default function ShiftsIndex({
 
                             {/* Tombol Aksi Tambahan */}
                             <div className="flex items-center gap-2 flex-wrap">
-                                <Button
+                                {canManage && (<Button
                                     variant="outline"
                                     size="xs"
                                     onClick={() => setIsDefaultShiftOpen(true)}
@@ -688,8 +692,8 @@ export default function ShiftsIndex({
                                 >
                                     <Users className="h-3.5 w-3.5 mr-1 text-zinc-500" />
                                     Set Default Shift
-                                </Button>
-                                <Button
+                                </Button>)}
+                                {canManage && (<Button
                                     variant="outline"
                                     size="xs"
                                     onClick={() => setIsClearRosterOpen(true)}
@@ -697,15 +701,15 @@ export default function ShiftsIndex({
                                 >
                                     <RotateCcw className="h-3.5 w-3.5 mr-1" />
                                     Reset Roster
-                                </Button>
-                                <Button
+                                </Button>)}
+                                {canManage && (<Button
                                     size="xs"
                                     onClick={() => setIsBulkRosterOpen(true)}
                                     className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs shadow-xs"
                                 >
                                     <Plus className="h-3.5 w-3.5 mr-1" />
                                     Atur Roster Massal
-                                </Button>
+                                </Button>)}
                             </div>
                         </div>
 
@@ -887,14 +891,14 @@ export default function ShiftsIndex({
                                     Definisikan nama shift, jam kerja standar, batas toleransi keterlambatan, dan warna penanda badge.
                                 </p>
                             </div>
-                            <Button
+                            {canManage && (<Button
                                 size="sm"
                                 onClick={handleOpenCreateShift}
                                 className="bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs"
                             >
                                 <Plus className="h-4 w-4 mr-1.5" />
                                 Tambah Master Shift
-                            </Button>
+                            </Button>)}
                         </div>
 <DataTable
                             columns={shiftColumns}

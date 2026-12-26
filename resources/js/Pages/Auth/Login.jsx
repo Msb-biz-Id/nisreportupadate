@@ -158,7 +158,7 @@ export default function Login({ status, canResetPassword, turnstile }) {
         },
         {
             role: 'Admin Purchasing',
-            desc: 'PO Bahan & Supplier',
+            desc: 'RO Bahan & Supplier',
             email: 'purchasing@nisgroup.id',
             password: 'password123',
             icon: '🛒',

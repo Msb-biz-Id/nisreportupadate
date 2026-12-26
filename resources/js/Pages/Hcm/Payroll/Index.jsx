@@ -1,6 +1,7 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { useState, useMemo } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
+import { useCan } from '@/lib/permissions';
 import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
@@ -56,6 +57,7 @@ export default function PayrollIndex({
     metrics = {},
     suggestions = {},
 }) {
+    const canManage = useCan('hcm.manage-compensation');
     const [search, setSearch] = useState(filters.search || '');
     const [status, setStatus] = useState(filters.status || 'all');
     const [copied, setCopied] = useState(false);
@@ -323,14 +325,14 @@ export default function PayrollIndex({
                             </Button>
                         </Link>
                         {p.status !== 'PAID_COMPLETED' && (
-                            <button
+                            canManage && (<button
                                 type="button"
                                 onClick={() => handleOpenDelete(p)}
                                 className="p-1 rounded text-zinc-400 hover:text-rose-600 hover:bg-rose-50 transition"
                                 title="Hapus Batch Draf"
                             >
                                 <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            </button>)
                         )}
                     </div>
                 );
@@ -358,18 +360,18 @@ export default function PayrollIndex({
                 {/* Clean Top Action Bar */}
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        Batch penggajian bulanan: Gaji Pokok, Uang Makan, Upah Lembur, dan Pemotongan dengan otorisasi Double Sign-Off.
+                        Batch penggajian bulanan: Gaji Pokok, Uang Makan, Upah Lembur, dan Pemotongan dengan persetujuan HCM.
                     </p>
 
                     <div className="flex items-center gap-2 w-full sm:w-auto">
-                        <Button
+                        {canManage && (<Button
                             type="button"
                             onClick={handleOpenCreate}
                             className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-700 text-white font-semibold gap-1.5 h-9 text-xs shadow-xs"
                         >
                             <PlusCircle className="h-4 w-4" />
                             <span>+ Generate Batch Penggajian</span>
-                        </Button>
+                        </Button>)}
                     </div>
                 </div>
 
@@ -405,10 +407,10 @@ export default function PayrollIndex({
                         <CardContent className="p-3.5">
                             <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-blue-500">
                                 <ShieldCheck className="h-3.5 w-3.5 text-blue-500" />
-                                <span>Menunggu Kas Keuangan</span>
+                                <span>Menunggu Pembayaran</span>
                             </div>
                             <div className="text-xl font-bold text-blue-600 dark:text-blue-400 mt-1">
-                                {metrics.waiting_finance_payment ?? 0} Periode
+                                {metrics.waiting_payment ?? 0} Periode
                             </div>
                             <div className="text-[10px] text-zinc-400 mt-0.5">Disetujui HCM &amp; siap transfer</div>
                         </CardContent>
@@ -455,7 +457,7 @@ export default function PayrollIndex({
                                 options={[
                                     { label: 'Semua Status Batch', value: 'all' },
                                     { label: 'Draf HCM (Belum Disetujui)', value: 'DRAFT_HCM' },
-                                    { label: 'Disetujui HCM (Menunggu Finance)', value: 'APPROVED_BY_HCM' },
+                                    { label: 'Disetujui HCM (Belum Dibayar)', value: 'APPROVED_BY_HCM' },
                                     { label: 'Selesai Dicairkan (PAID_COMPLETED)', value: 'PAID_COMPLETED' },
                                 ]}
                                 placeholder="Status Batch"
@@ -545,7 +547,7 @@ export default function PayrollIndex({
                                 <span>Mekanisme Agregasi Otomatis</span>
                             </div>
                             <p>
-                                Kode batch akan otomatis dibuat: <code>PAY-{createForm.data.work_period_month || 'YYYY-MM'}</code>. Status awal akan menjadi <strong>DRAFT_HCM</strong> dan memerlukan persetujuan HCM sebelum diteruskan ke Keuangan.
+                                Kode batch akan otomatis dibuat: <code>PAY-{createForm.data.work_period_month || 'YYYY-MM'}</code>. Status awal akan menjadi <strong>DRAFT_HCM</strong> dan memerlukan persetujuan HCM sebelum dibayarkan.
                             </p>
                         </div>
 

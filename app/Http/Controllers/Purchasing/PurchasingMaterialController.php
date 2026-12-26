@@ -7,23 +7,30 @@ use App\Models\Hcm\HcmMasterOption;
 use App\Models\Purchasing\PurchasingMasterOption;
 use App\Models\Purchasing\PurchasingMaterialStock;
 use App\Models\Purchasing\PurchasingMaterialUsage;
-use App\Models\Purchasing\PurchasingOrder;
+use App\Models\Purchasing\PurchasingOrderReceipt;
+use App\Models\Purchasing\PurchasingOrderItem;
 use App\Services\ActivityLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class PurchasingMaterialController extends Controller
 {
+    private const INBOUND_MESSAGE = 'Material masuk dicatat dari halaman Pembelian (RO) lewat tombol Terima Barang.';
+
     /**
      * Tampilkan halaman kontrol stok dan log pemakaian material khusus (4 Dedicated Tabs).
      */
     public function index(Request $request): Response
     {
+        Gate::authorize('purchasing.view');
+
         $validTabs = ['KAIN_PUTIH', 'KAIN_WARNA', 'KERTAS', 'TINTA'];
         $activeTab = strtoupper($request->input('tab', 'KAIN_PUTIH'));
         if (!in_array($activeTab, $validTabs)) {
@@ -55,8 +62,9 @@ class PurchasingMaterialController extends Controller
             });
 
         // 2. Log Transaksi Masuk/Keluar untuk Tab Aktif
+        $hasReceipts = PurchasingOrderReceipt::tableReady();
         $usagesQuery = PurchasingMaterialUsage::where('material_type', $activeTab)
-            ->with('stock')
+            ->with($hasReceipts ? ['stock', 'receipt.orderItem.order.vendor:id,name'] : ['stock'])
             ->orderByDesc('usage_date')
             ->orderByDesc('id');
 
@@ -78,20 +86,25 @@ class PurchasingMaterialController extends Controller
         }
 
         $perPage = min(max((int) $request->query('per_page', 15), 5), 200);
-        $usages = $usagesQuery->paginate($perPage)->withQueryString();
+        $usages = $usagesQuery->paginate($perPage)->withQueryString()->through(function (PurchasingMaterialUsage $usage) use ($hasReceipts) {
+            // Data pembelian dibaca langsung dari RO asalnya, tidak disalin
+            $order = $hasReceipts ? $usage->receipt?->orderItem?->order : null;
+            $usage->setAttribute('ro_number', $order?->po_number);
+            $usage->setAttribute('supplier_name', $order ? ($order->vendor?->name ?? $order->vendor_name_manual) : null);
+
+            return $usage->unsetRelation('receipt');
+        });
 
         // 3. Ringkasan Metrik KPI Tab Aktif
         $thisMonth = now()->startOfMonth()->toDateString();
 
-        // Khusus Kain Warna: Hitung rekap total biaya pembelian masuk (Inbound Purchase Log)
-        $totalCostMonth = 0;
-        if ($activeTab === 'KAIN_WARNA') {
-            $totalCostMonth = (float) PurchasingOrder::where(function ($q) {
-                $q->whereHas('itemCategory', function ($c) {
-                    $c->where('name', 'like', '%Kain Warna%');
-                })->orWhere('item_name', 'like', '%Kain Warna%');
-            })->where('status', '!=', 'CANCELLED')->sum('grand_total');
-        }
+        // Kain Warna: biaya pembelian bulan ini, dihitung per barang supaya barang lain di RO yang sama tidak ikut
+        $totalCostMonth = $activeTab !== 'KAIN_WARNA' ? 0 : (float) PurchasingOrderItem::query()
+            ->whereHas('order', fn ($q) => $q->notVoid()->whereDate('transaction_date', '>=', $thisMonth))
+            ->where(fn ($q) => $q->where('item_name', 'like', '%Kain Warna%')
+                ->orWhereIn('item_name', $stocks->pluck('name'))
+                ->orWhereHas('itemCategory', fn ($c) => $c->where('name', 'like', '%Kain Warna%')))
+            ->sum('subtotal');
 
         $metrics = [
             'total_items' => $stocks->count(),
@@ -105,16 +118,10 @@ class PurchasingMaterialController extends Controller
             'total_purchase_cost' => $totalCostMonth,
         ];
 
-        // 4. Dropdowns Pembantu & Data Seluruh Kelompok (Untuk Bulk Outbound & Auto-fill PO)
+        // 4. Dropdowns Pembantu & Data Seluruh Kelompok (Untuk Bulk Outbound)
         $locations = PurchasingMasterOption::getCategoryModels('location');
 
-        $departments = class_exists(HcmMasterOption::class)
-            ? HcmMasterOption::getDepartmentsWithCodes()
-            : [];
-
-        $divisions = class_exists(HcmMasterOption::class)
-            ? HcmMasterOption::getOptions('divisi')
-            : [];
+        $divisions = HcmMasterOption::getOptions('divisi');
 
         // Seluruh master item material lintas kelompok (agar bisa bulk keluar tanpa pindah tab)
         $allStocks = PurchasingMaterialStock::orderBy('material_type')
@@ -134,54 +141,13 @@ class PurchasingMaterialController extends Controller
                 ];
             });
 
-        // Daftar Pengajuan PO aktif untuk auto-tarik data transaksi masuk (Inbound)
-        $purchaseOrders = PurchasingOrder::with(['vendor:id,name', 'items:id,order_id,item_name,quantity,unit'])
-            ->whereNotIn('status', ['CANCELLED', 'REJECTED'])
-            ->orderByDesc('transaction_date')
-            ->orderByDesc('id')
-            ->limit(80)
-            ->get(['id', 'uuid', 'po_number', 'item_name', 'quantity', 'unit', 'grand_total', 'location_id', 'department', 'division', 'status', 'transaction_date', 'vendor_id', 'notes'])
-            ->map(function ($po) {
-                // Kumpulkan line items (jika PO punya multiple items di tabel items)
-                $lineItems = $po->items && $po->items->count() > 0
-                    ? $po->items->map(fn($it) => [
-                        'item_name' => $it->item_name,
-                        'quantity' => (float) $it->quantity,
-                        'unit' => $it->unit,
-                    ])->values()->all()
-                    : [[
-                        'item_name' => $po->item_name,
-                        'quantity' => (float) $po->quantity,
-                        'unit' => $po->unit,
-                    ]];
-
-                return [
-                    'id' => $po->id,
-                    'po_number' => $po->po_number,
-                    'item_name' => $po->item_name,
-                    'quantity' => (float) $po->quantity,
-                    'unit' => $po->unit,
-                    'grand_total' => (float) $po->grand_total,
-                    'location_id' => $po->location_id ? (string) $po->location_id : '',
-                    'department' => $po->department ?? 'Produksi',
-                    'division' => $po->division ?? 'Potong Bahan',
-                    'status' => $po->status,
-                    'transaction_date' => $po->transaction_date ? (is_string($po->transaction_date) ? substr($po->transaction_date, 0, 10) : $po->transaction_date->format('Y-m-d')) : null,
-                    'vendor_name' => $po->vendor?->name ?? 'Vendor Supplier',
-                    'notes' => $po->notes ?? '',
-                    'items' => $lineItems,
-                ];
-            });
-
         return Inertia::render('Purchasing/Materials/Index', [
             'active_tab' => $activeTab,
             'stocks' => $stocks,
             'all_stocks' => $allStocks,
-            'purchase_orders' => $purchaseOrders,
             'usages' => $usages,
             'metrics' => $metrics,
             'locations' => $locations,
-            'departments' => $departments,
             'divisions' => $divisions,
             'filters' => [
                 'search' => $search,
@@ -196,14 +162,17 @@ class PurchasingMaterialController extends Controller
      */
     public function storeStock(Request $request): RedirectResponse
     {
+        Gate::authorize('purchasing.manage-materials');
+
+        $request->merge(['code' => strtoupper(trim((string) $request->input('code'))) ?: null]);
         $validated = $request->validate([
             'material_type' => ['required', 'string', 'in:KAIN_PUTIH,KAIN_WARNA,KERTAS,TINTA'],
             'name' => ['required', 'string', 'max:150'],
             'unit' => ['required', 'string', 'max:50'],
             'minimum_threshold' => ['required', 'numeric', 'min:0'],
             'initial_stock' => ['nullable', 'numeric', 'min:0'],
-            'code' => ['nullable', 'string', 'max:50'],
-        ]);
+            'code' => ['nullable', 'string', 'max:50', 'unique:purchasing_material_stocks,code'],
+        ], ['code.unique' => 'Kode material ini sudah dipakai. Isi kode lain atau kosongkan supaya dibuat otomatis.']);
 
         $prefixMap = [
             'KAIN_PUTIH' => 'MAT-KP',
@@ -213,9 +182,10 @@ class PurchasingMaterialController extends Controller
         ];
 
         $prefix = $prefixMap[$validated['material_type']] ?? 'MAT';
-        $code = !empty($validated['code'])
-            ? strtoupper(trim($validated['code']))
-            : $prefix . '-' . str_pad((string) (PurchasingMaterialStock::where('material_type', $validated['material_type'])->count() + 1), 3, '0', STR_PAD_LEFT);
+        $code = $validated['code'] ?? null;
+        for ($n = PurchasingMaterialStock::where('material_type', $validated['material_type'])->count() + 1; !$code || PurchasingMaterialStock::where('code', $code)->exists(); $n++) {
+            $code = $prefix . '-' . str_pad((string) $n, 3, '0', STR_PAD_LEFT);
+        }
 
         DB::transaction(function () use ($validated, $code) {
             $initialStock = (float) ($validated['initial_stock'] ?? 0);
@@ -258,6 +228,8 @@ class PurchasingMaterialController extends Controller
      */
     public function updateStock(Request $request, PurchasingMaterialStock $stock): RedirectResponse
     {
+        Gate::authorize('purchasing.manage-materials');
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
             'unit' => ['required', 'string', 'max:50'],
@@ -272,49 +244,40 @@ class PurchasingMaterialController extends Controller
     }
 
     /**
-     * Catat transaksi Masuk (Inbound / Pembelian) atau Keluar (Outbound / Pemakaian Produksi).
+     * Catat pemakaian (keluar) satu material. Material masuk hanya lewat penerimaan barang RO.
      */
     public function storeTransaction(Request $request): RedirectResponse
     {
+        Gate::authorize('purchasing.manage-materials');
+
         $validated = $request->validate([
             'material_stock_id' => ['required', 'exists:purchasing_material_stocks,id'],
-            'transaction_type' => ['required', 'in:IN,OUT'],
+            'transaction_type' => ['required', 'in:OUT'],
             'quantity' => ['required', 'numeric', 'gt:0'],
             'usage_date' => ['required', 'date'],
-            'location_id' => ['nullable', 'integer'],
+            'location_id' => ['nullable', 'exists:purchasing_master_options,id'],
             'department' => ['nullable', 'string', 'max:100'],
             'division' => ['nullable', 'string', 'max:100'],
             'operator_name' => ['nullable', 'string', 'max:100'],
             'production_ref' => ['nullable', 'string', 'max:100'],
             'notes' => ['nullable', 'string', 'max:500'],
-        ]);
+        ], ['transaction_type.in' => self::INBOUND_MESSAGE]);
 
         DB::transaction(function () use ($validated) {
             $stock = PurchasingMaterialStock::lockForUpdate()->findOrFail($validated['material_stock_id']);
             $qty = (float) $validated['quantity'];
 
-            if ($validated['transaction_type'] === 'IN') {
-                $qtyIn = $qty;
-                $qtyOut = 0;
-                $newBalance = (float) $stock->current_stock + $qty;
-            } else {
-                $qtyIn = 0;
-                $qtyOut = $qty;
-                $newBalance = max(0, (float) $stock->current_stock - $qty);
-            }
+            $newBalance = $this->takeStock($stock, $qty, 'quantity');
 
-            $stock->current_stock = $newBalance;
-            $stock->save();
-
-            $usage = PurchasingMaterialUsage::create([
+            PurchasingMaterialUsage::create([
                 'uuid' => (string) Str::uuid(),
                 'material_stock_id' => $stock->id,
                 'usage_date' => $validated['usage_date'],
                 'material_type' => $stock->material_type,
                 'material_name' => $stock->name,
                 'unit' => $stock->unit,
-                'quantity_in' => $qtyIn,
-                'quantity_out' => $qtyOut,
+                'quantity_in' => 0,
+                'quantity_out' => $qty,
                 'balance_stock' => $newBalance,
                 'location_id' => $validated['location_id'] ?? null,
                 'department' => $validated['department'] ?? null,
@@ -324,11 +287,11 @@ class PurchasingMaterialController extends Controller
                 'notes' => $validated['notes'] ?? null,
             ]);
 
-            $typeLabel = $validated['transaction_type'] === 'IN' ? 'Barang Masuk (Inbound)' : 'Pemakaian (Outbound)';
+            $typeLabel = 'Pemakaian (Outbound)';
             ActivityLogger::log('stock-update', 'purchasing', $stock, "Input {$typeLabel} {$stock->name}: {$qty} {$stock->unit} (Saldo akhir: {$newBalance} {$stock->unit})");
         });
 
-        return back()->with('success', 'Transaksi keluar/masuk material berhasil dicatat dan saldo stok diperbarui.');
+        return back()->with('success', 'Pemakaian material berhasil dicatat dan saldo stok diperbarui.');
     }
 
     /**
@@ -336,10 +299,12 @@ class PurchasingMaterialController extends Controller
      */
     public function storeBulkTransaction(Request $request): RedirectResponse
     {
+        Gate::authorize('purchasing.manage-materials');
+
         $validated = $request->validate([
-            'transaction_type' => ['required', 'in:IN,OUT'],
+            'transaction_type' => ['required', 'in:OUT'],
             'usage_date' => ['required', 'date'],
-            'location_id' => ['nullable', 'integer'],
+            'location_id' => ['nullable', 'exists:purchasing_master_options,id'],
             'department' => ['nullable', 'string', 'max:100'],
             'division' => ['nullable', 'string', 'max:100'],
             'operator_name' => ['nullable', 'string', 'max:100'],
@@ -349,10 +314,9 @@ class PurchasingMaterialController extends Controller
             'items.*.material_stock_id' => ['required', 'exists:purchasing_material_stocks,id'],
             'items.*.quantity' => ['required', 'numeric', 'gt:0'],
             'items.*.notes' => ['nullable', 'string', 'max:255'],
-        ]);
+        ], ['transaction_type.in' => self::INBOUND_MESSAGE]);
 
         DB::transaction(function () use ($validated) {
-            $type = $validated['transaction_type'];
             $usageDate = $validated['usage_date'];
             $locationId = $validated['location_id'] ?? null;
             $department = $validated['department'] ?? 'Produksi';
@@ -364,24 +328,12 @@ class PurchasingMaterialController extends Controller
             $totalItems = count($validated['items']);
             $materialNames = [];
 
-            foreach ($validated['items'] as $item) {
+            foreach ($validated['items'] as $index => $item) {
                 $stock = PurchasingMaterialStock::lockForUpdate()->findOrFail($item['material_stock_id']);
                 $qty = (float) $item['quantity'];
 
-                if ($type === 'IN') {
-                    $qtyIn = $qty;
-                    $qtyOut = 0;
-                    $newBalance = (float) $stock->current_stock + $qty;
-                } else {
-                    $qtyIn = 0;
-                    $qtyOut = $qty;
-                    $newBalance = max(0, (float) $stock->current_stock - $qty);
-                }
-
-                $stock->current_stock = $newBalance;
-                $stock->save();
-
-                $itemNotes = trim(($item['notes'] ?? '') . ($generalNotes ? ($item['notes'] ? " | {$generalNotes}" : $generalNotes) : ''));
+                $newBalance = $this->takeStock($stock, $qty, "items.{$index}.quantity");
+                $itemNotes = implode(' | ', array_filter([$item['notes'] ?? null, $generalNotes]));
 
                 PurchasingMaterialUsage::create([
                     'uuid' => (string) Str::uuid(),
@@ -390,8 +342,8 @@ class PurchasingMaterialController extends Controller
                     'material_type' => $stock->material_type,
                     'material_name' => $stock->name,
                     'unit' => $stock->unit,
-                    'quantity_in' => $qtyIn,
-                    'quantity_out' => $qtyOut,
+                    'quantity_in' => 0,
+                    'quantity_out' => $qty,
                     'balance_stock' => $newBalance,
                     'location_id' => $locationId,
                     'department' => $department,
@@ -404,7 +356,7 @@ class PurchasingMaterialController extends Controller
                 $materialNames[] = "{$stock->name} ({$qty} {$stock->unit})";
             }
 
-            $typeLabel = $type === 'IN' ? 'Barang Masuk (Bulk Inbound)' : 'Pemakaian Produksi (Bulk Outbound)';
+            $typeLabel = 'Pemakaian Produksi (Bulk Outbound)';
             $summary = implode(', ', $materialNames);
             ActivityLogger::log('stock-update', 'purchasing', null, "Input {$typeLabel} untuk {$totalItems} item [Ref: {$prodRef}]: {$summary}");
         });
@@ -412,22 +364,38 @@ class PurchasingMaterialController extends Controller
         return back()->with('success', 'Catatan transaksi massal (bulk) material berhasil disimpan dan saldo stok diperbarui.');
     }
 
+    /** Kurangi stok. Ditolak bila stok kurang, supaya saldo dan catatan pemakaian selalu cocok. */
+    private function takeStock(PurchasingMaterialStock $stock, float $quantity, string $field): float
+    {
+        $available = (float) $stock->current_stock;
+        if (round($quantity, 2) > round($available, 2)) {
+            throw ValidationException::withMessages([$field => "Stok {$stock->name} hanya {$available} {$stock->unit}, tidak cukup untuk mencatat keluar {$quantity} {$stock->unit}."]);
+        }
+        $stock->update(['current_stock' => round($available - $quantity, 2)]);
+
+        return (float) $stock->current_stock;
+    }
+
     /**
      * Hapus / batalkan log transaksi dan sesuaikan kembali saldo stok.
      */
     public function destroyTransaction(PurchasingMaterialUsage $usage): RedirectResponse
     {
+        Gate::authorize('purchasing.manage-materials');
+
+        if (PurchasingOrderReceipt::tableReady() && $usage->receipt()->exists()) {
+            return back()->with('error', "Catatan masuk ini berasal dari RO {$usage->production_ref}. Batalkan penerimaannya di halaman RO tersebut.");
+        }
+
         DB::transaction(function () use ($usage) {
             $stock = PurchasingMaterialStock::lockForUpdate()->findOrFail($usage->material_stock_id);
 
             // Revert dampak transaksi
             if ($usage->quantity_in > 0) {
-                $stock->current_stock = max(0, (float) $stock->current_stock - (float) $usage->quantity_in);
+                $this->takeStock($stock, (float) $usage->quantity_in, 'quantity');
             } elseif ($usage->quantity_out > 0) {
-                $stock->current_stock = (float) $stock->current_stock + (float) $usage->quantity_out;
+                $stock->update(['current_stock' => (float) $stock->current_stock + (float) $usage->quantity_out]);
             }
-
-            $stock->save();
 
             $deletedName = $usage->material_name;
             $usage->delete();

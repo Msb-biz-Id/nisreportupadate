@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Hcm;
 
+use App\Support\HcmAccess;
 use App\Http\Controllers\Controller;
 use App\Exports\HcmMealAllowanceBatchExport;
 use App\Models\Hcm\HcmAttendance;
@@ -46,7 +47,7 @@ class HcmMealAllowanceController extends Controller
      */
     public function index(Request $request): Response
     {
-        Gate::authorize('hcm.manage-meal-allowance');
+        HcmAccess::authorizeView('meal-allowance');
 
         $statusFilter = $request->query('status', 'all');
         $search = $request->query('search', '');
@@ -75,7 +76,7 @@ class HcmMealAllowanceController extends Controller
         $metrics = [
             'total_batches' => HcmMealAllowanceBatch::count(),
             'draft_batches' => HcmMealAllowanceBatch::where('status', 'DRAFT')->count(),
-            'pending_finance' => HcmMealAllowanceBatch::where('status', 'APPROVED_BY_HCM')->count(),
+            'pending_payment' => HcmMealAllowanceBatch::whereIn('status', ['APPROVED_BY_HCM', 'PENDING_FINANCE_SIGN'])->count(),
             'paid_completed' => HcmMealAllowanceBatch::where('status', 'PAID_COMPLETED')->count(),
             'total_paid_amount' => HcmMealAllowanceBatch::where('status', 'PAID_COMPLETED')->sum('total_amount'),
         ];
@@ -96,7 +97,7 @@ class HcmMealAllowanceController extends Controller
      */
     public function show(HcmMealAllowanceBatch $batch): Response
     {
-        Gate::authorize('hcm.manage-meal-allowance');
+        HcmAccess::authorizeView('meal-allowance');
 
         $batch->load([
             'items.employee:id,employee_code,name,nickname,department,division',
@@ -263,7 +264,7 @@ class HcmMealAllowanceController extends Controller
     }
 
     /**
-     * Double Sign-Off Tahap 1: Otorisasi HCM (Audit Hari Kehadiran).
+     * Tahap 1: Otorisasi HCM (Audit Hari Kehadiran).
      */
     public function signHcm(HcmMealAllowanceBatch $batch): RedirectResponse
     {
@@ -290,33 +291,16 @@ class HcmMealAllowanceController extends Controller
             'sound' => 'cash-register',
         ]);
 
-        return redirect()->back()->with('success', 'Batch uang makan berhasil diverifikasi oleh HCM dan diteruskan ke Tim Keuangan.');
+        return redirect()->back()->with('success', 'Batch uang makan berhasil diverifikasi oleh HCM dan siap dibayarkan.');
     }
 
     /**
-     * Double Sign-Off Tahap 3: Keuangan mulai memverifikasi kas (PENDING_FINANCE_SIGN).
+     * Catat pembayaran batch oleh HCM. Tanpa validasi Keuangan (lihat Note.md).
+     * Kolom finance_signed_* dipakai sebagai pencatat pembayaran agar riwayat lama tetap terbaca.
      */
-    public function startFinance(HcmMealAllowanceBatch $batch): RedirectResponse
+    public function markPaid(Request $request, HcmMealAllowanceBatch $batch): RedirectResponse
     {
-        Gate::authorize('finance.sign-paid');
-
-        if ($batch->status !== 'APPROVED_BY_HCM') {
-            return redirect()->back()->with('error', 'Batch harus disetujui HCM terlebih dahulu.');
-        }
-
-        $batch->update(['status' => 'PENDING_FINANCE_SIGN']);
-
-        ActivityLogger::log('sign-off', 'hcm', $batch, "Keuangan mulai memproses pembayaran batch uang makan {$batch->batch_code}");
-
-        return redirect()->back()->with('success', "Batch uang makan {$batch->batch_code} masuk proses verifikasi kas Keuangan.");
-    }
-
-    /**
-     * Double Sign-Off Tahap 4: Otorisasi Pembayaran Keuangan.
-     */
-    public function signFinance(Request $request, HcmMealAllowanceBatch $batch): RedirectResponse
-    {
-        Gate::authorize('finance.sign-paid');
+        Gate::authorize('hcm.sign-meal-allowance');
 
         if (!in_array($batch->status, ['APPROVED_BY_HCM', 'PENDING_FINANCE_SIGN'], true)) {
             return redirect()->back()->with('error', 'Batch harus disetujui oleh HCM terlebih dahulu sebelum dicairkan.');
@@ -337,7 +321,7 @@ class HcmMealAllowanceController extends Controller
             'finance_notes' => $validated['finance_notes'] ?? null,
         ]);
 
-        ActivityLogger::log('sign-off', 'hcm', $batch, "Pencairan lunas batch uang makan {$batch->batch_code} oleh Keuangan ({$validated['payment_method']})");
+        ActivityLogger::log('sign-off', 'hcm', $batch, "Pencairan lunas batch uang makan {$batch->batch_code} oleh HCM ({$validated['payment_method']})");
 
         IdealNotificationService::dispatch('hcm_payout_completed', [
             'title' => 'Pencairan Kas Selesai',
@@ -353,7 +337,7 @@ class HcmMealAllowanceController extends Controller
         $sendMeal = in_array(SystemSetting::get('hcm_payroll', 'send_meal_slip_email', '1'), ['1', 1, true, 'true'], true);
         $delayMinutes = (int) SystemSetting::get('hcm_payroll', 'slip_email_delay_minutes', 60);
 
-        if ($autoSend && $sendMeal) {
+        if (config('hcm.auto_slip_email_enabled') && $autoSend && $sendMeal) {
             $batch->load(['items.employee']);
             $dispatchedCount = 0;
             foreach ($batch->items as $item) {
@@ -367,7 +351,7 @@ class HcmMealAllowanceController extends Controller
             }
         }
 
-        return redirect()->back()->with('success', "Pencairan uang makan {$batch->batch_code} berhasil disetujui & dicatat lunas oleh Keuangan.");
+        return redirect()->back()->with('success', "Pencairan uang makan {$batch->batch_code} berhasil dicatat lunas.");
     }
 
     /**
@@ -375,7 +359,7 @@ class HcmMealAllowanceController extends Controller
      */
     public function exportBatchExcel(HcmMealAllowanceBatch $batch): BinaryFileResponse
     {
-        Gate::authorize('hcm.manage-meal-allowance');
+        HcmAccess::authorizeExport('meal-allowance');
 
         $batch->load(['items.employee:id,employee_code,name,department']);
 

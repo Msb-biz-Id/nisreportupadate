@@ -44,7 +44,7 @@ class CalendarController extends Controller
         }
 
         $orders = Order::query()
-            ->forBrand($brandId)
+            ->forBrand(BrandContext::queryScope($request, $request->string('brand_id')->toString() ?: null))
             ->published()
             ->whereNotIn('status_po', ['selesai', 'sudah_dikirim'])
             ->with(['pelanggan:id,nama', 'brand:id,nama_brand,kode'])

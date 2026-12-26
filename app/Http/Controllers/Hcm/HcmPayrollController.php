@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Hcm;
 
+use App\Support\HcmAccess;
 use App\Exports\HcmPayrollBatchExport;
 use App\Http\Controllers\Controller;
 use App\Models\Hcm\HcmEmployee;
@@ -32,7 +33,7 @@ class HcmPayrollController extends Controller
      */
     public function index(Request $request): Response
     {
-        Gate::authorize('hcm.manage-compensation');
+        HcmAccess::authorizeView('compensation');
 
         $search = $request->input('search', '');
         $statusFilter = $request->input('status', 'all');
@@ -61,7 +62,7 @@ class HcmPayrollController extends Controller
             'total_payroll_expenditure' => (float) (clone $allPayrolls)->where('status', 'PAID_COMPLETED')->sum('total_net_payout'),
             'total_batches_count' => (clone $allPayrolls)->count(),
             'waiting_hcm_approval' => (clone $allPayrolls)->where('status', 'DRAFT_HCM')->count(),
-            'waiting_finance_payment' => (clone $allPayrolls)->where('status', 'APPROVED_BY_HCM')->count(),
+            'waiting_payment' => (clone $allPayrolls)->where('status', 'APPROVED_BY_HCM')->count(),
             'paid_completed' => (clone $allPayrolls)->where('status', 'PAID_COMPLETED')->count(),
         ];
 
@@ -235,7 +236,7 @@ class HcmPayrollController extends Controller
      */
     public function show(HcmPayroll $payroll): Response
     {
-        Gate::authorize('hcm.manage-compensation');
+        HcmAccess::authorizeView('compensation');
 
         $payroll->load([
             'creator:id,name',
@@ -310,7 +311,7 @@ class HcmPayrollController extends Controller
     }
 
     /**
-     * Otorisasi Level 1: Persetujuan HCM (Double Sign-Off HCM).
+     * Tahap 1: Persetujuan HCM.
      */
     public function signHcm(HcmPayroll $payroll): RedirectResponse
     {
@@ -326,25 +327,25 @@ class HcmPayrollController extends Controller
             'hcm_signed_at' => Carbon::now(),
         ]);
 
-        ActivityLogger::log('update', 'hcm', $payroll, "Persetujuan Double Sign-Off HCM batch payroll {$payroll->period_code}");
+        ActivityLogger::log('update', 'hcm', $payroll, "Persetujuan HCM batch payroll {$payroll->period_code}");
 
-        return redirect()->back()->with('success', "Batch {$payroll->period_code} berhasil disetujui oleh HCM dan diteruskan ke Keuangan.");
+        return redirect()->back()->with('success', "Batch {$payroll->period_code} berhasil disetujui oleh HCM dan siap dibayarkan.");
     }
 
     /**
-     * Otorisasi Level 2: Verifikasi & Pencairan Keuangan (Double Sign-Off Keuangan).
+     * Tahap 2: Catat pembayaran batch oleh HCM. Tanpa validasi Keuangan (lihat Note.md).
      */
-    public function signFinance(Request $request, HcmPayroll $payroll): RedirectResponse
+    public function markPaid(Request $request, HcmPayroll $payroll): RedirectResponse
     {
         Gate::authorize('hcm.manage-compensation');
 
         if ($payroll->status !== 'APPROVED_BY_HCM') {
-            return redirect()->back()->withErrors(['status' => 'Batch harus disetujui HCM terlebih dahulu sebelum diproses Keuangan.']);
+            return redirect()->back()->withErrors(['status' => 'Batch harus disetujui HCM terlebih dahulu sebelum dicatat lunas.']);
         }
 
         $validated = $request->validate([
             'payment_method' => ['required', 'string', 'max:50'],
-            'payment_proof' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
+            'payment_proof' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:10240'],
             'finance_notes' => ['nullable', 'string', 'max:500'],
         ]);
 
@@ -371,14 +372,14 @@ class HcmPayrollController extends Controller
             $payroll->items()->update(['is_paid' => true]);
         });
 
-        ActivityLogger::log('update', 'hcm', $payroll, "Pencairan final & Double Sign-Off Keuangan batch payroll {$payroll->period_code}");
+        ActivityLogger::log('update', 'hcm', $payroll, "Pencatatan pembayaran batch payroll {$payroll->period_code}");
 
         // Distribusi Slip Gaji Otomatis ke Email Karyawan (dengan Jeda Waktu Setor BRI)
         $autoSend = in_array(SystemSetting::get('hcm_payroll', 'auto_send_slip_email', '0'), ['1', 1, true, 'true'], true);
         $sendSalary = in_array(SystemSetting::get('hcm_payroll', 'send_salary_slip_email', '1'), ['1', 1, true, 'true'], true);
         $delayMinutes = (int) SystemSetting::get('hcm_payroll', 'slip_email_delay_minutes', 60);
 
-        if ($autoSend && $sendSalary) {
+        if (config('hcm.auto_slip_email_enabled') && $autoSend && $sendSalary) {
             $payroll->load(['items.employee']);
             $dispatchedCount = 0;
             foreach ($payroll->items as $item) {
@@ -420,7 +421,7 @@ class HcmPayrollController extends Controller
      */
     public function exportBatchExcel(HcmPayroll $payroll)
     {
-        Gate::authorize('hcm.manage-compensation');
+        HcmAccess::authorizeExport('compensation');
 
         $payroll->load([
             'creator:id,name',

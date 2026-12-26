@@ -73,7 +73,7 @@ class HcmExternalLetterController extends Controller
             'sender' => ['required', 'string', 'max:150'],
             'recipient' => ['required', 'string', 'max:150'],
             'subject' => ['required', 'string'],
-            'file_upload' => ['nullable', 'file', 'mimes:pdf,doc,docx,xls,xlsx,png,jpg', 'max:10240'],
+            'file_upload' => ['nullable', 'file', 'mimes:pdf,doc,docx,xls,xlsx,png,jpg,jpeg,webp', 'max:10240'],
             'file_scan_url' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string'],
         ]);
@@ -106,7 +106,7 @@ class HcmExternalLetterController extends Controller
             'sender' => ['required', 'string', 'max:150'],
             'recipient' => ['required', 'string', 'max:150'],
             'subject' => ['required', 'string'],
-            'file_upload' => ['nullable', 'file', 'mimes:pdf,doc,docx,xls,xlsx,png,jpg', 'max:10240'],
+            'file_upload' => ['nullable', 'file', 'mimes:pdf,doc,docx,xls,xlsx,png,jpg,jpeg,webp', 'max:10240'],
             'file_scan_url' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string'],
         ]);

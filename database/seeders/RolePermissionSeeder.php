@@ -38,7 +38,7 @@ class RolePermissionSeeder extends Seeder
             'order.view', 'order.create', 'order.update', 'order.delete', 'order.publish', 'order.refund', 'order.lock-unlock',
             'production.update-progress', 'production.add-reject',
             'finance.view', 'finance.manage-invoice', 'finance.manage-refund',
-            'finance.manage-pemasukan', 'finance.manage-pengeluaran', 'finance.sign-paid',
+            'finance.manage-pemasukan', 'finance.manage-pengeluaran',
             'report.view', 'report.export',
             'settings.brand', 'settings.system', 'settings.ai', 'settings.notification',
             'tools.ai',
@@ -46,6 +46,11 @@ class RolePermissionSeeder extends Seeder
 
             // HCM / Kepegawaian Permissions
             'hcm.view',
+            'hcm.view-attendance',
+            'hcm.view-overtime',
+            'hcm.view-meal-allowance',
+            'hcm.view-compensation',
+            'hcm.view-rewards',
             'hcm.manage-master',
             'hcm.manage-employees',
             'hcm.manage-contracts',
@@ -66,7 +71,6 @@ class RolePermissionSeeder extends Seeder
             // Purchasing & Asset Management Permissions
             'purchasing.view',
             'purchasing.manage-orders',
-            'purchasing.approve-pic',
             'purchasing.manage-payments',
             'purchasing.manage-assets',
             'purchasing.mutate-assets',
@@ -76,15 +80,14 @@ class RolePermissionSeeder extends Seeder
             'purchasing.manage-master',
             'purchasing.search-history',
             'purchasing.export-reports',
-            'purchasing.approve-finance',
         ];
 
         foreach ($permissions as $perm) {
             Permission::firstOrCreate(['name' => $perm, 'guard_name' => 'web']);
         }
 
-        // Clean up old order.unlock permission if exists
-        Permission::where('name', 'order.unlock')->delete();
+        // Bersihkan izin lama yang sudah tidak dipakai
+        Permission::whereIn('name', ['order.unlock', 'finance.sign-paid', 'purchasing.approve-finance'])->delete();
 
         $roleMap = [
             'superadmin' => $permissions,
@@ -133,19 +136,24 @@ class RolePermissionSeeder extends Seeder
                 'dashboard.view-brand',
                 'hcm.manage-attendance',
                 'hcm.manage-overtime',
-                'purchasing.approve-pic',
             ],
             'admin_keuangan' => [
                 'order.view',
                 'finance.view', 'finance.manage-invoice', 'finance.manage-refund',
-                'finance.manage-pemasukan', 'finance.manage-pengeluaran', 'finance.sign-paid',
+                'finance.manage-pemasukan', 'finance.manage-pengeluaran',
                 'report.view', 'report.export',
                 'dashboard.view-brand',
-                'hcm.manage-meal-allowance',
-                'hcm.manage-overtime',
+                // HCM & Purchasing: hanya lihat dan ekspor data
+                'hcm.view',
+                'hcm.view-attendance',
+                'hcm.view-overtime',
+                'hcm.view-meal-allowance',
+                'hcm.view-compensation',
+                'hcm.view-rewards',
+                'hcm.export-reports',
                 'purchasing.view',
-                'purchasing.manage-payments',
-                'purchasing.approve-finance',
+                'purchasing.search-history',
+                'purchasing.export-reports',
             ],
             'supervisor' => [
                 'order.view',
@@ -155,7 +163,6 @@ class RolePermissionSeeder extends Seeder
                 'report.view',
                 'hcm.view',
                 'purchasing.view',
-                'purchasing.approve-pic',
             ],
             'admin_hcm' => [
                 'brand.view',
@@ -179,7 +186,6 @@ class RolePermissionSeeder extends Seeder
                 'hcm.manage-events',
                 'hcm.export-reports',
                 'hcm.manage-settings',
-                'purchasing.approve-pic',
             ],
             'staff_hcm' => [
                 'brand.view',
@@ -203,7 +209,6 @@ class RolePermissionSeeder extends Seeder
                 'dashboard.view-brand',
                 'purchasing.view',
                 'purchasing.manage-orders',
-                'purchasing.approve-pic',
                 'purchasing.manage-payments',
                 'purchasing.manage-assets',
                 'purchasing.mutate-assets',

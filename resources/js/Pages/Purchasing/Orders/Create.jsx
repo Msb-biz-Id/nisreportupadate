@@ -1,5 +1,7 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { toDateInput } from '@/lib/utils';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Head, Link, useForm } from '@inertiajs/react';
+import PicApprovalCheckbox from './Components/PicApprovalCheckbox';
 import AppLayout from '@/Layouts/AppLayout';
 import {
     Card,
@@ -25,7 +27,6 @@ import {
     History,
     UploadCloud,
     FileText,
-    Calculator,
     Building2,
     UserCheck,
     CheckCircle2,
@@ -34,10 +35,7 @@ import {
     Trash2,
     CreditCard,
     Split,
-    Check,
     X,
-    Calendar,
-    Layers,
     DollarSign,
 } from 'lucide-react';
 import PurchaseHistoryModal from './Components/PurchaseHistoryModal';
@@ -52,7 +50,6 @@ export default function Create({
     locations = [],
     paymentTypes = [],
     hrisEmployees = [],
-    hrisReferences = {},
 }) {
     const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
     const [benchmarkTargetIndex, setBenchmarkTargetIndex] = useState(0);
@@ -69,8 +66,8 @@ export default function Create({
     };
 
     // Form State
-    const { data, setData, post, processing, errors } = useForm({
-        transaction_date: new Date().toISOString().split('T')[0],
+    const { data, setData, post, transform, processing, errors } = useForm({
+        transaction_date: toDateInput(),
         order_type: 'OPEX',
         requester_employee_id: '',
         requester_name: '',
@@ -86,13 +83,14 @@ export default function Create({
         payment_mode: 'SINGLE', // SINGLE | SPLIT
         invoice_number: '',
         invoice_file: null,
-        status: 'PENDING_PIC_CHECK',
+        pic_approved: false,
         notes: '',
         // Multi-Item Repeater
         items: [
             {
                 item_category_id: '',
-                item_name: '',
+                // Terisi dari tombol "Segera Beli" di Dashboard
+                item_name: new URLSearchParams(window.location.search).get('item_name') || '',
                 specification: '',
                 unit: 'Pcs',
                 quantity: 1,
@@ -108,7 +106,7 @@ export default function Create({
                 term_name: 'Pembayaran Penuh (Lunas)',
                 term_percentage: 100,
                 amount: 0,
-                due_date: new Date().toISOString().split('T')[0],
+                due_date: toDateInput(),
                 notes: 'Pembayaran tunggal lunas',
             },
         ],
@@ -295,7 +293,7 @@ export default function Create({
                         term_name: 'Termin 2 (Pelunasan 50%)',
                         term_percentage: 50,
                         amount: remainAmount,
-                        due_date: nextMonth.toISOString().split('T')[0],
+                        due_date: toDateInput(nextMonth),
                         notes: 'Pelunasan sisa setelah barang diterima',
                     },
                 ],
@@ -309,7 +307,7 @@ export default function Create({
         const datePlusDays = (days) => {
             const d = new Date();
             d.setDate(today.getDate() + days);
-            return d.toISOString().split('T')[0];
+            return toDateInput(d);
         };
 
         if (presetType === '2_EQUAL') {
@@ -416,7 +414,7 @@ export default function Create({
                 term_name: `Termin ${step}`,
                 term_percentage: grandTotal > 0 ? Math.round(((remainder / grandTotal) * 100) * 100) / 100 : 0,
                 amount: remainder,
-                due_date: d.toISOString().split('T')[0],
+                due_date: toDateInput(d),
                 notes: `Pembayaran termin ke-${step}`,
             },
         ]);
@@ -499,7 +497,7 @@ export default function Create({
         }
     };
 
-    const handleSubmit = (statusToSet = 'PENDING_PIC_CHECK') => (e) => {
+    const handleSubmit = (e) => {
         e.preventDefault();
 
         // Validasi sinkronisasi termin jika mode split
@@ -508,15 +506,29 @@ export default function Create({
             return;
         }
 
-        setData('status', statusToSet);
+        transform((form) => ({ ...form, due_date: form.payment_mode === 'SINGLE' ? form.terms[0]?.due_date : undefined }));
         post(route('purchasing.orders.store'));
     };
 
     const selectedVendor = vendors.find((v) => String(v.id) === String(data.vendor_id));
 
+    // Jatuh tempo 1 kali bayar mengikuti tanggal transaksi, ditambah hari tempo supplier bila pembayarannya Tempo
+    const tempoDays = /^(Tempo|Termin)/.test(data.payment_type || '') ? selectedVendor?.term_days || 0 : 0;
+    const dueDateBasis = useRef(null);
+    useEffect(() => {
+        const basis = `${data.transaction_date}|${tempoDays}`;
+        if (dueDateBasis.current === basis || !data.transaction_date) return;
+        dueDateBasis.current = basis;
+        const due = new Date(`${data.transaction_date}T00:00:00`);
+        due.setDate(due.getDate() + tempoDays);
+        setData((prev) => (prev.payment_mode === 'SINGLE'
+            ? { ...prev, terms: [{ ...prev.terms[0], due_date: toDateInput(due) }] }
+            : prev));
+    }, [data.transaction_date, tempoDays]);
+
     return (
         <AppLayout title="Pengajuan Pembelian Operasional">
-            <Head title="Ajukan Pembelian Baru (PO)" />
+            <Head title="Ajukan Pembelian Baru (RO)" />
 
             <div className="space-y-6">
                 {/* Header Page */}
@@ -533,13 +545,13 @@ export default function Create({
                                 Pengajuan Pembelian Operasional
                             </h1>
                             <p className="text-sm text-slate-500">
-                                Buat purchase order (PO) baru untuk kebutuhan operasional atau investasi aset dengan multi-item dan skema pembayaran terpadu.
+                                Buat Request Order (RO) baru untuk kebutuhan operasional atau investasi aset dengan multi-item dan skema pembayaran terpadu.
                             </p>
                         </div>
                     </div>
                 </div>
 
-                <form onSubmit={handleSubmit('PENDING_PIC_CHECK')} className="space-y-6">
+                <form onSubmit={handleSubmit} className="space-y-6">
                     {/* Seksi 1: Parameter Pengadaan */}
                     <Card>
                         <CardHeader className="pb-3">
@@ -779,7 +791,7 @@ export default function Create({
                                     className="h-8 text-xs gap-1.5 border-amber-300 text-amber-700 hover:bg-amber-50 dark:border-amber-800 dark:text-amber-400 dark:hover:bg-amber-950/40"
                                 >
                                     <History className="w-3.5 h-3.5" />
-                                    Cari Riwayat Harga PO
+                                    Cari Riwayat Harga RO
                                 </Button>
                             </div>
                         </CardHeader>
@@ -1009,7 +1021,7 @@ export default function Create({
                                             </strong>
                                         </div>
                                         <div className="pt-2 border-t border-slate-800 flex items-center justify-between">
-                                            <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold">Grand Total PO</span>
+                                            <span className="text-xs uppercase tracking-wider text-slate-400 font-semibold">Grand Total RO</span>
                                             <span className="text-2xl font-extrabold text-emerald-400 font-mono">
                                                 {formatRupiah(grandTotal)}
                                             </span>
@@ -1112,7 +1124,7 @@ export default function Create({
                                                 1 Kali Pembayaran Langsung (Lunas Penuh)
                                             </h4>
                                             <p className="text-xs text-emerald-700 dark:text-emerald-400">
-                                                Seluruh nilai PO akan ditagihkan dan dibayarkan sekaligus sebesar {formatRupiah(grandTotal)}.
+                                                Seluruh nilai RO akan ditagihkan dan dibayarkan sekaligus sebesar {formatRupiah(grandTotal)}.
                                             </p>
                                         </div>
                                     </div>
@@ -1348,6 +1360,21 @@ export default function Create({
                         </CardContent>
                     </Card>
 
+                    <Card className="border-slate-200 dark:border-slate-800">
+                        <CardContent className="p-4">
+                            <PicApprovalCheckbox checked={data.pic_approved} onChange={(checked) => setData('pic_approved', checked)} />
+                        </CardContent>
+                    </Card>
+
+                    {Object.keys(errors).length > 0 && (
+                        <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+                            <p className="font-medium">RO belum tersimpan. Periksa isian berikut:</p>
+                            <ul className="mt-1 list-disc pl-5">
+                                {[...new Set(Object.values(errors))].map((message) => <li key={message}>{message}</li>)}
+                            </ul>
+                        </div>
+                    )}
+
                     {/* Tombol Aksi */}
                     <div className="flex items-center justify-end gap-3 pt-2">
                         <Link href={route('purchasing.orders.index')}>
@@ -1357,20 +1384,11 @@ export default function Create({
                         </Link>
 
                         <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={handleSubmit('DRAFT')}
-                            disabled={processing}
-                        >
-                            Simpan Sebagai Draft
-                        </Button>
-
-                        <Button
                             type="submit"
                             disabled={processing}
                             className="bg-blue-600 hover:bg-blue-700 text-white min-w-[140px]"
                         >
-                            {processing ? 'Menyimpan...' : 'Kirim Pengajuan PO'}
+                            {processing ? 'Menyimpan...' : 'Simpan'}
                         </Button>
                     </div>
                 </form>

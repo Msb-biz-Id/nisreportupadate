@@ -35,7 +35,7 @@ class PurchasingOrderSeeder extends Seeder
         $orders = [
             // 1. Dari Excel Sheet 3 Row 5: Kain Warna
             [
-                'po_number' => 'PO-202603-0001',
+                'po_number' => 'RO-202603-0001',
                 'transaction_date' => '2026-03-17',
                 'order_type' => 'OPEX',
                 'department' => 'Produksi',
@@ -61,7 +61,7 @@ class PurchasingOrderSeeder extends Seeder
             ],
             // 2. Dari Excel Sheet 3 Row 6: Spanduk acara
             [
-                'po_number' => 'PO-202603-0002',
+                'po_number' => 'RO-202603-0002',
                 'transaction_date' => '2026-03-25',
                 'order_type' => 'OPEX',
                 'department' => 'Brand & Marketing',
@@ -87,7 +87,7 @@ class PurchasingOrderSeeder extends Seeder
             ],
             // 3. Dari Excel Sheet 3 Row 7: Software ChatGPT Pro
             [
-                'po_number' => 'PO-202603-0003',
+                'po_number' => 'RO-202603-0003',
                 'transaction_date' => '2026-03-30',
                 'order_type' => 'OPEX',
                 'department' => 'Human Capital Management',
@@ -113,7 +113,7 @@ class PurchasingOrderSeeder extends Seeder
             ],
             // 4. Dari Excel Sheet 3 Row 12: Mesin Jahit Industri dengan Termin TOP
             [
-                'po_number' => 'PO-202603-0004',
+                'po_number' => 'RO-202603-0004',
                 'transaction_date' => '2026-03-20',
                 'order_type' => 'CAPEX',
                 'department' => 'Produksi',
@@ -171,7 +171,7 @@ class PurchasingOrderSeeder extends Seeder
             ],
             // 5. Dari Excel Sheet 3 Row 19: Meja Print TS100
             [
-                'po_number' => 'PO-202603-0005',
+                'po_number' => 'RO-202603-0005',
                 'transaction_date' => '2026-03-22',
                 'order_type' => 'CAPEX',
                 'department' => 'Produksi',
@@ -197,7 +197,7 @@ class PurchasingOrderSeeder extends Seeder
             ],
             // 6. Kain Putih Milano Alle (PT Maju Textile Jaya) - Jatuh Tempo Hari Ini Rp 4.500.000
             [
-                'po_number' => 'PO-202603-0006',
+                'po_number' => 'RO-202603-0006',
                 'transaction_date' => now()->subDays(14)->toDateString(),
                 'order_type' => 'OPEX',
                 'department' => 'Produksi',
@@ -235,7 +235,7 @@ class PurchasingOrderSeeder extends Seeder
             ],
             // 7. Laptop ThinkPad T14 (Capex IT)
             [
-                'po_number' => 'PO-202603-0007',
+                'po_number' => 'RO-202603-0007',
                 'transaction_date' => now()->subDays(10)->toDateString(),
                 'order_type' => 'CAPEX',
                 'department' => 'Human Capital Management',
@@ -261,7 +261,7 @@ class PurchasingOrderSeeder extends Seeder
             ],
             // 8. Tinta Sublimasi Cyan & Magenta (Opex)
             [
-                'po_number' => 'PO-202603-0008',
+                'po_number' => 'RO-202603-0008',
                 'transaction_date' => now()->subDays(5)->toDateString(),
                 'order_type' => 'OPEX',
                 'department' => 'Produksi',
@@ -287,7 +287,7 @@ class PurchasingOrderSeeder extends Seeder
             ],
             // 9. Tagihan Terlambat (Overdue): INV-9021-offline Toko Elektronik Jaya
             [
-                'po_number' => 'PO-202603-0009',
+                'po_number' => 'RO-202603-0009',
                 'invoice_number' => 'INV-9021-offline',
                 'transaction_date' => now()->subDays(16)->toDateString(),
                 'order_type' => 'OPEX',
@@ -326,7 +326,7 @@ class PurchasingOrderSeeder extends Seeder
             ],
             // 10. Pengajuan PR Media Internal 1 (Menunggu Persetujuan)
             [
-                'po_number' => 'PO-202603-0010',
+                'po_number' => 'RO-202603-0010',
                 'transaction_date' => now()->toDateString(),
                 'order_type' => 'CAPEX',
                 'department' => 'Media Internal',
@@ -352,7 +352,7 @@ class PurchasingOrderSeeder extends Seeder
             ],
             // 11. Pengajuan PR Media Internal 2 (Menunggu Persetujuan)
             [
-                'po_number' => 'PO-202603-0011',
+                'po_number' => 'RO-202603-0011',
                 'transaction_date' => now()->toDateString(),
                 'order_type' => 'CAPEX',
                 'department' => 'Media Internal',
@@ -378,7 +378,7 @@ class PurchasingOrderSeeder extends Seeder
             ],
             // 12. Langganan Canva Pro 1 Tahun (HCM/Branding) - Habis dalam 5 hari
             [
-                'po_number' => 'PO-202603-0012',
+                'po_number' => 'RO-202603-0012',
                 'transaction_date' => now()->subYear()->addDays(5)->toDateString(),
                 'order_type' => 'OPEX',
                 'department' => 'Brand & Marketing',
@@ -407,6 +407,8 @@ class PurchasingOrderSeeder extends Seeder
         foreach ($orders as $oData) {
             $payments = $oData['payments'] ?? [];
             unset($oData['payments']);
+            // Centang PIC: semua RO yang sudah lewat tahap menunggu PIC
+            $oData['pic_approved_at'] = $oData['status'] === 'PENDING_PIC_CHECK' ? null : $oData['transaction_date'];
 
             $order = PurchasingOrder::updateOrCreate(
                 ['po_number' => $oData['po_number']],
@@ -447,8 +449,8 @@ class PurchasingOrderSeeder extends Seeder
             }
         }
 
-        // Tambah contoh multi-item untuk PO-202603-0002 (Spanduk + X-Banner)
-        $poBanner = PurchasingOrder::where('po_number', 'PO-202603-0002')->first();
+        // Tambah contoh multi-item untuk RO-202603-0002 (Spanduk + X-Banner)
+        $poBanner = PurchasingOrder::where('po_number', 'RO-202603-0002')->first();
         if ($poBanner) {
             PurchasingOrderItem::updateOrCreate(
                 [
@@ -470,7 +472,7 @@ class PurchasingOrderSeeder extends Seeder
         }
 
         // Update realisasi penyelesaian operasional (Operational Settlement)
-        PurchasingOrder::where('po_number', 'PO-202603-0001')->update([
+        PurchasingOrder::where('po_number', 'RO-202603-0001')->update([
             'disbursed_at' => '2026-03-17',
             'disbursed_amount' => 100000.00,
             'realized_at' => '2026-03-17',
@@ -481,7 +483,7 @@ class PurchasingOrderSeeder extends Seeder
             'settled_at' => '2026-03-18 10:00:00',
         ]);
 
-        PurchasingOrder::where('po_number', 'PO-202603-0002')->update([
+        PurchasingOrder::where('po_number', 'RO-202603-0002')->update([
             'disbursed_at' => '2026-03-25',
             'disbursed_amount' => 389000.00,
             'realized_at' => '2026-03-25',
@@ -492,7 +494,7 @@ class PurchasingOrderSeeder extends Seeder
             'settled_at' => '2026-03-25 16:30:00',
         ]);
 
-        PurchasingOrder::where('po_number', 'PO-202603-0003')->update([
+        PurchasingOrder::where('po_number', 'RO-202603-0003')->update([
             'disbursed_at' => '2026-03-30',
             'disbursed_amount' => 100000.00,
             'realized_at' => null,

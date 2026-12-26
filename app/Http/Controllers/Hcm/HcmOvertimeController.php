@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Hcm;
 
+use App\Support\HcmAccess;
 use App\Http\Controllers\Controller;
 use App\Exports\HcmOvertimeBatchExport;
 use App\Models\Hcm\HcmEmployee;
@@ -72,7 +73,7 @@ class HcmOvertimeController extends Controller
      */
     public function index(Request $request): Response
     {
-        Gate::authorize('hcm.manage-overtime');
+        HcmAccess::authorizeView('overtime');
 
         $statusFilter = $request->query('status', 'all');
         $search = $request->query('search', '');
@@ -114,8 +115,7 @@ class HcmOvertimeController extends Controller
         // Metrik Ringkasan
         $metrics = [
             'draft_batches' => HcmOvertimeBatch::where('status', 'DRAFT')->count(),
-            'pending_finance_sign' => HcmOvertimeBatch::where('status', 'APPROVED_BY_HCM')->count(),
-            'in_finance_process' => HcmOvertimeBatch::where('status', 'PENDING_FINANCE_SIGN')->count(),
+            'pending_payment' => HcmOvertimeBatch::whereIn('status', ['APPROVED_BY_HCM', 'PENDING_FINANCE_SIGN'])->count(),
             'paid_completed' => HcmOvertimeBatch::where('status', 'PAID_COMPLETED')->count(),
             'total_paid_amount' => HcmOvertimeBatch::where('status', 'PAID_COMPLETED')->sum('total_amount'),
         ];
@@ -152,7 +152,7 @@ class HcmOvertimeController extends Controller
      */
     public function show(HcmOvertimeBatch $batch): Response
     {
-        Gate::authorize('hcm.manage-overtime');
+        HcmAccess::authorizeView('overtime');
 
         $batch->load([
             'overtimes.employee:id,employee_code,name,nickname,department,division',
@@ -444,7 +444,7 @@ class HcmOvertimeController extends Controller
     }
 
     /**
-     * Double Sign-Off Tahap 1: Persetujuan HCM (Gatekeeper Data Jam Lembur).
+     * Tahap 1: Persetujuan HCM (Gatekeeper Data Jam Lembur).
      */
     public function signHcm(HcmOvertimeBatch $batch): RedirectResponse
     {
@@ -475,33 +475,16 @@ class HcmOvertimeController extends Controller
             'sound' => 'cash-register',
         ]);
 
-        return redirect()->back()->with('success', 'Batch lembur berhasil ditandatangani oleh HCM dan diteruskan ke Tim Keuangan.');
+        return redirect()->back()->with('success', 'Batch lembur berhasil ditandatangani oleh HCM dan siap dibayarkan.');
     }
 
     /**
-     * Double Sign-Off Tahap 3: Keuangan mulai memverifikasi kas (status PENDING_FINANCE_SIGN).
+     * Catat pembayaran batch oleh HCM. Tanpa validasi Keuangan (lihat Note.md).
+     * Kolom finance_signed_* dipakai sebagai pencatat pembayaran agar riwayat lama tetap terbaca.
      */
-    public function startFinance(HcmOvertimeBatch $batch): RedirectResponse
+    public function markPaid(Request $request, HcmOvertimeBatch $batch): RedirectResponse
     {
-        Gate::authorize('finance.sign-paid');
-
-        if ($batch->status !== 'APPROVED_BY_HCM') {
-            return redirect()->back()->with('error', 'Batch harus disetujui HCM terlebih dahulu.');
-        }
-
-        $batch->update(['status' => 'PENDING_FINANCE_SIGN']);
-
-        ActivityLogger::log('sign-off', 'hcm', $batch, "Keuangan mulai memproses pembayaran batch lembur {$batch->batch_code}");
-
-        return redirect()->back()->with('success', "Batch lembur {$batch->batch_code} masuk proses verifikasi kas Keuangan.");
-    }
-
-    /**
-     * Double Sign-Off Tahap 4: Pembayaran & Eksekusi Keuangan (Gatekeeper Dana).
-     */
-    public function signFinance(Request $request, HcmOvertimeBatch $batch): RedirectResponse
-    {
-        Gate::authorize('finance.sign-paid');
+        Gate::authorize('hcm.sign-overtime');
 
         if (!in_array($batch->status, ['APPROVED_BY_HCM', 'PENDING_FINANCE_SIGN'], true)) {
             return redirect()->back()->with('error', 'Batch harus disetujui oleh HCM terlebih dahulu sebelum dibayarkan.');
@@ -511,7 +494,7 @@ class HcmOvertimeController extends Controller
             'payment_method' => ['required', 'string', 'in:Kas Tunai,Transfer Bank'],
             'coa_code' => ['nullable', 'string', 'max:50'],
             'finance_notes' => ['nullable', 'string', 'max:500'],
-            'payout_proof' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
+            'payout_proof' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:10240'],
             'payout_proof_url' => ['nullable', 'string', 'max:255'],
         ]);
 
@@ -534,7 +517,7 @@ class HcmOvertimeController extends Controller
             'payout_proof_url' => $payoutProofUrl ?? $batch->payout_proof_url,
         ]);
 
-        ActivityLogger::log('sign-off', 'hcm', $batch, "Pencairan lunas batch lembur {$batch->batch_code} oleh Keuangan ({$validated['payment_method']})");
+        ActivityLogger::log('sign-off', 'hcm', $batch, "Pencairan lunas batch lembur {$batch->batch_code} oleh HCM ({$validated['payment_method']})");
 
         IdealNotificationService::dispatch('hcm_payout_completed', [
             'title' => 'Pencairan Kas Selesai',
@@ -550,7 +533,7 @@ class HcmOvertimeController extends Controller
         $sendOvertime = in_array(SystemSetting::get('hcm_payroll', 'send_overtime_slip_email', '1'), ['1', 1, true, 'true'], true);
         $delayMinutes = (int) SystemSetting::get('hcm_payroll', 'slip_email_delay_minutes', 60);
 
-        if ($autoSend && $sendOvertime) {
+        if (config('hcm.auto_slip_email_enabled') && $autoSend && $sendOvertime) {
             $batch->load(['overtimes.employee']);
             $employeeIds = $batch->overtimes->pluck('employee_id')->filter()->unique();
             $dispatchedCount = 0;
@@ -566,7 +549,7 @@ class HcmOvertimeController extends Controller
             }
         }
 
-        return redirect()->back()->with('success', "Pencairan lembur {$batch->batch_code} berhasil disetujui & dicatat lunas oleh Keuangan.");
+        return redirect()->back()->with('success', "Pencairan lembur {$batch->batch_code} berhasil dicatat lunas.");
     }
 
     /**
@@ -574,7 +557,7 @@ class HcmOvertimeController extends Controller
      */
     public function exportBatchExcel(HcmOvertimeBatch $batch): BinaryFileResponse
     {
-        Gate::authorize('hcm.manage-overtime');
+        HcmAccess::authorizeExport('overtime');
 
         $batch->load(['overtimes.employee:id,employee_code,name,department,division']);
 

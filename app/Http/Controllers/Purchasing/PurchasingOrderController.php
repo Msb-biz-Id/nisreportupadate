@@ -3,17 +3,19 @@
 namespace App\Http\Controllers\Purchasing;
 
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Purchasing\ApprovePurchasingOrderRequest;
 use App\Http\Requests\Purchasing\StorePurchasingOrderRequest;
 use App\Http\Requests\Purchasing\UpdatePurchasingOrderRequest;
 use App\Models\Purchasing\PurchasingMasterOption;
+use App\Models\Purchasing\PurchasingMaterialStock;
 use App\Models\Purchasing\PurchasingOrder;
-use App\Models\Purchasing\PurchasingPayment;
+use App\Models\Purchasing\PurchasingOrderItem;
+use App\Models\Purchasing\PurchasingOrderReceipt;
 use App\Models\Purchasing\PurchasingVendor;
-use App\Services\ActivityLogger;
 use App\Services\Purchasing\PurchasingHrisService;
+use App\Services\Purchasing\PurchasingDashboardService;
 use App\Services\Purchasing\PurchasingOrderService;
 use App\Services\Purchasing\PurchasingPaymentService;
+use App\Services\Purchasing\PurchasingReceiptService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -32,7 +34,7 @@ class PurchasingOrderController extends Controller
     /**
      * Display listing of Purchasing Orders with multi-criteria filtering
      */
-    public function index(Request $request): Response
+    public function index(Request $request, PurchasingDashboardService $dashboard): Response
     {
         Gate::authorize('purchasing.view');
 
@@ -55,6 +57,8 @@ class PurchasingOrderController extends Controller
                 'financeApprover',
                 'settledBy',
             ])
+            ->withReceiptTotals()
+            ->withExists(['payments as has_paid_payment' => fn ($q) => $q->where('status', 'PAID')])
             ->when($search, function ($q, $s) {
                 $q->where(function ($sub) use ($s) {
                     $sub->where('po_number', 'like', "%{$s}%")
@@ -66,11 +70,7 @@ class PurchasingOrderController extends Controller
                 });
             })
             ->when($status, function ($q, $st) {
-                if ($st === 'pending_approval' || $st === 'PENDING_APPROVAL') {
-                    $q->whereIn('status', ['PENDING_PIC_CHECK', 'APPROVED_BY_PIC']);
-                } else {
-                    $q->where('status', $st);
-                }
+                $q->where('status', $st);
             })
             ->when($settlementStatus, fn ($q, $ss) => $q->where('settlement_status', $ss))
             ->when($orderType, fn ($q, $ot) => $q->where('order_type', $ot))
@@ -81,94 +81,18 @@ class PurchasingOrderController extends Controller
             ->orderByDesc('transaction_date')
             ->orderByDesc('id')
             ->paginate(min(max((int) $request->query('per_page', 15), 5), 200))
-            ->withQueryString();
+            ->withQueryString()
+            ->through(fn (PurchasingOrder $order) => $order->append(['pic_approved', 'is_editable', 'receipt_status']));
 
-        // 1. Sinkronisasi status jatuh tempo tagihan (Overdue / Due Today)
-        try {
-            $this->paymentService->checkAndUpdateDueStatuses();
-        } catch (\Throwable) {
-            // Safe fallback
-        }
+        // Status jatuh tempo disegarkan dulu supaya angka kartunya benar
+        $this->paymentService->checkAndUpdateDueStatuses();
+        $metrics = $dashboard->orderListMetrics();
 
-        // 2. Realisasi Pengeluaran Nyata (Hanya yang benar-benar lunas / selesai dibayar)
-        // A. Operasional (OPEX)
-        $realizedOpexSingle = (float) PurchasingOrder::where('order_type', 'OPEX')
-            ->whereDoesntHave('payments')
-            ->whereIn('status', ['PAID_COMPLETED', 'PURCHASE_COMPLETED'])
-            ->sum('grand_total');
-        $realizedOpexTerms = (float) PurchasingPayment::whereHas('order', fn ($q) => $q->where('order_type', 'OPEX'))
-            ->where('status', 'PAID')
-            ->sum('amount');
-        $realizedOpex = $realizedOpexSingle + $realizedOpexTerms;
-
-        // B. Aset Tetap & Inventaris (CAPEX)
-        $realizedCapexSingle = (float) PurchasingOrder::where('order_type', 'CAPEX')
-            ->whereDoesntHave('payments')
-            ->whereIn('status', ['PAID_COMPLETED', 'PURCHASE_COMPLETED'])
-            ->sum('grand_total');
-        $realizedCapexTerms = (float) PurchasingPayment::whereHas('order', fn ($q) => $q->where('order_type', 'CAPEX'))
-            ->where('status', 'PAID')
-            ->sum('amount');
-        $realizedCapex = $realizedCapexSingle + $realizedCapexTerms;
-
-        // C. Total Realisasi Belanja Gabungan (1 Ruang: Operasional & Aset)
-        $totalRealized = $realizedOpex + $realizedCapex;
-
-        // 3. Total Kewajiban Belum Terbayar (PO aktif belum lunas & sisa termin)
-        $unpaidSingle = (float) PurchasingOrder::whereDoesntHave('payments')
-            ->whereNotIn('status', ['DRAFT', 'REJECTED', 'PAID_COMPLETED', 'PURCHASE_COMPLETED'])
-            ->sum('grand_total');
-        $unpaidTerms = (float) PurchasingPayment::where('status', '!=', 'PAID')->sum('amount');
-        $totalUnpaid = $unpaidSingle + $unpaidTerms;
-
-        // 4. Tunggakan Jatuh Tempo (Overdue & Due Today)
-        $overdueAmount = (float) PurchasingPayment::whereIn('status', ['OVERDUE', 'DUE_TODAY'])->sum('amount');
-        $overdueCount = PurchasingPayment::whereIn('status', ['OVERDUE', 'DUE_TODAY'])->count();
-
-        // 5. Metrik Penyelesaian Sisa Belanja Operasional & Reminder Alert
-        $threeDaysAgo = \Carbon\Carbon::now()->subDays(3)->toDateString();
-        $pendingReceiptCount = PurchasingOrder::where('settlement_status', 'DISBURSED_PENDING_RECEIPT')->count();
-        $overdueReceiptCount = PurchasingOrder::where('settlement_status', 'DISBURSED_PENDING_RECEIPT')
-            ->whereDate('disbursed_at', '<=', $threeDaysAgo)
-            ->count();
-        $pendingRefundCount = PurchasingOrder::where('settlement_status', 'REFUND_PENDING')->count();
-        $pendingReimburseCount = PurchasingOrder::where('settlement_status', 'REIMBURSE_PENDING')->count();
-        $totalRefundAmount = (float) PurchasingOrder::where('settlement_status', 'REFUND_PENDING')->sum('remaining_amount');
-        $totalReimburseAmount = (float) abs((float) PurchasingOrder::where('settlement_status', 'REIMBURSE_PENDING')->sum('remaining_amount'));
-
-        // Rekapitulasi metrik ringkas untuk header cards
-        $metrics = [
-            'total_orders' => PurchasingOrder::count(),
-            'pending_approval' => PurchasingOrder::whereIn('status', ['PENDING_PIC_CHECK', 'APPROVED_BY_PIC'])->count(),
-            'pending_pic' => PurchasingOrder::where('status', 'PENDING_PIC_CHECK')->count(),
-            'pending_finance' => PurchasingOrder::where('status', 'APPROVED_BY_PIC')->count(),
-            'completed' => PurchasingOrder::whereIn('status', ['PURCHASE_COMPLETED', 'PAID_COMPLETED'])->count(),
-            'realized_opex' => $realizedOpex,
-            'realized_capex' => $realizedCapex,
-            'total_realized' => $totalRealized,
-            'total_unpaid' => $totalUnpaid,
-            'overdue_amount' => $overdueAmount,
-            'overdue_count' => $overdueCount,
-            // Reminder Sisa Belanja Operasional
-            'pending_receipt_count' => $pendingReceiptCount,
-            'overdue_receipt_count' => $overdueReceiptCount,
-            'pending_refund_count' => $pendingRefundCount,
-            'pending_reimburse_count' => $pendingReimburseCount,
-            'total_refund_amount' => $totalRefundAmount,
-            'total_reimburse_amount' => $totalReimburseAmount,
-            'total_unsettled_proposals' => $pendingReceiptCount + $pendingRefundCount + $pendingReimburseCount,
-        ];
-
-        // Master dropdowns
-        $statuses = PurchasingMasterOption::getOptions('purchase_status');
-        $locations = PurchasingMasterOption::getOptions('location');
         $departments = $this->hrisService->getDepartments();
 
         return Inertia::render('Purchasing/Orders/Index', [
             'orders' => $orders,
             'metrics' => $metrics,
-            'statuses' => $statuses,
-            'locations' => $locations,
             'departments' => $departments,
             'filters' => [
                 'search' => $search,
@@ -201,7 +125,6 @@ class PurchasingOrderController extends Controller
         $locations = PurchasingMasterOption::getCategoryModels('location');
         $paymentTypes = PurchasingMasterOption::getCategoryModels('payment_type');
         $hrisEmployees = $this->hrisService->getActiveEmployees();
-        $hrisReferences = $this->hrisService->getHrisReferences();
 
         return Inertia::render('Purchasing/Orders/Create', [
             'vendors' => $vendors,
@@ -211,7 +134,6 @@ class PurchasingOrderController extends Controller
             'locations' => $locations,
             'paymentTypes' => $paymentTypes,
             'hrisEmployees' => $hrisEmployees,
-            'hrisReferences' => $hrisReferences,
         ]);
     }
 
@@ -220,21 +142,26 @@ class PurchasingOrderController extends Controller
      */
     public function store(StorePurchasingOrderRequest $request): RedirectResponse
     {
-        $order = $this->orderService->createOrder(
-            $request->validated(),
-            $request->file('invoice_file'),
-            $request->user()
-        );
+        try {
+            $order = $this->orderService->createOrder(
+                $request->validated(),
+                $request->file('invoice_file'),
+                $request->user()
+            );
+        } catch (\InvalidArgumentException $e) {
+            // Mis. total termin tidak sama dengan Grand Total
+            return back()->withInput()->withErrors(['terms' => $e->getMessage()]);
+        }
 
         return redirect()
             ->route('purchasing.orders.show', $order->po_number)
-            ->with('success', "Order Pembelian {$order->po_number} berhasil dibuat.");
+            ->with('success', "Request Order {$order->po_number} berhasil dibuat.");
     }
 
     /**
      * Display detailed Purchasing Order
      */
-    public function show(PurchasingOrder $order): Response
+    public function show(Request $request, PurchasingOrder $order, PurchasingReceiptService $receipts): Response
     {
         Gate::authorize('purchasing.view');
 
@@ -251,8 +178,12 @@ class PurchasingOrderController extends Controller
             'assets',
         ]);
 
+        $order->append(['pic_approved', 'is_editable', 'receipt_status']);
+
         return Inertia::render('Purchasing/Orders/Show', [
             'order' => $order,
+            // null selama tabel penerimaan belum dibuat: kartunya disembunyikan
+            'receiving' => !PurchasingOrderReceipt::tableReady() ? null : $receipts->forOrderPage($order, $request->user()->can('purchasing.manage-orders')),
         ]);
     }
 
@@ -263,9 +194,8 @@ class PurchasingOrderController extends Controller
     {
         Gate::authorize('purchasing.manage-orders');
 
-        if (!in_array($order->status, ['DRAFT', 'PENDING_PIC_CHECK', 'REJECTED'])) {
-            abort(403, 'Order ini sudah masuk tahap approval dan tidak dapat diubah lagi.');
-        }
+        abort_unless($order->is_editable, 403, 'RO ini sudah punya catatan pembayaran, nota, atau penerimaan barang, jadi tidak dapat diubah lagi.');
+        $order->append('pic_approved');
 
         $order->load(['vendor.primaryContact', 'requester', 'items.itemCategory', 'payments']);
 
@@ -280,7 +210,6 @@ class PurchasingOrderController extends Controller
         $locations = PurchasingMasterOption::getCategoryModels('location');
         $paymentTypes = PurchasingMasterOption::getCategoryModels('payment_type');
         $hrisEmployees = $this->hrisService->getActiveEmployees();
-        $hrisReferences = $this->hrisService->getHrisReferences();
 
         return Inertia::render('Purchasing/Orders/Edit', [
             'order' => $order,
@@ -291,7 +220,6 @@ class PurchasingOrderController extends Controller
             'locations' => $locations,
             'paymentTypes' => $paymentTypes,
             'hrisEmployees' => $hrisEmployees,
-            'hrisReferences' => $hrisReferences,
         ]);
     }
 
@@ -300,16 +228,21 @@ class PurchasingOrderController extends Controller
      */
     public function update(UpdatePurchasingOrderRequest $request, PurchasingOrder $order): RedirectResponse
     {
-        $updatedOrder = $this->orderService->updateOrder(
-            $order,
-            $request->validated(),
-            $request->file('invoice_file'),
-            $request->user()
-        );
+        try {
+            $updatedOrder = $this->orderService->updateOrder(
+                $order,
+                $request->validated(),
+                $request->file('invoice_file'),
+                $request->user()
+            );
+        } catch (\InvalidArgumentException $e) {
+            // Mis. total termin tidak sama dengan Grand Total
+            return back()->withInput()->withErrors(['terms' => $e->getMessage()]);
+        }
 
         return redirect()
             ->route('purchasing.orders.show', $updatedOrder->po_number)
-            ->with('success', "Order Pembelian {$updatedOrder->po_number} berhasil diperbarui.");
+            ->with('success', "Request Order {$updatedOrder->po_number} berhasil diperbarui.");
     }
 
     /**
@@ -320,42 +253,35 @@ class PurchasingOrderController extends Controller
         Gate::authorize('purchasing.manage-orders');
 
         $poNumber = $order->po_number;
-        $order->delete();
-
-        ActivityLogger::log('delete', 'purchasing', $order, "Menghapus PO {$poNumber}");
+        if ($order->receipt_status !== 'NONE') {
+            return back()->with('error', "RO {$poNumber} sudah punya penerimaan barang. Batalkan penerimaannya dulu supaya stok material tetap benar.");
+        }
+        $this->orderService->deleteOrder($order);
 
         return redirect()
             ->route('purchasing.orders.index')
-            ->with('success', "Order Pembelian {$poNumber} berhasil dihapus.");
+            ->with('success', "Request Order {$poNumber} berhasil dihapus.");
     }
 
     /**
-     * Double Sign-Off Approval & Rejection Handler
+     * Centang / batalkan centang persetujuan PIC (persetujuannya lewat WhatsApp)
      */
-    public function approve(ApprovePurchasingOrderRequest $request, PurchasingOrder $order): RedirectResponse
+    public function picApproval(Request $request, PurchasingOrder $order): RedirectResponse
     {
-        $action = $request->input('action');
-        $notes = $request->input('notes');
+        Gate::authorize('purchasing.manage-orders');
+        $approved = (bool) $request->validate(['pic_approved' => ['required', 'boolean']])['pic_approved'];
 
-        if ($action === 'approve_pic') {
-            $this->orderService->approvePic($order, $request->user(), $notes);
-            $message = "Verifikasi teknis PIC untuk {$order->po_number} berhasil disetujui.";
-        } elseif ($action === 'approve_finance') {
-            $this->orderService->approveFinance($order, $request->user(), $notes);
-            $message = "Otorisasi anggaran Keuangan (Double Sign-Off) untuk {$order->po_number} berhasil disetujui.";
-        } elseif ($action === 'reject') {
-            $reason = $request->input('rejection_reason', 'Tanpa alasan');
-            $this->orderService->rejectOrder($order, $request->user(), $reason);
-            $message = "Order Pembelian {$order->po_number} telah ditolak.";
-        } else {
-            return back()->with('error', 'Aksi tidak valid.');
+        if (!$approved && !$order->is_editable) {
+            return back()->with('error', 'Centang PIC tidak dapat dibatalkan karena RO sudah punya catatan pembayaran, nota, atau penerimaan barang.');
         }
 
-        return back()->with('success', $message);
+        $this->orderService->setPicApproval($order, $approved, $request->user());
+
+        return back()->with('success', $approved ? 'Persetujuan PIC dicentang.' : 'Centang persetujuan PIC dibatalkan.');
     }
 
     /**
-     * Pencairan Kas Bon Pengajuan oleh Keuangan (Pilar 2)
+     * Pencatatan Kas Bon Pengajuan (Pilar 2)
      */
     public function disburse(Request $request, PurchasingOrder $order): RedirectResponse
     {
@@ -367,13 +293,17 @@ class PurchasingOrderController extends Controller
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $this->orderService->disburseFunds(
-            $order,
-            (float) $validated['disbursed_amount'],
-            $validated['disbursed_at'],
-            $request->user(),
-            $validated['notes'] ?? null
-        );
+        try {
+            $this->orderService->disburseFunds(
+                $order,
+                (float) $validated['disbursed_amount'],
+                $validated['disbursed_at'],
+                $request->user(),
+                $validated['notes'] ?? null
+            );
+        } catch (\InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         return back()->with('success', "Kas bon sebesar Rp " . number_format($validated['disbursed_amount'], 0, ',', '.') . " untuk {$order->po_number} berhasil dicatat.");
     }
@@ -388,18 +318,22 @@ class PurchasingOrderController extends Controller
         $validated = $request->validate([
             'realized_amount' => ['required', 'numeric', 'min:0'],
             'realized_at' => ['required', 'date'],
-            'invoice_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
+            'invoice_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $this->orderService->recordRealization(
-            $order,
-            (float) $validated['realized_amount'],
-            $validated['realized_at'],
-            $request->file('invoice_file'),
-            $request->user(),
-            $validated['notes'] ?? null
-        );
+        try {
+            $this->orderService->recordRealization(
+                $order,
+                (float) $validated['realized_amount'],
+                $validated['realized_at'],
+                $request->file('invoice_file'),
+                $request->user(),
+                $validated['notes'] ?? null
+            );
+        } catch (\InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         return back()->with('success', "Realisasi belanja dan bukti nota untuk {$order->po_number} berhasil dicatat.");
     }
@@ -415,11 +349,11 @@ class PurchasingOrderController extends Controller
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $this->orderService->settleRemaining(
-            $order,
-            $request->user(),
-            $validated['notes'] ?? null
-        );
+        try {
+            $this->orderService->settleRemaining($order, $request->user(), $validated['notes'] ?? null);
+        } catch (\InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         return back()->with('success', "Penyelesaian sisa dana untuk {$order->po_number} berhasil divalidasi.");
     }
@@ -429,7 +363,7 @@ class PurchasingOrderController extends Controller
      */
     public function history(Request $request): JsonResponse
     {
-        Gate::authorize('purchasing.view');
+        abort_unless(Gate::any(['purchasing.search-history', 'purchasing.manage-orders']), 403);
 
         $query = $request->query('q', '');
         $results = $this->orderService->searchPurchaseHistory($query, 15);
@@ -451,13 +385,16 @@ class PurchasingOrderController extends Controller
             ->pluck('name')
             ->toArray();
 
-        $historyOrderNames = PurchasingOrder::select('item_name')
-            ->whereNotNull('item_name')
+        // Dari baris barang, bukan judul RO yang berisi ringkasan "(+2 item lainnya)"
+        $historyOrderNames = PurchasingOrderItem::select('item_name')
             ->distinct()
             ->orderBy('item_name')
             ->pluck('item_name')
             ->toArray();
 
-        return array_values(array_unique(array_filter(array_merge($masterNames, $historyOrderNames))));
+        // Nama material khusus ikut ditawarkan agar penerimaannya langsung cocok dengan stok
+        $materialNames = PurchasingMaterialStock::orderBy('name')->pluck('name')->toArray();
+
+        return array_values(array_unique(array_filter(array_merge($materialNames, $masterNames, $historyOrderNames))));
     }
 }

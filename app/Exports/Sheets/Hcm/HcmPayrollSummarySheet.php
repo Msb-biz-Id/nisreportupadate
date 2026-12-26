@@ -53,7 +53,7 @@ class HcmPayrollSummarySheet implements FromArray, WithTitle, ShouldAutoSize, Wi
         $out[] = [''];
 
         // ===== 1. METADATA & REKAPITULASI BATCH =====
-        $out[] = ['INFORMASI BATCH & AGREGASI KEUANGAN PAYROLL', '', '', ''];
+        $out[] = ['INFORMASI BATCH & AGREGASI PAYROLL', '', '', ''];
         $this->metaStartRow = count($out) + 1;
         $out[] = ['No', 'Parameter / Komponen', 'Keterangan / Nilai', 'Satuan / Detail'];
         $out[] = [1, 'Nomor / Kode Periode', $this->payroll->period_code, 'Dokumen Sah'];
@@ -64,7 +64,7 @@ class HcmPayrollSummarySheet implements FromArray, WithTitle, ShouldAutoSize, Wi
         $out[] = [5, 'Metode Pembayaran', $this->payroll->payment_method ?: 'Transfer Massal Bank BRI', 'Kas / Bank'];
         $out[] = [6, 'Status Otorisasi Batch', $this->payroll->status ?: 'DRAFT_HCM', 'Governance'];
         $out[] = [7, 'Pengesah HCM (Level 1)', $this->payroll->hcmSigner?->name ?: 'Menunggu Otorisasi', 'Audit Data'];
-        $out[] = [8, 'Pengesah Keuangan (Level 2)', $this->payroll->financeSigner?->name ?: 'Menunggu Pencairan', 'Audit Kas'];
+        $out[] = [8, 'Pembayaran Dicatat Oleh', $this->payroll->financeSigner?->name ?: 'Belum Dibayar', 'HCM'];
         $out[] = [9, 'Total Tenaga Kerja Aktif', $totalEmployees, 'Orang'];
         $out[] = [10, 'Total Gaji Pokok / Honor', 'Rp ' . number_format($this->payroll->total_base_salary, 0, ',', '.'), 'Rupiah Bruto'];
         $out[] = [11, 'Total Tunjangan Uang Makan', 'Rp ' . number_format($this->payroll->total_meal_allowance, 0, ',', '.'), 'Rupiah Bruto'];

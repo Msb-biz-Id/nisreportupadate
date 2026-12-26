@@ -158,6 +158,15 @@ class IdealNotificationService
                     'roles' => ['admin_brand', 'admin_reseller', 'owner'],
                     'sound' => 'success-tada'
                 ],
+                // ===== Modul Purchasing (hanya di aplikasi, tanpa email/WhatsApp) =====
+                'purchasing_payment_due_today' => [
+                    'in_app' => true, 'whatsapp' => false, 'telegram' => false,
+                    'os_desktop' => true, 'roles' => ['admin_purchasing', 'owner'], 'sound' => 'warning-alert',
+                ],
+                'purchasing_payment_overdue' => [
+                    'in_app' => true, 'whatsapp' => false, 'telegram' => false,
+                    'os_desktop' => true, 'roles' => ['admin_purchasing', 'owner'], 'sound' => 'warning-alert',
+                ],
                 // ===== Modul Kepegawaian (HCM) =====
                 'hcm_probation_warning' => [
                     'in_app' => true, 'whatsapp' => true, 'telegram' => true,
@@ -177,11 +186,11 @@ class IdealNotificationService
                 ],
                 'hcm_overtime_ready_to_pay' => [
                     'in_app' => true, 'whatsapp' => true, 'telegram' => true,
-                    'os_desktop' => true, 'roles' => ['admin_keuangan'], 'sound' => 'cash-register',
+                    'os_desktop' => true, 'roles' => ['admin_hcm'], 'sound' => 'cash-register',
                 ],
                 'hcm_meal_allowance_ready_to_pay' => [
                     'in_app' => true, 'whatsapp' => true, 'telegram' => true,
-                    'os_desktop' => true, 'roles' => ['admin_keuangan'], 'sound' => 'cash-register',
+                    'os_desktop' => true, 'roles' => ['admin_hcm'], 'sound' => 'cash-register',
                 ],
                 'hcm_payout_completed' => [
                     'in_app' => true, 'whatsapp' => false, 'telegram' => false,

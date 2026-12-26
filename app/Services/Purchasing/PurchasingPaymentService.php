@@ -16,8 +16,8 @@ use Illuminate\Support\Str;
 class PurchasingPaymentService
 {
     /**
-     * Generate or update payment term installments for a PO.
-     * Enforces strict mathematical equality between sum of installments and PO Grand Total.
+     * Generate or update payment term installments for a RO.
+     * Enforces strict mathematical equality between sum of installments and RO Grand Total.
      */
     public function generateTerms(PurchasingOrder $order, array $terms, User $user): Collection
     {
@@ -34,20 +34,20 @@ class PurchasingPaymentService
             if (abs($accumulatedAmount - $grandTotal) > 0.01) {
                 throw new \InvalidArgumentException(
                     "Total akumulasi nominal termin (Rp " . number_format($accumulatedAmount, 0, ',', '.') .
-                    ") harus tepat sama dengan Grand Total PO (Rp " . number_format($grandTotal, 0, ',', '.') . ")."
+                    ") harus tepat sama dengan Grand Total RO (Rp " . number_format($grandTotal, 0, ',', '.') . ")."
                 );
             }
 
-            // Larang rekonfigurasi jika PO sudah lunas atau sudah ada pembayaran yang dicairkan
+            // Larang rekonfigurasi jika RO sudah lunas atau sudah ada pembayaran yang dicairkan
             if (in_array($order->status, ['PAID_COMPLETED', 'PURCHASE_COMPLETED'])) {
-                throw new \InvalidArgumentException("PO {$order->po_number} telah berstatus Lunas/Selesai. Jadwal pembayaran terkunci permanen.");
+                throw new \InvalidArgumentException("RO {$order->po_number} telah berstatus Lunas/Selesai. Jadwal pembayaran terkunci permanen.");
             }
 
             if ($order->payments()->where('status', 'PAID')->exists()) {
-                throw new \InvalidArgumentException("Jadwal termin PO {$order->po_number} tidak dapat diubah karena sudah ada pembayaran yang telah dicairkan/lunas.");
+                throw new \InvalidArgumentException("Jadwal termin RO {$order->po_number} tidak dapat diubah karena sudah ada pembayaran yang telah dicairkan/lunas.");
             }
 
-            // Hapus termin non-PAID yang ada sebelumnya untuk PO ini
+            // Hapus termin non-PAID yang ada sebelumnya untuk RO ini
             $order->payments()->where('status', '!=', 'PAID')->delete();
 
             $today = Carbon::today()->toDateString();
@@ -80,24 +80,35 @@ class PurchasingPaymentService
                 $createdTerms->push($payment);
             }
 
-            ActivityLogger::log('update', 'purchasing', $order, "Membuat jadwal " . count($createdTerms) . " termin cicilan untuk PO {$order->po_number}");
+            ActivityLogger::log('update', 'purchasing', $order, "Membuat jadwal " . count($createdTerms) . " termin cicilan untuk RO {$order->po_number}");
 
             return $createdTerms;
         });
     }
 
     /**
-     * Record payment clearance & upload transfer receipt by Finance.
+     * Record payment clearance & upload transfer receipt (tim Purchasing).
      */
     public function recordPayment(PurchasingPayment $payment, array $data, ?UploadedFile $receiptFile, User $user): PurchasingPayment
     {
-        return DB::transaction(function () use ($payment, $data, $receiptFile, $user) {
+        $order = $payment->order;
+        if (!$order || in_array($order->status, PurchasingOrder::VOID_STATUSES)) {
+            throw new \InvalidArgumentException('RO tagihan ini sudah dihapus, ditolak, atau dibatalkan, jadi tidak bisa dibayar.');
+        }
+        if ($payment->status === 'PAID') {
+            throw new \InvalidArgumentException("{$payment->term_name} RO {$order->po_number} sudah lunas.");
+        }
+        if ($order->disbursed_at) {
+            throw new \InvalidArgumentException("RO {$order->po_number} memakai kas bon. Selesaikan lewat Realisasi Belanja di halaman RO.");
+        }
+
+        return DB::transaction(function () use ($payment, $order, $data, $receiptFile, $user) {
             $receiptFilePath = $payment->receipt_file_path;
             if ($receiptFile && $receiptFile->isValid()) {
                 if ($payment->receipt_file_path && Storage::disk('public')->exists($payment->receipt_file_path)) {
                     Storage::disk('public')->delete($payment->receipt_file_path);
                 }
-                $receiptFilePath = $this->storeReceiptFile($receiptFile, $payment->order?->po_number ?? 'PO');
+                $receiptFilePath = $this->storeReceiptFile($receiptFile, $order->po_number);
             }
 
             $payment->update([
@@ -109,16 +120,11 @@ class PurchasingPaymentService
                 'notes' => $data['notes'] ?? $payment->notes,
             ]);
 
-            $order = $payment->order;
-            if ($order) {
-                // Cek apakah seluruh termin pada order ini sudah berstatus PAID
-                $unpaidCount = $order->payments()->where('status', '!=', 'PAID')->count();
-                if ($unpaidCount === 0) {
-                    $order->update(['status' => 'PAID_COMPLETED']);
-                }
+            if ($order->payments()->where('status', '!=', 'PAID')->doesntExist()) {
+                $order->update(['status' => 'PAID_COMPLETED']);
             }
 
-            ActivityLogger::log('approve', 'purchasing', $payment, "Pencairan dana {$payment->term_name} sebesar Rp " . number_format($payment->amount, 0, ',', '.') . " untuk PO {$payment->order?->po_number} diverifikasi oleh {$user->name}");
+            ActivityLogger::log('approve', 'purchasing', $payment, "Pencairan dana {$payment->term_name} sebesar Rp " . number_format($payment->amount, 0, ',', '.') . " untuk RO {$order->po_number} diverifikasi oleh {$user->name}");
 
             return $payment;
         });
@@ -158,7 +164,7 @@ class PurchasingPaymentService
      */
     protected function storeReceiptFile(UploadedFile $file, string $poNumber): string
     {
-        $ext = strtolower($file->getClientOriginalExtension());
+        $ext = $file->extension() ?: 'bin';
         $sanitizedPo = Str::slug($poNumber);
         $fileName = "receipt_{$sanitizedPo}_" . time() . '_' . Str::random(8) . '.' . $ext;
 

@@ -356,7 +356,8 @@ class Order extends Model
 
     public function scopeForBrand(Builder $q, string|array|null $brandId)
     {
-        if (empty($brandId) || $brandId === 'all') return $q;
+        // Array kosong = tidak punya brand (nol data); hanya null/'all' yang berarti semua brand
+        if ($brandId === null || $brandId === '' || $brandId === 'all') return $q;
         if (is_array($brandId)) {
             return empty($brandId) ? $q->whereRaw('0=1') : $q->whereIn('brand_id', $brandId);
         }

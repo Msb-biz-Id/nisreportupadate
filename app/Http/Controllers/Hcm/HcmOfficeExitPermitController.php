@@ -12,7 +12,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Storage;
 
 class HcmOfficeExitPermitController extends Controller
 {
@@ -32,7 +31,7 @@ class HcmOfficeExitPermitController extends Controller
             'notes' => ['nullable', 'string'],
             'attachment_status' => ['required', 'string', 'max:50'],
             'attachment_url' => ['nullable', 'string', 'max:500'],
-            'file_attachment' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
+            'file_attachment' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:10240'],
             'status' => ['nullable', 'string', 'max:50'],
         ]);
 
@@ -49,7 +48,7 @@ class HcmOfficeExitPermitController extends Controller
                 $fileUrl = $uploaded['url'];
             } catch (\Throwable $e) {
                 $path = $request->file('file_attachment')->store($directory, 'public');
-                $fileUrl = Storage::url($path);
+                $fileUrl = '/storage/' . $path;
             }
             $validated['attachment_status'] = 'Terlampir';
         }
@@ -94,7 +93,7 @@ class HcmOfficeExitPermitController extends Controller
             'notes' => ['nullable', 'string'],
             'attachment_status' => ['required', 'string', 'max:50'],
             'attachment_url' => ['nullable', 'string', 'max:500'],
-            'file_attachment' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
+            'file_attachment' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:10240'],
             'status' => ['required', 'string', 'max:50'],
         ]);
 
@@ -111,7 +110,7 @@ class HcmOfficeExitPermitController extends Controller
                 $fileUrl = $uploaded['url'];
             } catch (\Throwable $e) {
                 $path = $request->file('file_attachment')->store($directory, 'public');
-                $fileUrl = Storage::url($path);
+                $fileUrl = '/storage/' . $path;
             }
             $validated['attachment_status'] = 'Terlampir';
         }

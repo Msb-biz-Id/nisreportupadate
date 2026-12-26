@@ -5,6 +5,7 @@ import { createInertiaApp, router } from '@inertiajs/react';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
 import { createRoot } from 'react-dom/client';
 import { toast } from 'sonner';
+import { registerUploadGuard } from './lib/uploadGuard';
 
 // Prevent WAF/firewall blocks or server errors from displaying as full-screen modal overlays, avoiding data loss
 router.on('invalid', (event) => {
@@ -52,6 +53,7 @@ createInertiaApp({
             import.meta.glob('./Pages/**/*.jsx', { eager: false }),
         ),
     setup({ el, App, props }) {
+        registerUploadGuard(props.initialPage.props.upload_limits);
         const root = createRoot(el);
 
         root.render(<App {...props} />);

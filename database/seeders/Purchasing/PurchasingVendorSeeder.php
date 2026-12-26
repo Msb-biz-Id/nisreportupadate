@@ -22,6 +22,9 @@ class PurchasingVendorSeeder extends Seeder
                 'bank_name' => 'BCA',
                 'bank_account_no' => '8890123456',
                 'bank_account_holder' => 'PT Maju Textile Jaya',
+                'other_bank_accounts' => [
+                    ['bank_name' => 'Mandiri', 'account_no' => '1370011223344', 'account_holder' => 'PT Maju Textile Jaya'],
+                ],
                 'default_top_days' => 30,
                 'notes' => 'Supplier utama bahan kain putih dan benang jahit',
                 'contacts' => [
@@ -204,12 +207,23 @@ class PurchasingVendorSeeder extends Seeder
 
         foreach ($vendors as $vData) {
             $contacts = $vData['contacts'];
-            unset($vData['contacts']);
+            $otherAccounts = $vData['other_bank_accounts'] ?? [];
+            unset($vData['contacts'], $vData['other_bank_accounts']);
 
             $vendor = PurchasingVendor::firstOrCreate(
                 ['vendor_code' => $vData['vendor_code']],
                 array_merge($vData, ['is_active' => true])
             );
+
+            if (!empty($vData['bank_account_no'])) {
+                $vendor->bankAccounts()->firstOrCreate(
+                    ['account_no' => $vData['bank_account_no']],
+                    ['bank_name' => $vData['bank_name'], 'account_holder' => $vData['bank_account_holder'], 'is_primary' => $vendor->bankAccounts()->doesntExist()]
+                );
+            }
+            foreach ($otherAccounts as $account) {
+                $vendor->bankAccounts()->firstOrCreate(['account_no' => $account['account_no']], $account + ['is_primary' => false]);
+            }
 
             foreach ($contacts as $cData) {
                 PurchasingVendorContact::firstOrCreate(

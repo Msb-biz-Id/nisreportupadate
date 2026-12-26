@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Str;
 
@@ -128,6 +129,8 @@ class PurchasingOrder extends Model
     {
         return $this->where($field ?? 'po_number', $value)
             ->orWhere('uuid', $value)
+            // Tautan lama berawalan PO- tetap mengarah ke dokumen RO-nya
+            ->when(str_starts_with((string) $value, 'PO-'), fn ($q) => $q->orWhere('po_number', 'RO-' . substr($value, 3)))
             ->orWhere('id', is_numeric($value) ? (int) $value : 0)
             ->firstOrFail();
     }
@@ -154,9 +157,90 @@ class PurchasingOrder extends Model
         ];
     }
 
+    /** PIC sudah menyetujui (lewat WhatsApp), dicatat sebagai centang. */
+    public function getPicApprovedAttribute(): bool
+    {
+        return $this->pic_approved_at !== null || $this->status === 'APPROVED_BY_PIC';
+    }
+
+    /** Status RO yang batal: tidak dihitung sebagai belanja maupun tagihan. */
+    public const VOID_STATUSES = ['REJECTED', 'CANCELLED'];
+
+    public const COMPLETED_STATUSES = ['PAID_COMPLETED', 'PURCHASE_COMPLETED'];
+
+    public function scopeNotVoid($query)
+    {
+        return $query->whereNotIn('status', self::VOID_STATUSES);
+    }
+
+    public function getIsCompletedAttribute(): bool
+    {
+        return in_array($this->status, self::COMPLETED_STATUSES);
+    }
+
+    /** Pembayaran tempo (TOP): jatuh temponya mengikuti hari tempo supplier. */
+    public function isTempo(): bool
+    {
+        return Str::startsWith((string) $this->payment_type, ['Tempo', 'Termin']);
+    }
+
+    /** Uang yang sudah dibayar. RO lama tanpa termin dianggap lunas bila statusnya selesai. */
+    public function paidTotal(): float
+    {
+        return $this->payments->isEmpty()
+            ? ($this->is_completed ? (float) $this->grand_total : 0.0)
+            : (float) $this->payments->where('status', 'PAID')->sum('amount');
+    }
+
+    public function unpaidTotal(): float
+    {
+        return $this->payments->isEmpty()
+            ? ($this->is_completed ? 0.0 : (float) $this->grand_total)
+            : (float) $this->payments->where('status', '!=', 'PAID')->sum('amount');
+    }
+
+    /** RO masih boleh diubah selama belum ada uang keluar, nota, atau barang diterima yang dicatat. */
+    public function getIsEditableAttribute(): bool
+    {
+        return !$this->is_completed
+            && !$this->disbursed_at
+            && !$this->realized_at
+            && $this->receipt_status === 'NONE'
+            && !($this->getAttributes()['has_paid_payment'] ?? $this->payments()->where('status', 'PAID')->exists());
+    }
+
+    /** NONE, PARTIAL, atau COMPLETE. Di daftar RO jumlahnya sudah dimuat lewat scopeWithReceiptTotals. */
+    public function getReceiptStatusAttribute(): string
+    {
+        if (!PurchasingOrderReceipt::tableReady()) {
+            return 'NONE';
+        }
+        $attributes = $this->getAttributes();
+        $received = (float) (array_key_exists('received_total', $attributes) ? $attributes['received_total'] : $this->receipts()->sum('purchasing_order_receipts.quantity'));
+        if ($received <= 0) {
+            return 'NONE';
+        }
+        $ordered = (float) (array_key_exists('ordered_total', $attributes) ? $attributes['ordered_total'] : $this->items()->sum('quantity'));
+
+        return round($received, 2) >= round($ordered, 2) ? 'COMPLETE' : 'PARTIAL';
+    }
+
+    public function scopeWithReceiptTotals($query)
+    {
+        return PurchasingOrderReceipt::tableReady()
+            ? $query->withSum('items as ordered_total', 'quantity')->withSum('receipts as received_total', 'quantity')
+            : $query;
+    }
+
+    public function receipts(): HasManyThrough
+    {
+        return $this->hasManyThrough(PurchasingOrderReceipt::class, PurchasingOrderItem::class, 'order_id', 'order_item_id');
+    }
+
     public function vendor(): BelongsTo
     {
-        return $this->belongsTo(PurchasingVendor::class, 'vendor_id');
+        // Supplier yang sudah dihapus tetap tampil di RO lama
+        return $this->belongsTo(PurchasingVendor::class, 'vendor_id')->withTrashed();
     }
 
     public function requester(): BelongsTo

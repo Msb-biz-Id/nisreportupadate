@@ -49,27 +49,10 @@ class PurchasingMasterOptionController extends Controller
         // Ambil referensi HRIS untuk tab Read-Only Departemen & Divisi
         $hrisReferences = $this->hrisService->getHrisReferences();
 
-        $categoryLabels = [
-            'item_category' => 'Kategori Item Pembelian',
-            'unit' => 'Satuan Barang',
-            'location' => 'Lokasi Ruko / Gudang',
-            'vendor_type' => 'Kategori Vendor',
-            'payment_type' => 'Jenis Transaksi Pembayaran',
-            'purchase_status' => 'Status Pembelian',
-            'asset_category' => 'Kategori Aset (20 Kode Resmi)',
-            'asset_unit' => 'Satuan Aset Tetap',
-            'retirement_reason' => 'Alasan Aset Retirement',
-            'final_condition' => 'Kondisi Akhir Aset',
-            'disposal_method' => 'Metode Pelepasan Aset',
-            'ink_variant' => 'Varian Tinta & Maintenance',
-            'hris_organization' => 'Struktur HRIS (Read-Only Single Source of Truth)',
-        ];
-
         return Inertia::render('Purchasing/MasterData/Index', [
             'options' => $options,
             'activeCategory' => $activeCategory,
             'categoryCounts' => $categoryCounts,
-            'categoryLabels' => $categoryLabels,
             'hrisReferences' => $hrisReferences,
             'filters' => [
                 'search' => $search,
@@ -111,6 +94,9 @@ class PurchasingMasterOptionController extends Controller
 
         $name = $option->name;
         $category = $option->category;
+        if ($option->isUsed()) {
+            return back()->with('error', "Opsi \"{$name}\" masih dipakai di RO, aset, atau material. Nonaktifkan saja supaya data lama tetap utuh.");
+        }
         $option->delete();
 
         ActivityLogger::log('delete', 'purchasing', $option, "Menghapus opsi master {$category}: {$name}");

@@ -40,6 +40,11 @@ class SendHcmSlipEmailJob implements ShouldQueue
 
     public function handle(): void
     {
+        // Dinonaktifkan sementara (lihat Note.md): buang juga job lama yang masih di antrean
+        if (! config('hcm.auto_slip_email_enabled')) {
+            return;
+        }
+
         try {
             match ($this->type) {
                 'salary' => $this->handleSalarySlip(),

@@ -19,6 +19,7 @@ import {
     FileSpreadsheet,
     RotateCcw,
 } from 'lucide-react';
+import { useCan } from '@/lib/permissions';
 import AppLayout from '@/Layouts/AppLayout';
 import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
@@ -45,6 +46,7 @@ export default function RewardsIndex({
     employees,
     distributionStatuses,
 }) {
+    const canManage = useCan('hcm.manage-rewards');
     const [search, setSearch] = useState(filters.search || '');
     const [statusFilter, setStatusFilter] = useState(filters.status || 'all');
     const [yearFilter, setYearFilter] = useState(filters.year || 'all');
@@ -347,22 +349,22 @@ export default function RewardsIndex({
                 const item = row.original;
                 return (
                     <div className="flex items-center justify-end gap-1">
-                        <Button
+                        {canManage && (<Button
                             variant="ghost"
                             size="icon"
                             className="h-7 w-7 text-zinc-500 hover:text-blue-600"
                             onClick={() => openEditModal(item)}
                         >
                             <Edit2 className="w-3.5 h-3.5" />
-                        </Button>
-                        <Button
+                        </Button>)}
+                        {canManage && (<Button
                             variant="ghost"
                             size="icon"
                             className="h-7 w-7 text-zinc-500 hover:text-rose-600"
                             onClick={() => handleDelete(item)}
                         >
                             <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
+                        </Button>)}
                     </div>
                 );
             },
@@ -399,13 +401,13 @@ export default function RewardsIndex({
                             <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
                             <span>Export Excel</span>
                         </Button>
-                        <Button
+                        {canManage && (<Button
                             onClick={openAddModal}
                             className="bg-indigo-600 hover:bg-indigo-700 text-white gap-1.5 text-xs font-semibold shadow-xs w-full sm:w-auto"
                         >
                             <Plus className="w-4 h-4" />
                             <span>Catat Reward Baru</span>
-                        </Button>
+                        </Button>)}
                     </div>
                 </div>
 

@@ -8,6 +8,7 @@ use App\Http\Requests\Purchasing\StorePurchasingVendorRequest;
 use App\Http\Requests\Purchasing\UpdatePurchasingVendorRequest;
 use App\Models\Purchasing\PurchasingMasterOption;
 use App\Models\Purchasing\PurchasingVendor;
+use App\Models\Purchasing\PurchasingVendorBankAccount;
 use App\Models\Purchasing\PurchasingVendorContact;
 use App\Services\ActivityLogger;
 use Illuminate\Http\RedirectResponse;
@@ -27,8 +28,9 @@ class PurchasingVendorController extends Controller
         $category = $request->query('category');
         $status = $request->query('status');
 
+        $multipleBankAccounts = PurchasingVendorBankAccount::tableReady();
         $vendors = PurchasingVendor::query()
-            ->with(['contacts', 'primaryContact'])
+            ->with(['contacts', 'primaryContact', ...($multipleBankAccounts ? ['bankAccounts'] : [])])
             ->withCount(['orders', 'assets'])
             ->when($search, function ($q, $s) {
                 $q->where(function ($sub) use ($s) {
@@ -45,8 +47,11 @@ class PurchasingVendorController extends Controller
             ->when($category, fn ($q, $c) => $q->where('category', $c))
             ->when($status !== null && $status !== '', fn ($q) => $q->where('is_active', $status === 'active' || $status === '1'))
             ->orderBy('name')
-            ->paginate((int) $request->query('per_page', 15))
+            ->paginate(min(max((int) $request->query('per_page', 15), 5), 200))
             ->withQueryString();
+        if (!$multipleBankAccounts) {
+            $vendors->getCollection()->each->useLegacyBankAccount();
+        }
 
         $vendorCategories = PurchasingMasterOption::getOptions('vendor_type');
         $itemCategories = PurchasingMasterOption::getOptions('item_category');
@@ -55,6 +60,7 @@ class PurchasingVendorController extends Controller
             'vendors' => $vendors,
             'vendorCategories' => $vendorCategories,
             'itemCategories' => $itemCategories,
+            'multipleBankAccounts' => $multipleBankAccounts,
             'filters' => [
                 'search' => $search,
                 'category' => $category,
@@ -67,19 +73,26 @@ class PurchasingVendorController extends Controller
     {
         $validated = $request->validated();
         $contactsData = $validated['contacts'] ?? [];
-        unset($validated['contacts']);
+        $bankAccounts = $validated['bank_accounts'] ?? null;
+        unset($validated['contacts'], $validated['bank_accounts']);
 
         /** @var PurchasingVendor $vendor */
-        $vendor = DB::transaction(function () use ($validated, $contactsData) {
-            $vendor = PurchasingVendor::create($validated);
+        $vendor = DB::transaction(function () use ($validated, $contactsData, $bankAccounts) {
+            // Nama supplier unik: supplier terhapus dengan nama yang sama diaktifkan lagi, riwayat RO-nya ikut kembali
+            $vendor = PurchasingVendor::onlyTrashed()->firstWhere('name', $validated['name']);
+            if ($vendor) {
+                $vendor->restore();
+                $vendor->contacts()->delete();
+                $vendor->update($validated);
+            } else {
+                $vendor = PurchasingVendor::create($validated);
+            }
+            $vendor->syncBankAccounts($bankAccounts ?? []);
 
             if (!empty($contactsData)) {
-                $hasPrimary = false;
+                $primaryIndex = $this->primaryContactIndex($contactsData);
                 foreach ($contactsData as $index => $contact) {
-                    $isPrimary = !empty($contact['is_primary']) || ($index === 0 && !$hasPrimary);
-                    if ($isPrimary) {
-                        $hasPrimary = true;
-                    }
+                    $isPrimary = $index === $primaryIndex;
 
                     $vendor->contacts()->create([
                         'pic_name' => $contact['pic_name'],
@@ -104,20 +117,22 @@ class PurchasingVendorController extends Controller
     {
         $validated = $request->validated();
         $contactsData = $validated['contacts'] ?? null;
-        unset($validated['contacts']);
+        $bankAccounts = $validated['bank_accounts'] ?? null;
+        unset($validated['contacts'], $validated['bank_accounts']);
 
-        DB::transaction(function () use ($vendor, $validated, $contactsData) {
+        DB::transaction(function () use ($vendor, $validated, $contactsData, $bankAccounts) {
             $vendor->update($validated);
+
+            if ($bankAccounts !== null) {
+                $vendor->syncBankAccounts($bankAccounts);
+            }
 
             if ($contactsData !== null) {
                 $existingIds = [];
-                $hasPrimary = false;
+                $primaryIndex = $this->primaryContactIndex($contactsData);
 
                 foreach ($contactsData as $index => $contact) {
-                    $isPrimary = !empty($contact['is_primary']) || ($index === 0 && !$hasPrimary);
-                    if ($isPrimary) {
-                        $hasPrimary = true;
-                    }
+                    $isPrimary = $index === $primaryIndex;
 
                     if (!empty($contact['id'])) {
                         $c = $vendor->contacts()->find($contact['id']);
@@ -156,6 +171,18 @@ class PurchasingVendorController extends Controller
         return back()->with('success', "Informasi vendor \"{$vendor->name}\" berhasil diperbarui.");
     }
 
+    /** Tepat satu PIC utama: yang dipilih di form, atau baris pertama bila tidak ada yang dipilih. */
+    private function primaryContactIndex(array $contacts): int|string|null
+    {
+        foreach ($contacts as $index => $contact) {
+            if (!empty($contact['is_primary'])) {
+                return $index;
+            }
+        }
+
+        return array_key_first($contacts);
+    }
+
     public function destroy(PurchasingVendor $vendor): RedirectResponse
     {
         Gate::authorize('purchasing.manage-vendors');
@@ -188,6 +215,8 @@ class PurchasingVendorController extends Controller
     {
         Gate::authorize('purchasing.manage-vendors');
 
+        abort_unless($contact->vendor_id === $vendor->id, 404);
+
         $wasPrimary = $contact->is_primary;
         $name = $contact->pic_name;
         $contact->delete();
@@ -207,6 +236,8 @@ class PurchasingVendorController extends Controller
     public function setPrimaryContact(PurchasingVendor $vendor, PurchasingVendorContact $contact): RedirectResponse
     {
         Gate::authorize('purchasing.manage-vendors');
+
+        abort_unless($contact->vendor_id === $vendor->id, 404);
 
         DB::transaction(function () use ($vendor, $contact) {
             $vendor->contacts()->update(['is_primary' => false]);

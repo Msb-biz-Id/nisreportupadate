@@ -198,6 +198,9 @@ class SystemEventNotification extends Notification implements ShouldQueue
             'order_unlocked' => 'PO Berhasil Di-unlock',
             'relock_requested' => 'Permohonan Re-lock PO Diajukan',
             'order_locked' => 'PO Berhasil Di-lock',
+            // Modul Purchasing
+            'purchasing_payment_due_today' => 'Tagihan RO Jatuh Tempo Hari Ini',
+            'purchasing_payment_overdue' => 'Tagihan RO Lewat Tempo',
             // Modul Kepegawaian (HCM)
             'hcm_probation_warning' => 'Evaluasi Probation Karyawan',
             'hcm_contract_expired_warning' => 'Peringatan Berakhirnya Kontrak PKWT',
@@ -259,7 +262,7 @@ class SystemEventNotification extends Notification implements ShouldQueue
             'order_unlocked' => "Kunci PO {$noPo} ({$brandNama}) telah dibuka.",
             'relock_requested' => "Admin mengajukan permohonan re-lock untuk PO {$noPo} ({$brandNama}) dengan alasan: " . ($this->payload['reason'] ?? '-'),
             'order_locked' => "PO {$noPo} ({$brandNama}) telah dikunci kembali.",
-            default => $this->payload['body'] ?? 'Aktivitas sistem baru.',
+            default => $this->payload['body'] ?? $this->payload['message'] ?? 'Aktivitas sistem baru.',
         };
     }
 

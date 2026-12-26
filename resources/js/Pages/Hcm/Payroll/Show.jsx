@@ -1,6 +1,7 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
+import { useCan } from '@/lib/permissions';
 import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
@@ -53,6 +54,7 @@ export default function PayrollShow({
     payroll,
     groupedData = [],
 }) {
+    const canManage = useCan('hcm.manage-compensation');
     // Accordion state per departemen (default semua terbuka)
     const [openDepts, setOpenDepts] = useState(() => {
         const initial = {};
@@ -69,13 +71,13 @@ export default function PayrollShow({
         }));
     };
 
-    // Modal Double Sign-Off HCM
+    // Modal persetujuan HCM
     const [hcmModalOpen, setHcmModalOpen] = useState(false);
     const hcmForm = useForm({});
 
-    // Modal Double Sign-Off Keuangan
-    const [financeModalOpen, setFinanceModalOpen] = useState(false);
-    const financeForm = useForm({
+    // Modal catat pembayaran
+    const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+    const paymentForm = useForm({
         payment_method: payroll.payment_method || 'Transfer Bank',
         payment_proof: null,
         finance_notes: '',
@@ -91,12 +93,12 @@ export default function PayrollShow({
         });
     };
 
-    const submitFinanceSign = (e) => {
+    const submitPayment = (e) => {
         e.preventDefault();
         const key = payroll.uuid || payroll.period_code || payroll.id;
-        financeForm.post(route('hcm.payroll.sign-finance', key), {
+        paymentForm.post(route('hcm.payroll.mark-paid', key), {
             onSuccess: () => {
-                setFinanceModalOpen(false);
+                setPaymentModalOpen(false);
             },
         });
     };
@@ -139,7 +141,7 @@ export default function PayrollShow({
                                         {payroll.status === 'PAID_COMPLETED'
                                             ? 'PAID_COMPLETED (Lunas)'
                                             : payroll.status === 'APPROVED_BY_HCM'
-                                            ? 'APPROVED_BY_HCM (Menunggu Keuangan)'
+                                            ? 'APPROVED_BY_HCM (Belum Dibayar)'
                                             : 'DRAFT_HCM (Menunggu HCM)'}
                                     </Badge>
                                 </div>
@@ -150,7 +152,7 @@ export default function PayrollShow({
                         </div>
                     </div>
 
-                    {/* Tombol Aksi Ekspor & Otorisasi Double Sign-Off */}
+                    {/* Tombol Aksi Ekspor, Persetujuan & Pembayaran */}
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <a
                             href={route('hcm.payroll.export', payroll.period_code)}
@@ -171,25 +173,25 @@ export default function PayrollShow({
                         </a>
 
                         {payroll.status === 'DRAFT_HCM' && (
-                            <Button
+                            canManage && (<Button
                                 type="button"
                                 onClick={() => setHcmModalOpen(true)}
                                 className="bg-blue-600 hover:bg-blue-700 text-white font-semibold gap-1.5 h-9 text-xs shadow-xs"
                             >
                                 <ShieldCheck className="h-4 w-4" />
-                                <span>Persetujuan HCM (Double Sign-Off Level 1)</span>
-                            </Button>
+                                <span>Setujui Payroll</span>
+                            </Button>)
                         )}
 
                         {payroll.status === 'APPROVED_BY_HCM' && (
-                            <Button
+                            canManage && (<Button
                                 type="button"
-                                onClick={() => setFinanceModalOpen(true)}
+                                onClick={() => setPaymentModalOpen(true)}
                                 className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold gap-1.5 h-9 text-xs shadow-xs"
                             >
                                 <CreditCard className="h-4 w-4" />
-                                <span>Verifikasi &amp; Cairkan (Sign Keuangan Level 2)</span>
-                            </Button>
+                                <span>Catat Pembayaran</span>
+                            </Button>)
                         )}
 
                         {payroll.status === 'PAID_COMPLETED' && (
@@ -201,9 +203,9 @@ export default function PayrollShow({
                     </div>
                 </div>
 
-                {/* Status Double Sign-Off Tracker Box */}
+                {/* Status persetujuan & pembayaran */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {/* Level 1: HCM */}
+                    {/* Tahap 1: Persetujuan */}
                     <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-xs">
                         <CardContent className="p-3.5 flex items-start gap-3">
                             <div className={`p-2 rounded-lg shrink-0 ${payroll.hcm_signed_at ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/40' : 'bg-zinc-100 text-zinc-400'}`}>
@@ -211,7 +213,7 @@ export default function PayrollShow({
                             </div>
                             <div className="flex-1">
                                 <div className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wide">
-                                    Otorisasi Level 1: Persetujuan HCM
+                                    Tahap 1: Persetujuan HCM
                                 </div>
                                 <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 mt-0.5">
                                     {payroll.hcm_signed_at ? (
@@ -221,13 +223,13 @@ export default function PayrollShow({
                                     )}
                                 </div>
                                 <div className="text-[10px] text-zinc-400 mt-0.5">
-                                    {payroll.hcm_signed_at ? `Ditandatangani pada: ${new Date(payroll.hcm_signed_at).toLocaleString('id-ID')}` : 'Kunci draf penggajian sebelum diserahkan ke bagian keuangan'}
+                                    {payroll.hcm_signed_at ? `Ditandatangani pada: ${new Date(payroll.hcm_signed_at).toLocaleString('id-ID')}` : 'Kunci draf penggajian sebelum dibayarkan'}
                                 </div>
                             </div>
                         </CardContent>
                     </Card>
 
-                    {/* Level 2: Keuangan */}
+                    {/* Tahap 2: Pembayaran */}
                     <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-xs">
                         <CardContent className="p-3.5 flex items-start gap-3">
                             <div className={`p-2 rounded-lg shrink-0 ${payroll.finance_signed_at ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40' : 'bg-zinc-100 text-zinc-400'}`}>
@@ -235,18 +237,18 @@ export default function PayrollShow({
                             </div>
                             <div className="flex-1">
                                 <div className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wide">
-                                    Otorisasi Level 2: Pencairan Kas Keuangan
+                                    Tahap 2: Pembayaran oleh HCM
                                 </div>
                                 <div className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 mt-0.5">
                                     {payroll.finance_signed_at ? (
-                                        <span className="text-emerald-600 font-bold">Dicairkan oleh {payroll.finance_signer?.name || 'Finance'} ({payroll.payment_method})</span>
+                                        <span className="text-emerald-600 font-bold">Dibayar, dicatat oleh {payroll.finance_signer?.name || 'HCM'} ({payroll.payment_method})</span>
                                     ) : (
-                                        <span className="text-zinc-500">Menunggu Pencairan &amp; Bukti Transfer Keuangan</span>
+                                        <span className="text-zinc-500">Menunggu Pembayaran &amp; Bukti Transfer</span>
                                     )}
                                 </div>
                                 <div className="text-[10px] text-zinc-400 mt-0.5 flex items-center gap-2">
                                     <span>
-                                        {payroll.finance_signed_at ? `Dicairkan pada: ${new Date(payroll.finance_signed_at).toLocaleString('id-ID')}` : 'Hanya dapat dicairkan setelah Level 1 disetujui'}
+                                        {payroll.finance_signed_at ? `Dibayar pada: ${new Date(payroll.finance_signed_at).toLocaleString('id-ID')}` : 'Dicatat setelah payroll disetujui HCM'}
                                     </span>
                                     {payroll.payment_proof_url && (
                                         <a
@@ -527,16 +529,16 @@ export default function PayrollShow({
                 </div>
             </div>
 
-            {/* Modal Dialog Double Sign-Off HCM */}
+            {/* Modal persetujuan HCM */}
             <Dialog open={hcmModalOpen} onOpenChange={setHcmModalOpen}>
                 <DialogContent className="max-w-md">
                     <DialogHeader>
                         <DialogTitle className="text-base font-bold flex items-center gap-2 text-blue-600">
                             <ShieldCheck className="h-5 w-5" />
-                            <span>Persetujuan Double Sign-Off (HCM)</span>
+                            <span>Persetujuan Payroll (HCM)</span>
                         </DialogTitle>
                         <DialogDescription className="text-xs">
-                            Dengan menandatangani batch penggajian <strong>{payroll.period_code}</strong>, Anda memverifikasi bahwa rekonsiliasi kehadiran, lembur, dan potongan gaji telah sah dan siap diteruskan ke Departemen Keuangan untuk realisasi pencairan kas.
+                            Dengan menandatangani batch penggajian <strong>{payroll.period_code}</strong>, Anda memverifikasi bahwa rekonsiliasi kehadiran, lembur, dan potongan gaji telah sah dan siap dibayarkan.
                         </DialogDescription>
                     </DialogHeader>
 
@@ -575,20 +577,20 @@ export default function PayrollShow({
                 </DialogContent>
             </Dialog>
 
-            {/* Modal Dialog Double Sign-Off Keuangan */}
-            <Dialog open={financeModalOpen} onOpenChange={setFinanceModalOpen}>
+            {/* Modal catat pembayaran */}
+            <Dialog open={paymentModalOpen} onOpenChange={setPaymentModalOpen}>
                 <DialogContent className="max-w-md">
                     <DialogHeader>
                         <DialogTitle className="text-base font-bold flex items-center gap-2 text-emerald-600">
                             <CreditCard className="h-5 w-5" />
-                            <span>Verifikasi &amp; Pencairan Kas (Keuangan)</span>
+                            <span>Catat Pembayaran Payroll</span>
                         </DialogTitle>
                         <DialogDescription className="text-xs">
                             Pencairan final batch <strong>{payroll.period_code}</strong>. Tindakan ini akan mengunci seluruh data penggajian menjadi berstatus <strong>PAID_COMPLETED</strong>.
                         </DialogDescription>
                     </DialogHeader>
 
-                    <form onSubmit={submitFinanceSign} className="space-y-3.5">
+                    <form onSubmit={submitPayment} className="space-y-3.5">
                         <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-900/40 text-xs space-y-1 font-mono">
                             <div className="flex justify-between text-zinc-600 dark:text-zinc-400">
                                 <span>Nominal Pencairan:</span>
@@ -599,8 +601,8 @@ export default function PayrollShow({
                         <div>
                             <Label className="text-xs font-semibold">Metode Pembayaran *</Label>
                             <select
-                                value={financeForm.data.payment_method}
-                                onChange={(e) => financeForm.setData('payment_method', e.target.value)}
+                                value={paymentForm.data.payment_method}
+                                onChange={(e) => paymentForm.setData('payment_method', e.target.value)}
                                 className="mt-1 w-full h-9 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3 text-xs"
                                 required
                             >
@@ -614,18 +616,21 @@ export default function PayrollShow({
                             <Label className="text-xs font-semibold">Upload Bukti Transfer / Resi Pembayaran</Label>
                             <Input
                                 type="file"
-                                accept="application/pdf,image/*"
-                                onChange={(e) => financeForm.setData('payment_proof', e.target.files[0])}
+                                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                                onChange={(e) => paymentForm.setData('payment_proof', e.target.files[0] || null)}
                                 className="mt-1 text-xs"
                             />
-                            <span className="text-[10px] text-zinc-400">Format PDF, JPG, PNG (Maks 10MB)</span>
+                            {paymentForm.errors.payment_proof && (
+                                <p className="text-[11px] text-rose-500">{paymentForm.errors.payment_proof}</p>
+                            )}
+                            <span className="text-[10px] text-zinc-400">Format PDF, JPG, PNG, WebP (Maks 10MB)</span>
                         </div>
 
                         <div>
-                            <Label className="text-xs font-semibold">Catatan Keuangan (Opsional)</Label>
+                            <Label className="text-xs font-semibold">Catatan Pembayaran (Opsional)</Label>
                             <Input
-                                value={financeForm.data.finance_notes}
-                                onChange={(e) => financeForm.setData('finance_notes', e.target.value)}
+                                value={paymentForm.data.finance_notes}
+                                onChange={(e) => paymentForm.setData('finance_notes', e.target.value)}
                                 placeholder="Contoh: Transfer massal batch payroll sukses diproses via CMS BRI"
                                 className="mt-1 h-9 text-xs"
                             />
@@ -636,7 +641,7 @@ export default function PayrollShow({
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                onClick={() => setFinanceModalOpen(false)}
+                                onClick={() => setPaymentModalOpen(false)}
                                 className="text-xs"
                             >
                                 Batal
@@ -644,10 +649,10 @@ export default function PayrollShow({
                             <Button
                                 type="submit"
                                 size="sm"
-                                disabled={financeForm.processing}
+                                disabled={paymentForm.processing}
                                 className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
                             >
-                                {financeForm.processing ? 'Memproses...' : 'Cairkan & Tandatangani (Finance)'}
+                                {paymentForm.processing ? 'Memproses...' : 'Simpan & Tandai Lunas'}
                             </Button>
                         </DialogFooter>
                     </form>

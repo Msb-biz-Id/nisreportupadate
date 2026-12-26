@@ -174,7 +174,8 @@ class PurchasingMaterialStockSeeder extends Seeder
         ];
 
         foreach ($stocks as $item) {
-            $created = PurchasingMaterialStock::updateOrCreate(
+            // firstOrCreate: seed ulang tidak boleh menimpa stok yang sudah berjalan
+            $created = PurchasingMaterialStock::firstOrCreate(
                 ['code' => $item['code']],
                 [
                     'uuid' => (string) Str::uuid(),

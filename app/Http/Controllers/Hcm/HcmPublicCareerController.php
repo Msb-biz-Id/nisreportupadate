@@ -119,8 +119,8 @@ class HcmPublicCareerController extends Controller
             'available_start_date' => ['nullable', 'date'],
             'experience_summary' => ['nullable', 'string'],
             'skills' => ['nullable', 'string'],
-            'resume_file' => ['nullable', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png', 'max:5120'], // Max 5MB
-            'ktp_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
+            'resume_file' => ['nullable', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png,webp', 'max:5120'], // Max 5MB
+            'ktp_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
             'photo_file' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:3072'], // Pasfoto resmi max 3MB
             'portfolio_url' => ['nullable', 'string', 'max:255'],
         ]);

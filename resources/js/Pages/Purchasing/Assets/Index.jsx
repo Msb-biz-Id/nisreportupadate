@@ -1,24 +1,8 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Head, router } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
-import { 
-    Box, 
-    Plus, 
-    Search, 
-    Filter, 
-    Building2, 
-    Cpu, 
-    User, 
-    AlertCircle, 
-    CheckCircle2, 
-    History, 
-    AlertTriangle, 
-    Eye, 
-    ArrowRightLeft, 
-    Trash2, 
-    QrCode, 
-    RefreshCw
-} from 'lucide-react';
+import { useCan } from '@/lib/permissions';
+import { Plus, User, History, Eye, ArrowRightLeft, Trash2, RefreshCw } from 'lucide-react';
 import { DataTable, DataTableColumnHeader } from '@/Components/DataTable';
 import { formatDate, formatRupiah } from '@/lib/utils';
 import AssetDetailDrawer from './Components/AssetDetailDrawer';
@@ -32,6 +16,9 @@ export default function PurchasingAssetsIndex({
     filters = {}, 
     masterOptions = {} 
 }) {
+    const canManage = useCan('purchasing.manage-assets');
+    const canMutate = useCan('purchasing.mutate-assets');
+    const canRetire = useCan('purchasing.retire-assets');
     const [search, setSearch] = useState(filters.search || '');
     const [categoryFilter, setCategoryFilter] = useState(filters.category_code || '');
     const [deptFilter, setDeptFilter] = useState(filters.department || '');
@@ -235,20 +222,20 @@ export default function PurchasingAssetsIndex({
                         </button>
                         {asset.status !== 'RETIRED' && (
                             <>
-                                <button
+                                {canMutate && (<button
                                     onClick={() => setSelectedAssetForMutate(asset)}
                                     title="Mutasi Departemen"
                                     className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
                                 >
                                     <ArrowRightLeft className="w-4 h-4" />
-                                </button>
-                                <button
+                                </button>)}
+                                {canRetire && (<button
                                     onClick={() => setSelectedAssetForRetire(asset)}
                                     title="Pensiunkan Aset (Retire)"
                                     className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
                                 >
                                     <Trash2 className="w-4 h-4" />
-                                </button>
+                                </button>)}
                             </>
                         )}
                     </div>
@@ -281,13 +268,13 @@ export default function PurchasingAssetsIndex({
                     </div>
 
                     <div className="flex items-center gap-3">
-                        <button
+                        {canManage && (<button
                             onClick={() => setIsCreateOpen(true)}
                             className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold shadow-sm transition-all hover:shadow-indigo-500/20 active:scale-95"
                         >
                             <Plus className="w-4 h-4" />
                             Registrasi Aset Baru (Quick)
-                        </button>
+                        </button>)}
                     </div>
                 </div>
 
@@ -420,15 +407,15 @@ export default function PurchasingAssetsIndex({
             </div>
 
             {/* Drawers and Modals */}
-            <AssetDetailDrawer
+            {selectedAssetForDrawer && (<AssetDetailDrawer
                 asset={selectedAssetForDrawer}
-                isOpen={!!selectedAssetForDrawer}
+                isOpen
                 onClose={() => setSelectedAssetForDrawer(null)}
                 locations={masterOptions.locations}
                 employees={masterOptions.employees}
                 onOpenMutate={(a) => setSelectedAssetForMutate(a)}
                 onOpenRetire={(a) => setSelectedAssetForRetire(a)}
-            />
+            />)}
 
             <CreateAssetModal
                 isOpen={isCreateOpen}

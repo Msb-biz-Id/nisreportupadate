@@ -202,7 +202,7 @@
                 @if($payroll->status === 'PAID_COMPLETED')
                     <span class="status-pill status-paid">&#10003; LUNAS TERBAYAR (PAID)</span>
                 @elseif($payroll->status === 'APPROVED_BY_HCM')
-                    <span class="status-pill status-hcm">&#9679; DISETUJUI HCM (PROSES KEUANGAN)</span>
+                    <span class="status-pill status-hcm">&#9679; DISETUJUI HCM (BELUM DIBAYAR)</span>
                 @else
                     <span class="status-pill status-draft">&#9675; DRAFT HCM</span>
                 @endif
@@ -278,12 +278,12 @@
     </tbody>
 </table>
 
-{{-- DOUBLE SIGN-OFF OTORISASI --}}
+{{-- PENGESAHAN & PEMBAYARAN --}}
 <table class="double-sign-wrap">
     <tr>
         <td style="width: 50%;">
             <div class="sign-card">
-                <div style="font-size: 7.2pt; font-weight: 700; color: #475569; text-transform: uppercase;">Pengesahan HCM (Level 1)</div>
+                <div style="font-size: 7.2pt; font-weight: 700; color: #475569; text-transform: uppercase;">Pengesahan HCM</div>
                 <div class="sign-holder-box">
                     @if($payroll->hcm_signed_at && !empty($profile['signature_base64']))
                         <img src="{{ $profile['signature_base64'] }}" style="max-height: 44px; max-width: 110px; object-fit: contain;">
@@ -299,17 +299,17 @@
         </td>
         <td style="width: 50%;">
             <div class="sign-card">
-                <div style="font-size: 7.2pt; font-weight: 700; color: #475569; text-transform: uppercase;">Pencairan Kas Keuangan (Level 2)</div>
+                <div style="font-size: 7.2pt; font-weight: 700; color: #475569; text-transform: uppercase;">Dibayarkan Oleh (HCM)</div>
                 <div class="sign-holder-box">
                     @if($payroll->finance_signed_at && !empty($profile['signature_base64']))
                         <img src="{{ $profile['signature_base64'] }}" style="max-height: 44px; max-width: 110px; object-fit: contain;">
                     @endif
                 </div>
                 <div style="font-weight: 700; font-size: 8pt; border-top: 1px solid #0f172a; display: inline-block; min-width: 120px;">
-                    {{ $payroll->financeSigner?->name ?? ('Tim Keuangan ' . ($profile['company_name'] ?? '')) }}
+                    {{ $payroll->financeSigner?->name ?? ($profile['division_name'] ?? 'Divisi HCM') }}
                 </div>
                 <div style="font-size: 6.8pt; color: #64748b;">
-                    {{ $payroll->finance_signed_at ? \Carbon\Carbon::parse($payroll->finance_signed_at)->isoFormat('D MMMM Y, HH:mm') . ' WIB' : 'Menunggu Pencairan Keuangan' }}
+                    {{ $payroll->finance_signed_at ? \Carbon\Carbon::parse($payroll->finance_signed_at)->isoFormat('D MMMM Y, HH:mm') . ' WIB' : 'Menunggu Pembayaran' }}
                 </div>
             </div>
         </td>

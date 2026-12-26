@@ -16,7 +16,7 @@ class PurchasingDashboardController extends Controller
     ) {}
 
     /**
-     * Display Purchasing Dashboard with 5-Tier Color Coding Alert Center
+     * Display Purchasing Dashboard
      */
     public function index(Request $request): Response
     {
@@ -28,7 +28,6 @@ class PurchasingDashboardController extends Controller
             'metrics' => $data['metrics'],
             'urgentActions' => $data['urgent_actions'] ?? [],
             'upcomingMonitoring' => $data['upcoming_monitoring'] ?? [],
-            'alerts' => $data['alerts'] ?? [],
             'upcomingPayments' => $data['upcoming_payments'] ?? [],
         ]);
     }

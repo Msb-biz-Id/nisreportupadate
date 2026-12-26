@@ -1,6 +1,7 @@
+import { toDateInput } from '@/lib/utils';
 import React from 'react';
 import { useForm } from '@inertiajs/react';
-import { X, AlertTriangle, FileText, DollarSign, Save } from 'lucide-react';
+import { X, AlertTriangle, Save } from 'lucide-react';
 
 export default function RetireAssetModal({ 
     asset, 
@@ -13,7 +14,7 @@ export default function RetireAssetModal({
     if (!isOpen || !asset) return null;
 
     const form = useForm({
-        retired_at: new Date().toISOString().split('T')[0],
+        retired_at: toDateInput(),
         retirement_reason: '',
         final_condition: '',
         disposal_method: '',
@@ -57,7 +58,7 @@ export default function RetireAssetModal({
                     <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 rounded-xl text-xs text-rose-800 dark:text-rose-300">
                         <p className="font-semibold">Konfirmasi Pelepasan Aset</p>
                         <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-0.5">
-                            Aset ini akan berstatus non-aktif (RETIRED) dan dikeluarkan dari aset aktif operasional NIS Group. Nilai buku sisa akan dicatat untuk rekonsiliasi Keuangan.
+                            Aset ini akan berstatus non-aktif (RETIRED) dan dikeluarkan dari aset aktif operasional NIS Group. Nilai buku sisa akan dicatat.
                         </p>
                     </div>
 
@@ -173,7 +174,7 @@ export default function RetireAssetModal({
                         </label>
                         <input
                             type="file"
-                            accept=".pdf,.jpg,.jpeg,.png"
+                            accept=".pdf,.jpg,.jpeg,.png,.webp"
                             onChange={(e) => form.setData('handover_document', e.target.files[0])}
                             className="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 dark:file:bg-slate-800 dark:file:text-slate-300"
                         />

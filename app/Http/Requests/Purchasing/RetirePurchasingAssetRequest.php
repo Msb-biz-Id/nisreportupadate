@@ -8,11 +8,7 @@ class RetirePurchasingAssetRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        $user = $this->user();
-        return $user?->can('purchasing.retire-assets') 
-            || $user?->can('purchasing.approve-finance') 
-            || $user?->hasRole(['admin_purchasing', 'admin_keuangan', 'superadmin']) 
-            ?? false;
+        return $this->user()?->can('purchasing.retire-assets') ?? false;
     }
 
     public function rules(): array
@@ -24,7 +20,7 @@ class RetirePurchasingAssetRequest extends FormRequest
             'disposal_method' => ['required', 'string', 'max:150'],
             'book_value' => ['nullable', 'numeric', 'min:0'],
             'disposal_price' => ['nullable', 'numeric', 'min:0'],
-            'handover_document' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
+            'handover_document' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ];
     }

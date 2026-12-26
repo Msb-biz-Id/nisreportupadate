@@ -5,7 +5,6 @@ import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/Components/ui/select';
-import { Layers, Palette, FileText, Droplets } from 'lucide-react';
 import { toast } from 'sonner';
 
 export default function CreateStockModal({ 
@@ -16,7 +15,7 @@ export default function CreateStockModal({
 }) {
     const isEdit = !!editingStock;
 
-    const { data, setData, post, put, processing, reset, errors } = useForm({
+    const { data, setData, post, put, processing, reset } = useForm({
         material_type: activeTab,
         name: '',
         unit: 'Roll',

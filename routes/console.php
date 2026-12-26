@@ -73,6 +73,9 @@ Schedule::command('invoice:audit-sync --fix --clean-orphans')
     ->withoutOverlapping()
     ->appendOutputTo(storage_path('logs/invoice-sync.log'));
 
+// Modul Purchasing: tagihan RO jatuh tempo & lewat tempo (notifikasi di aplikasi saja)
+Schedule::command('purchasing:check-due-payments')->dailyAt('08:00');
+
 // Modul HCM: alert harian (probation H-7, kontrak H-60/H-30, mangkir 08:30 WIB)
 Schedule::command('hcm:daily-alerts')->dailyAt('08:30');
 

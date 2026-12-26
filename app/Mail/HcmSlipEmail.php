@@ -70,7 +70,7 @@ class HcmSlipEmail extends Mailable
                         Halo, Sdr/i <strong>" . e($this->employee->name) . "</strong> (" . e($this->employee->employee_code) . "),
                     </p>
                     <p>
-                        Bersama email ini kami sampaikan dokumen digital resmi <strong>{$this->slipTitle}</strong> Anda untuk periode <strong>{$this->periodTitle}</strong> yang telah melalui proses double sign-off pengesahan Divisi HCM dan otorisasi Divisi Keuangan.
+                        Bersama email ini kami sampaikan dokumen digital resmi <strong>{$this->slipTitle}</strong> Anda untuk periode <strong>{$this->periodTitle}</strong> yang telah melalui proses pengesahan Divisi HCM.
                     </p>
 
                     <!-- KARTU RINGKASAN PENERIMAAN -->
@@ -89,7 +89,7 @@ class HcmSlipEmail extends Mailable
                     <!-- PEMBERITAHUAN SETOR BANK BRI -->
                     <div style='background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 14px 16px; margin: 16px 0; font-size: 13px; color: #166534;'>
                         <strong>Pemberitahuan Rekening Bank BRI:</strong><br>
-                        Otorisasi keuangan telah selesai dan tim keuangan telah menjadwalkan/melakukan penyetoran dana ke pihak Bank BRI. Mohon periksa saldo rekening Bank BRI Anda secara berkala sesuai dengan jadwal kliring perbankan.
+                        Pembayaran telah disahkan dan dana telah dijadwalkan/disetorkan ke pihak Bank BRI. Mohon periksa saldo rekening Bank BRI Anda secara berkala sesuai dengan jadwal kliring perbankan.
                     </div>
 
                     <p style='font-size: 13px; color: #64748b;'>

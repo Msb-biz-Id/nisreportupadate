@@ -88,8 +88,9 @@ class PurchasingPayment extends Model
         return $this->belongsTo(PurchasingOrder::class, 'order_id');
     }
 
-    public function verifier(): BelongsTo
+    /** Tagihan yang masih harus dibayar: RO-nya tidak dihapus, ditolak, atau dibatalkan. */
+    public function scopeUnpaid($query)
     {
-        return $this->belongsTo(\App\Models\User::class, 'verified_by');
+        return $query->where('status', '!=', 'PAID')->whereHas('order', fn ($q) => $q->notVoid());
     }
 }

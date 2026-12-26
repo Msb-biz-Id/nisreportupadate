@@ -136,18 +136,16 @@ export default function LetterIndex({ auth, letters, filters, metrics, letterTyp
     const handleSubmit = (e) => {
         e.preventDefault();
         if (editingLetter) {
+            form.transform((data) => ({ ...data, _method: 'put' }));
             form.post(route('hcm.letters.update', editingLetter.agenda_number || editingLetter.id), {
                 forceFormData: true,
-                data: {
-                    ...form.data,
-                    _method: 'PUT',
-                },
                 onSuccess: () => {
                     setIsCreateOpen(false);
                     setEditingLetter(null);
                 },
             });
         } else {
+            form.transform((data) => data);
             form.post(route('hcm.letters.store'), {
                 forceFormData: true,
                 onSuccess: () => {
@@ -640,7 +638,7 @@ export default function LetterIndex({ auth, letters, filters, metrics, letterTyp
                             </Label>
                             <Input
                                 type="file"
-                                accept=".pdf,.png,.jpg,.jpeg,.doc,.docx"
+                                accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx"
                                 onChange={(e) => {
                                     if (e.target.files && e.target.files[0]) {
                                         form.setData('file_upload', e.target.files[0]);

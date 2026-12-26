@@ -157,7 +157,7 @@
     </tfoot>
 </table>
 
-{{-- 4. TIGA BLOK TANDA TANGAN RESMI (PEMBUAT, KEPALA HCM, KEUANGAN) --}}
+{{-- 4. TIGA BLOK TANDA TANGAN RESMI (PEMBUAT, KEPALA HCM, PEMBAYARAN) --}}
 @php
     $makerName = $batch->creator?->name ?? 'Admin Presensi HCM';
     $hcmName = $batch->hcmSigner?->name ?? $profile['signer_name'];
@@ -165,7 +165,7 @@
     $hcmNik  = $profile['signer_nik'];
     $showHcmSig = $profile['show_signature_on_pdf'] && !empty($profile['signature_base64']);
     $showStamp  = $profile['show_stamp_on_pdf'] && !empty($profile['stamp_base64']);
-    $finName = $batch->financeSigner?->name ?? 'Admin Keuangan';
+    $finName = $batch->financeSigner?->name ?? ($profile['division_name'] ?? 'Divisi HCM');
 @endphp
 
 <table class="sign-tri-wrap">
@@ -201,22 +201,22 @@
             </div>
         </td>
 
-        {{-- KOLOM 3: DISETUJUI & DIBAYAR KEUANGAN --}}
+        {{-- KOLOM 3: DIBAYARKAN OLEH HCM --}}
         <td class="sign-tri-cell">
             <div class="sign-tri-card">
-                <div class="sign-tri-title">Disetujui & Dibayar (Keuangan)</div>
-                <div style="font-size: 6.8pt; color: #64748b;">Finance & Treasury Operations</div>
+                <div class="sign-tri-title">Dibayarkan Oleh (HCM)</div>
+                <div style="font-size: 6.8pt; color: #64748b;">{{ $profile['division_name'] }}</div>
                 
                 <div class="sign-tri-holder">
                     @if($batch->status === 'PAID_COMPLETED')
                     <div style="padding-top: 15px; font-weight: 700; color: #15803d; font-size: 8.5pt;">
-                        &#10003; DIVERIFIKASI & CAIR
+                        &#10003; TERBAYAR LUNAS
                     </div>
                     @endif
                 </div>
 
                 <div class="sign-tri-name">{{ $finName ?: '( ______________________ )' }}</div>
-                <div class="sign-tri-role">Bagian Administrasi Keuangan & Kasir</div>
+                <div class="sign-tri-role">Petugas Pembayaran HCM</div>
             </div>
         </td>
     </tr>

@@ -263,7 +263,7 @@ function buildMenu(user, reportsList = []) {
     if (opsItems.length) sections.push({ title: 'Operasional', items: opsItems });
 
     // Seksi Kepegawaian (HCM)
-    const canAccessHcm = user?.is_superadmin || hasPermission(user, 'hcm.view') || user?.roles?.includes('admin_hcm') || user?.roles?.includes('staff_hcm');
+    const canAccessHcm = user?.is_superadmin || hasPermission(user, 'hcm.view');
     if (canAccessHcm) {
         const hcmItems = [];
 
@@ -276,7 +276,7 @@ function buildMenu(user, reportsList = []) {
         });
 
         // Karyawan & Magang
-        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-employees') || user?.roles?.includes('admin_hcm') || user?.roles?.includes('staff_hcm')) {
+        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-employees')) {
             hcmItems.push({
                 name: 'Karyawan & Magang',
                 href: route('hcm.employees.index'),
@@ -286,7 +286,7 @@ function buildMenu(user, reportsList = []) {
         }
 
         // Kontrak & PKWT (Menu Terpisah)
-        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-contracts') || user?.roles?.includes('admin_hcm') || user?.roles?.includes('staff_hcm')) {
+        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-contracts')) {
             hcmItems.push({
                 name: 'Kontrak & PKWT',
                 href: route('hcm.contracts.index'),
@@ -296,7 +296,7 @@ function buildMenu(user, reportsList = []) {
         }
 
         // Kompensasi & Gaji (Menu Terpisah)
-        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-compensation') || user?.roles?.includes('admin_hcm')) {
+        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-compensation') || hasPermission(user, 'hcm.view-compensation')) {
             hcmItems.push({
                 name: 'Kompensasi & Gaji',
                 href: route('hcm.compensations.index'),
@@ -318,7 +318,7 @@ function buildMenu(user, reportsList = []) {
         }
 
         // Presensi Harian (Matriks Absensi)
-        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-attendance') || user?.roles?.includes('admin_hcm') || user?.roles?.includes('staff_hcm')) {
+        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-attendance') || hasPermission(user, 'hcm.view-attendance')) {
             hcmItems.push({
                 name: 'Presensi Harian',
                 href: route('hcm.attendance.index'),
@@ -331,6 +331,8 @@ function buildMenu(user, reportsList = []) {
                 icon: CalendarDays,
                 active: route().current('hcm.leaves.*'),
             });
+        }
+        if (hasPermission(user, 'hcm.manage-overtime') || hasPermission(user, 'hcm.view-overtime')) {
             hcmItems.push({
                 name: 'Lembur Mingguan',
                 href: route('hcm.overtime.index'),
@@ -340,7 +342,7 @@ function buildMenu(user, reportsList = []) {
         }
 
         // Uang Makan Bulanan & Reward
-        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-meal-allowance') || user?.roles?.includes('admin_hcm') || user?.roles?.includes('admin_keuangan')) {
+        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-meal-allowance') || hasPermission(user, 'hcm.view-meal-allowance')) {
             hcmItems.push({
                 name: 'Uang Makan',
                 href: route('hcm.meal-allowance.index'),
@@ -348,7 +350,7 @@ function buildMenu(user, reportsList = []) {
                 active: route().current('hcm.meal-allowance.*'),
             });
         }
-        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-rewards') || user?.roles?.includes('admin_hcm') || user?.roles?.includes('staff_hcm')) {
+        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-rewards') || hasPermission(user, 'hcm.view-rewards')) {
             hcmItems.push({
                 name: 'Reward & Apresiasi',
                 href: route('hcm.rewards.index'),
@@ -358,7 +360,7 @@ function buildMenu(user, reportsList = []) {
         }
 
         // Kalender & Event Perusahaan
-        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-events') || user?.roles?.includes('admin_hcm') || user?.roles?.includes('staff_hcm')) {
+        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-events')) {
             hcmItems.push({
                 name: 'Kalender & Event',
                 href: route('hcm.events.index'),
@@ -368,7 +370,7 @@ function buildMenu(user, reportsList = []) {
         }
 
         // Modul Rekrutmen & Lowongan Kerja (Dropdown)
-        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-recruitment') || user?.roles?.includes('admin_hcm') || user?.roles?.includes('staff_hcm')) {
+        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-recruitment')) {
             hcmItems.push({
                 name: 'Rekrutmen & Loker',
                 icon: UserPlus,
@@ -398,7 +400,7 @@ function buildMenu(user, reportsList = []) {
         }
 
         // Modul Dokumen & Persuratan Terpadu (Dropdown)
-        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-documents') || hasPermission(user, 'hcm.manage-agenda') || user?.roles?.includes('admin_hcm') || user?.roles?.includes('staff_hcm')) {
+        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-documents') || hasPermission(user, 'hcm.manage-agenda')) {
             hcmItems.push({
                 name: 'Dokumen & Persuratan',
                 icon: FolderCheck,
@@ -428,7 +430,7 @@ function buildMenu(user, reportsList = []) {
         }
 
         // Master Data (Tab Menu Vertikal)
-        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-master') || user?.roles?.includes('admin_hcm')) {
+        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-master')) {
             hcmItems.push({
                 name: 'Master Data',
                 href: route('hcm.master-data.index'),
@@ -438,7 +440,7 @@ function buildMenu(user, reportsList = []) {
         }
 
         // Pengaturan HCM (Profil Instansi, Kop Surat, Lembur & Uang Makan)
-        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-settings') || user?.roles?.includes('admin_hcm')) {
+        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-settings')) {
             hcmItems.push({
                 name: 'Pengaturan HCM',
                 href: route('hcm.settings.index'),
@@ -453,7 +455,7 @@ function buildMenu(user, reportsList = []) {
     }
 
     // Seksi Purchasing & Asset Management (Isolated)
-    const canAccessPurchasing = user?.is_superadmin || hasPermission(user, 'purchasing.view') || user?.roles?.includes('admin_purchasing') || user?.roles?.includes('staff_purchasing');
+    const canAccessPurchasing = user?.is_superadmin || hasPermission(user, 'purchasing.view');
     if (canAccessPurchasing) {
         const purchasingItems = [];
 
@@ -467,14 +469,14 @@ function buildMenu(user, reportsList = []) {
 
         // Pembelian Operasional & Pengadaan (Fase 2)
         purchasingItems.push({
-            name: 'Pembelian (PO)',
+            name: 'Pembelian (RO)',
             href: route('purchasing.orders.index'),
             icon: ShoppingBag,
             active: route().current('purchasing.orders.*'),
         });
 
         // Manajemen Aset Tetap & Inventaris (Fase 4)
-        if (user?.is_superadmin || hasPermission(user, 'purchasing.manage-assets') || user?.roles?.includes('admin_purchasing') || user?.roles?.includes('staff_purchasing')) {
+        if (user?.is_superadmin || hasPermission(user, 'purchasing.view')) {
             purchasingItems.push({
                 name: 'Aset Tetap & Inventaris',
                 href: route('purchasing.assets.index'),
@@ -484,7 +486,7 @@ function buildMenu(user, reportsList = []) {
         }
 
         // Inventaris Material Khusus: Kain Putih, Kain Warna, Kertas, Tinta (Fase 5)
-        if (user?.is_superadmin || hasPermission(user, 'purchasing.manage-materials') || user?.roles?.includes('admin_purchasing') || user?.roles?.includes('staff_purchasing')) {
+        if (user?.is_superadmin || hasPermission(user, 'purchasing.view')) {
             purchasingItems.push({
                 name: 'Stok Material Khusus',
                 href: route('purchasing.materials.index'),
@@ -494,7 +496,7 @@ function buildMenu(user, reportsList = []) {
         }
 
         // Direktori Supplier / Vendor (Fase 1)
-        if (user?.is_superadmin || hasPermission(user, 'purchasing.manage-vendors') || user?.roles?.includes('admin_purchasing') || user?.roles?.includes('staff_purchasing')) {
+        if (user?.is_superadmin || hasPermission(user, 'purchasing.view')) {
             purchasingItems.push({
                 name: 'Direktori Supplier',
                 href: route('purchasing.vendors.index'),
@@ -504,7 +506,7 @@ function buildMenu(user, reportsList = []) {
         }
 
         // Laporan Performa Pengadaan & Rekapitulasi Biaya Divisi (Fase 5)
-        if (user?.is_superadmin || hasPermission(user, 'purchasing.export-reports') || user?.roles?.includes('admin_purchasing') || user?.roles?.includes('staff_purchasing')) {
+        if (user?.is_superadmin || hasPermission(user, 'purchasing.view')) {
             purchasingItems.push({
                 name: 'Laporan Pengadaan',
                 href: route('purchasing.reports.index'),
@@ -514,7 +516,7 @@ function buildMenu(user, reportsList = []) {
         }
 
         // Master Data Dinamis & Kode (Fase 1)
-        if (user?.is_superadmin || hasPermission(user, 'purchasing.manage-master') || user?.roles?.includes('admin_purchasing')) {
+        if (user?.is_superadmin || hasPermission(user, 'purchasing.manage-master')) {
             purchasingItems.push({
                 name: 'Master Data & Kode',
                 href: route('purchasing.master-data.index'),

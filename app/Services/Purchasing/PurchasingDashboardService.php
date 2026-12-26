@@ -11,7 +11,7 @@ use Carbon\Carbon;
 class PurchasingDashboardService
 {
     /**
-     * Gather comprehensive dashboard metrics and 5-Tier Color Coding alerts.
+     * Data dashboard Purchasing: KPI, tindakan mendesak, dan jadwal mendatang.
      */
     public function getDashboardData(): array
     {
@@ -23,43 +23,20 @@ class PurchasingDashboardService
         $endOfMonth = $today->copy()->endOfMonth();
 
         // 1. KPI Metrik Finansial Nyata (Hanya yang benar-benar selesai / lunas)
-        $monthlyOpexSingle = (float) PurchasingOrder::where('order_type', 'OPEX')
-            ->whereDoesntHave('payments')
-            ->whereIn('status', ['PURCHASE_COMPLETED', 'PAID_COMPLETED'])
-            ->whereBetween('transaction_date', [$startOfMonth, $endOfMonth])
-            ->sum('grand_total');
-        $monthlyOpexTerms = (float) PurchasingPayment::whereHas('order', fn ($q) => $q->where('order_type', 'OPEX'))
-            ->where('status', 'PAID')
-            ->whereBetween('paid_at', [$startOfMonth, $endOfMonth])
-            ->sum('amount');
-        $monthlyOpex = $monthlyOpexSingle + $monthlyOpexTerms;
-
-        $monthlyCapexSingle = (float) PurchasingOrder::where('order_type', 'CAPEX')
-            ->whereDoesntHave('payments')
-            ->whereIn('status', ['PURCHASE_COMPLETED', 'PAID_COMPLETED'])
-            ->whereBetween('transaction_date', [$startOfMonth, $endOfMonth])
-            ->sum('grand_total');
-        $monthlyCapexTerms = (float) PurchasingPayment::whereHas('order', fn ($q) => $q->where('order_type', 'CAPEX'))
-            ->where('status', 'PAID')
-            ->whereBetween('paid_at', [$startOfMonth, $endOfMonth])
-            ->sum('amount');
-        $monthlyCapex = $monthlyCapexSingle + $monthlyCapexTerms;
-
-        $unpaidTopAmount = (float) PurchasingPayment::where('status', '!=', 'PAID')
-            ->sum('amount');
+        $spending = $this->realizedSpending($startOfMonth, $endOfMonth);
+        $bills = $this->billMetrics();
 
         $paidThisMonth = (float) PurchasingPayment::where('status', 'PAID')
+            ->whereHas('order')
             ->whereBetween('paid_at', [$startOfMonth, $endOfMonth])
             ->sum('amount');
 
-        $pendingPicCount = PurchasingOrder::where('status', 'PENDING_PIC_CHECK')->count();
-        $pendingFinanceCount = PurchasingOrder::where('status', 'APPROVED_BY_PIC')->count();
-        $dueTodayCount = PurchasingPayment::where('status', 'DUE_TODAY')->count();
-        $overdueCount = PurchasingPayment::where('status', 'OVERDUE')->count();
+        $statusCounts = PurchasingOrder::toBase()->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
 
         // 2. KELOMPOK 1: URGENT & ACTION NEEDED (Butuh Tindakan Immediate)
         // A. Pending Pembayaran & Tagihan (TOP Jatuh Tempo Hari Ini)
         $dueTodayList = PurchasingPayment::with(['order.vendor.primaryContact'])
+            ->unpaid()
             ->where('status', 'DUE_TODAY')
             ->orderBy('due_date')
             ->limit(10)
@@ -73,8 +50,8 @@ class PurchasingDashboardService
                     'term_name' => $p->term_name,
                     'amount' => (float) $p->amount,
                     'due_date' => $p->due_date?->format('Y-m-d'),
-                    'vendor_name' => $p->order?->vendor?->name ?? 'Vendor Langsung',
-                    'vendor_phone' => $p->order?->vendor?->primaryContact?->phone ?? $p->order?->vendor?->phone,
+                    'vendor_name' => $p->order?->vendor?->name ?? $p->order?->vendor_name_manual ?? 'Vendor Langsung',
+                    'vendor_phone' => $p->order?->vendor?->primaryContact?->phone,
                     'action_label' => 'Lihat Detail',
                     'target_url' => route('purchasing.orders.show', $p->order?->po_number ?? ''),
                 ];
@@ -82,12 +59,13 @@ class PurchasingDashboardService
 
         // B. Tagihan Terlambat (Overdue Payments)
         $overdueList = PurchasingPayment::with(['order.vendor.primaryContact'])
+            ->unpaid()
             ->where('status', 'OVERDUE')
             ->orderBy('due_date')
             ->limit(10)
             ->get()
             ->map(function ($p) use ($today) {
-                $daysLate = (int) $today->diffInDays($p->due_date);
+                $daysLate = (int) $p->due_date->diffInDays($today);
                 return [
                     'id' => $p->id,
                     'uuid' => $p->uuid,
@@ -98,8 +76,8 @@ class PurchasingDashboardService
                     'amount' => (float) $p->amount,
                     'days_late' => $daysLate,
                     'due_date' => $p->due_date?->format('Y-m-d'),
-                    'vendor_name' => $p->order?->vendor?->name ?? 'Vendor Langsung',
-                    'vendor_phone' => $p->order?->vendor?->primaryContact?->phone ?? $p->order?->vendor?->phone,
+                    'vendor_name' => $p->order?->vendor?->name ?? $p->order?->vendor_name_manual ?? 'Vendor Langsung',
+                    'vendor_phone' => $p->order?->vendor?->primaryContact?->phone,
                     'badge' => 'Perlu Segera Dilunasi',
                     'action_label' => 'Lihat Detail',
                     'target_url' => route('purchasing.orders.show', $p->order?->po_number ?? ''),
@@ -107,13 +85,13 @@ class PurchasingDashboardService
             });
 
         // C. Pending Approvals (Menunggu Persetujuan)
-        $pendingApprovals = PurchasingOrder::whereIn('status', ['PENDING_PIC_CHECK', 'APPROVED_BY_PIC'])
+        $pendingApprovals = PurchasingOrder::where('status', 'PENDING_PIC_CHECK')
             ->with(['vendor.primaryContact', 'requester'])
             ->orderByDesc('transaction_date')
             ->limit(10)
             ->get()
             ->map(function ($o) {
-                $stageLabel = $o->status === 'PENDING_PIC_CHECK' ? 'Verifikasi PIC' : 'Otorisasi Keuangan';
+                $stageLabel = 'Belum dicentang PIC';
                 return [
                     'id' => $o->id,
                     'po_number' => $o->po_number,
@@ -157,7 +135,7 @@ class PurchasingDashboardService
                     $badgeColor = 'rose';
                     $type = 'Klaim Reimburse';
                     $remainingText = 'Rp ' . number_format(abs((float) $o->remaining_amount), 0, ',', '.');
-                    $alertMessage = 'Staf menalangi kekurangan, menunggu pencairan reimburse dari Keuangan';
+                    $alertMessage = 'Staf menalangi kekurangan, menunggu penyelesaian reimburse';
                 }
 
                 return [
@@ -218,7 +196,8 @@ class PurchasingDashboardService
                 ->orWhere('specification', 'like', '%lisensi%')
                 ->orWhereHas('vendor', fn ($vq) => $vq->where('category', 'Langganan Digital / Software'));
         })
-            ->whereNotIn('status', ['REJECTED', 'DRAFT'])
+            ->notVoid()
+            ->with('vendor:id,name')
             ->orderBy('transaction_date', 'desc')
             ->limit(10)
             ->get()
@@ -270,7 +249,7 @@ class PurchasingDashboardService
 
         // 4. Upcoming TOP Payments List (10 data terdekat)
         $upcomingPayments = PurchasingPayment::with(['order.vendor.primaryContact'])
-            ->where('status', '!=', 'PAID')
+            ->unpaid()
             ->orderBy('due_date')
             ->limit(10)
             ->get()
@@ -278,8 +257,8 @@ class PurchasingDashboardService
                 return [
                     'uuid' => $p->uuid,
                     'po_number' => $p->order?->po_number,
-                    'vendor_name' => $p->order?->vendor?->name ?? 'Vendor Langsung',
-                    'vendor_phone' => $p->order?->vendor?->primaryContact?->phone ?? $p->order?->vendor?->phone,
+                    'vendor_name' => $p->order?->vendor?->name ?? $p->order?->vendor_name_manual ?? 'Vendor Langsung',
+                    'vendor_phone' => $p->order?->vendor?->primaryContact?->phone,
                     'term_name' => $p->term_name,
                     'term_step' => $p->term_step,
                     'amount' => (float) $p->amount,
@@ -290,15 +269,14 @@ class PurchasingDashboardService
 
         return [
             'metrics' => [
-                'monthly_opex' => $monthlyOpex,
-                'monthly_capex' => $monthlyCapex,
-                'unpaid_top_amount' => $unpaidTopAmount,
+                'monthly_opex' => $spending['OPEX'],
+                'monthly_capex' => $spending['CAPEX'],
+                'unpaid_top_amount' => $bills['unpaid'],
                 'paid_this_month' => $paidThisMonth,
-                'pending_pic_count' => $pendingPicCount,
-                'pending_finance_count' => $pendingFinanceCount,
-                'due_today_count' => $dueTodayCount,
-                'overdue_count' => $overdueCount,
-                'unsettled_proposals_count' => $unsettledProposals->count(),
+                'pending_pic_count' => $statusCounts['PENDING_PIC_CHECK'] ?? 0,
+                'approved_count' => $statusCounts['APPROVED_BY_PIC'] ?? 0,
+                'due_today_count' => $bills['due_today_count'],
+                'overdue_count' => $bills['overdue_count'],
             ],
             // 2 Kelompok Utama Dashboard Sesuai Alur Bisnis
             'urgent_actions' => [
@@ -312,14 +290,79 @@ class PurchasingDashboardService
                 'subscriptions' => $subscriptions,
                 'critical_stocks' => $criticalStocks,
             ],
-            'alerts' => [
-                'red' => $dueTodayList->concat($overdueList)->concat($criticalStocks),
-                'amber' => $warrantyExpiring->concat($subscriptions),
-                'blue' => [],
-                'green' => [],
-                'grey' => [],
-            ],
             'upcoming_payments' => $upcomingPayments,
+        ];
+    }
+
+    /** Uang yang benar-benar keluar per tipe RO. RO lama tanpa termin dihitung dari Grand Total saat selesai. */
+    private function realizedSpending(?Carbon $from = null, ?Carbon $to = null): array
+    {
+        $paid = PurchasingPayment::query()->toBase()
+            ->join('purchasing_orders as o', 'o.id', '=', 'purchasing_payments.order_id')
+            ->whereNull('o.deleted_at')
+            ->where('purchasing_payments.status', 'PAID')
+            ->when($from, fn ($q) => $q->whereBetween('purchasing_payments.paid_at', [$from, $to]))
+            ->groupBy('o.order_type')
+            ->selectRaw('o.order_type, sum(purchasing_payments.amount) as total')
+            ->pluck('total', 'order_type');
+        $withoutTerms = PurchasingOrder::whereDoesntHave('payments')
+            ->whereIn('status', PurchasingOrder::COMPLETED_STATUSES)
+            ->when($from, fn ($q) => $q->whereBetween('transaction_date', [$from, $to]))
+            ->toBase()->groupBy('order_type')
+            ->selectRaw('order_type, sum(grand_total) as total')
+            ->pluck('total', 'order_type');
+
+        return array_map(fn ($type) => (float) ($paid[$type] ?? 0) + (float) ($withoutTerms[$type] ?? 0), ['OPEX' => 'OPEX', 'CAPEX' => 'CAPEX']);
+    }
+
+    /** Tagihan yang belum dibayar dari RO yang masih berlaku. */
+    private function billMetrics(): array
+    {
+        $rows = PurchasingPayment::unpaid()->toBase()
+            ->selectRaw('status, count(*) as n, sum(amount) as total')->groupBy('status')->get()->keyBy('status');
+
+        return [
+            'unpaid' => (float) $rows->sum('total'),
+            'due_today_count' => (int) ($rows['DUE_TODAY']->n ?? 0),
+            'overdue_count' => (int) ($rows['OVERDUE']->n ?? 0),
+            'due_amount' => (float) ($rows['DUE_TODAY']->total ?? 0) + (float) ($rows['OVERDUE']->total ?? 0),
+        ];
+    }
+
+    /** Angka kartu di atas daftar RO. */
+    public function orderListMetrics(): array
+    {
+        $spending = $this->realizedSpending();
+        $bills = $this->billMetrics();
+        $unpaidWithoutTerms = (float) PurchasingOrder::notVoid()->whereDoesntHave('payments')
+            ->whereNotIn('status', ['DRAFT', ...PurchasingOrder::COMPLETED_STATUSES])
+            ->sum('grand_total');
+        $statuses = PurchasingOrder::toBase()->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status');
+        $settlements = PurchasingOrder::toBase()
+            ->selectRaw('settlement_status, count(*) as n, sum(remaining_amount) as remaining, sum(case when disbursed_at < ? then 1 else 0 end) as late', [Carbon::today()->subDays(2)->toDateString()])
+            ->groupBy('settlement_status')->get()->keyBy('settlement_status');
+        $waiting = $settlements['DISBURSED_PENDING_RECEIPT'] ?? null;
+        $refund = $settlements['REFUND_PENDING'] ?? null;
+        $reimburse = $settlements['REIMBURSE_PENDING'] ?? null;
+
+        return [
+            'total_orders' => (int) $statuses->sum(),
+            'pending_approval' => (int) ($statuses['PENDING_PIC_CHECK'] ?? 0),
+            'approved' => (int) ($statuses['APPROVED_BY_PIC'] ?? 0),
+            'completed' => (int) $statuses->only(PurchasingOrder::COMPLETED_STATUSES)->sum(),
+            'realized_opex' => $spending['OPEX'],
+            'realized_capex' => $spending['CAPEX'],
+            'total_realized' => $spending['OPEX'] + $spending['CAPEX'],
+            'total_unpaid' => $bills['unpaid'] + $unpaidWithoutTerms,
+            'overdue_amount' => $bills['due_amount'],
+            'overdue_count' => $bills['due_today_count'] + $bills['overdue_count'],
+            'pending_receipt_count' => (int) ($waiting->n ?? 0),
+            'overdue_receipt_count' => (int) ($waiting->late ?? 0),
+            'pending_refund_count' => (int) ($refund->n ?? 0),
+            'pending_reimburse_count' => (int) ($reimburse->n ?? 0),
+            'total_refund_amount' => (float) ($refund->remaining ?? 0),
+            'total_reimburse_amount' => abs((float) ($reimburse->remaining ?? 0)),
+            'total_unsettled_proposals' => (int) ($waiting->n ?? 0) + (int) ($refund->n ?? 0) + (int) ($reimburse->n ?? 0),
         ];
     }
 }

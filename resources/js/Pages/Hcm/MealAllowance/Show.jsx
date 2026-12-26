@@ -25,6 +25,7 @@ import {
     FileText,
     Clock,
 } from 'lucide-react';
+import { useCan } from '@/lib/permissions';
 import AppLayout from '@/Layouts/AppLayout';
 import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
@@ -52,14 +53,15 @@ import { SearchableSelect } from '@/Components/ui/searchable-select';
 import { DataTable, DataTableColumnHeader } from '@/Components/DataTable';
 
 export default function MealAllowanceShow({ batch, settings }) {
+    const canSign = useCan('hcm.sign-meal-allowance');
     const [searchTerm, setSearchTerm] = useState('');
     const [departmentFilter, setDepartmentFilter] = useState('all');
     const [statusFilter, setStatusFilter] = useState('all');
-    const [isFinanceModalOpen, setIsFinanceModalOpen] = useState(false);
+    const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
     const [isRulesModalOpen, setIsRulesModalOpen] = useState(false);
 
-    // Form Sign-off Keuangan
-    const financeForm = useForm({
+    // Form catat pembayaran
+    const paymentForm = useForm({
         payment_method: 'Kas Tunai',
         coa_code: batch.coa_code || settings.coa_code || '5-50110',
         finance_notes: '',
@@ -303,16 +305,16 @@ export default function MealAllowanceShow({ batch, settings }) {
 
     // Handle Sign HCM
     const handleSignHcm = () => {
-        if (confirm('Verifikasi rekap kehadiran uang makan ini dan teruskan ke Bagian Keuangan?')) {
+        if (confirm('Verifikasi rekap kehadiran uang makan ini dan kunci untuk dibayarkan?')) {
             router.post(route('hcm.meal-allowance.sign-hcm', batch.batch_code || batch.id));
         }
     };
 
-    // Handle Sign Finance
-    const handleFinanceSubmit = (e) => {
+    // Catat pembayaran oleh HCM
+    const handlePaymentSubmit = (e) => {
         e.preventDefault();
-        financeForm.post(route('hcm.meal-allowance.sign-finance', batch.batch_code || batch.id), {
-            onSuccess: () => setIsFinanceModalOpen(false),
+        paymentForm.post(route('hcm.meal-allowance.mark-paid', batch.batch_code || batch.id), {
+            onSuccess: () => setIsPaymentModalOpen(false),
         });
     };
 
@@ -339,9 +341,7 @@ export default function MealAllowanceShow({ batch, settings }) {
                                     className={
                                         batch.status === 'PAID_COMPLETED'
                                             ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                                            : batch.status === 'PENDING_FINANCE_SIGN'
-                                            ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30'
-                                            : batch.status === 'APPROVED_BY_HCM'
+                                            : ['APPROVED_BY_HCM', 'PENDING_FINANCE_SIGN'].includes(batch.status)
                                             ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/30'
                                             : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
                                     }
@@ -350,13 +350,9 @@ export default function MealAllowanceShow({ batch, settings }) {
                                         <span className="flex items-center gap-1 font-semibold">
                                             <CheckCircle2 className="w-3.5 h-3.5" /> Lunas &amp; Dicairkan
                                         </span>
-                                    ) : batch.status === 'PENDING_FINANCE_SIGN' ? (
+                                    ) : ['APPROVED_BY_HCM', 'PENDING_FINANCE_SIGN'].includes(batch.status) ? (
                                         <span className="flex items-center gap-1 font-semibold">
-                                            <Clock className="w-3.5 h-3.5" /> Verifikasi Kas Keuangan
-                                        </span>
-                                    ) : batch.status === 'APPROVED_BY_HCM' ? (
-                                        <span className="flex items-center gap-1 font-semibold">
-                                            <Clock className="w-3.5 h-3.5" /> Menunggu Pencairan Keuangan
+                                            <Clock className="w-3.5 h-3.5" /> Belum Dibayar
                                         </span>
                                     ) : (
                                         <span className="flex items-center gap-1 font-semibold">
@@ -447,7 +443,7 @@ export default function MealAllowanceShow({ batch, settings }) {
                     </Card>
                 </div>
 
-                {/* 3. Double Sign-Off Workflow Status Banner */}
+                {/* 3. Status persetujuan & pembayaran */}
                 <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-zinc-50/50 dark:bg-zinc-900/50 shadow-sm">
                     <CardContent className="p-5">
                         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
@@ -464,7 +460,7 @@ export default function MealAllowanceShow({ batch, settings }) {
                                 </div>
                                 <div>
                                     <div className="text-xs font-medium text-zinc-400 uppercase tracking-wider">
-                                        Tahap 1 - Otorisasi HCM
+                                        Tahap 1 - Persetujuan HCM
                                     </div>
                                     <div className="font-semibold text-sm text-zinc-900 dark:text-zinc-100">
                                         {batch.hcm_signed_at ? (
@@ -486,7 +482,7 @@ export default function MealAllowanceShow({ batch, settings }) {
                             {/* Divider Arrow */}
                             <div className="hidden md:block text-zinc-300 dark:text-zinc-700">➔</div>
 
-                            {/* Step 2: Keuangan */}
+                            {/* Step 2: Pembayaran */}
                             <div className="flex items-center gap-4 flex-1">
                                 <div
                                     className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm shrink-0 ${
@@ -501,12 +497,12 @@ export default function MealAllowanceShow({ batch, settings }) {
                                 </div>
                                 <div>
                                     <div className="text-xs font-medium text-zinc-400 uppercase tracking-wider">
-                                        Tahap 2 - Otorisasi Keuangan
+                                        Tahap 2 - Pembayaran oleh HCM
                                     </div>
                                     <div className="font-semibold text-sm text-zinc-900 dark:text-zinc-100">
                                         {batch.finance_signed_at ? (
                                             <span className="text-emerald-600 dark:text-emerald-400">
-                                                Dicairkan oleh {batch.finance_signer?.name || 'Keuangan'} ({batch.payment_method})
+                                                Dibayar, dicatat oleh {batch.finance_signer?.name || 'HCM'} ({batch.payment_method})
                                             </span>
                                         ) : (
                                             'Pencairan Dana & Integrasi COA'
@@ -523,33 +519,23 @@ export default function MealAllowanceShow({ batch, settings }) {
                             {/* Action Buttons */}
                             <div className="flex items-center gap-2 w-full md:w-auto shrink-0 justify-end pt-3 md:pt-0 border-t md:border-t-0 border-zinc-200 dark:border-zinc-800">
                                 {batch.status === 'DRAFT' && (
-                                    <Button
+                                    canSign && (<Button
                                         onClick={handleSignHcm}
                                         className="w-full md:w-auto bg-blue-600 hover:bg-blue-700 text-white gap-1.5 text-xs font-semibold"
                                     >
                                         <ShieldCheck className="w-4 h-4" />
-                                        Verifikasi HCM (Sign 1)
-                                    </Button>
+                                        Setujui Batch
+                                    </Button>)
                                 )}
 
-                                {batch.status === 'APPROVED_BY_HCM' && (
-                                    <Button
-                                        onClick={() => router.post(route('hcm.meal-allowance.start-finance', batch.batch_code || batch.id), {}, { preserveScroll: true })}
-                                        className="w-full md:w-auto bg-sky-600 hover:bg-sky-700 text-white gap-1.5 text-xs font-semibold"
-                                    >
-                                        <Landmark className="w-4 h-4" />
-                                        Mulai Verifikasi Kas (Keuangan)
-                                    </Button>
-                                )}
-
-                                {batch.status === 'PENDING_FINANCE_SIGN' && (
-                                    <Button
-                                        onClick={() => setIsFinanceModalOpen(true)}
+                                {['APPROVED_BY_HCM', 'PENDING_FINANCE_SIGN'].includes(batch.status) && (
+                                    canSign && (<Button
+                                        onClick={() => setIsPaymentModalOpen(true)}
                                         className="w-full md:w-auto bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 text-xs font-semibold shadow-sm"
                                     >
                                         <Landmark className="w-4 h-4" />
-                                        Sign &amp; Tandai Lunas
-                                    </Button>
+                                        Catat Pembayaran
+                                    </Button>)
                                 )}
 
                                 {batch.status === 'PAID_COMPLETED' && (
@@ -636,42 +622,42 @@ export default function MealAllowanceShow({ batch, settings }) {
                     emptyMessage="Tidak ada data karyawan yang cocok dengan kriteria filter."
                 />
 
-                {/* 6. Modal Sign-Off Keuangan */}
-                <Dialog open={isFinanceModalOpen} onOpenChange={setIsFinanceModalOpen}>
+                {/* 6. Modal catat pembayaran */}
+                <Dialog open={isPaymentModalOpen} onOpenChange={setIsPaymentModalOpen}>
                     <DialogContent className="sm:max-w-md">
                         <DialogHeader>
                             <DialogTitle className="flex items-center gap-2 text-base font-bold">
                                 <Landmark className="w-5 h-5 text-emerald-600" />
-                                Otorisasi Pembayaran Keuangan
+                                Catat Pembayaran Uang Makan
                             </DialogTitle>
                             <DialogDescription className="text-xs">
                                 Batch <strong className="font-mono">{batch.batch_code}</strong> senilai{' '}
-                                <strong className="text-emerald-600">{formatRp(batch.total_amount)}</strong> akan disetujui pencairannya.
+                                <strong className="text-emerald-600">{formatRp(batch.total_amount)}</strong> akan ditandai lunas.
                             </DialogDescription>
                         </DialogHeader>
 
-                        <form onSubmit={handleFinanceSubmit} className="space-y-4 pt-2">
+                        <form onSubmit={handlePaymentSubmit} className="space-y-4 pt-2">
                             <div className="space-y-1.5">
                                 <Label className="text-xs font-semibold">Metode Pembayaran *</Label>
                                 <SearchableSelect
-                                    value={financeForm.data.payment_method}
-                                    onValueChange={(val) => financeForm.setData('payment_method', val)}
+                                    value={paymentForm.data.payment_method}
+                                    onValueChange={(val) => paymentForm.setData('payment_method', val)}
                                     options={[
                                         { label: 'Kas Tunai (Petty Cash)', value: 'Kas Tunai' },
                                         { label: 'Transfer Bank (Payroll Account)', value: 'Transfer Bank' },
                                     ]}
                                     placeholder="Pilih metode pencairan"
                                 />
-                                {financeForm.errors.payment_method && (
-                                    <p className="text-[11px] text-rose-500">{financeForm.errors.payment_method}</p>
+                                {paymentForm.errors.payment_method && (
+                                    <p className="text-[11px] text-rose-500">{paymentForm.errors.payment_method}</p>
                                 )}
                             </div>
 
                             <div className="space-y-1.5">
                                 <Label className="text-xs font-semibold">Kode Akun COA Akuntansi</Label>
                                 <Input
-                                    value={financeForm.data.coa_code}
-                                    onChange={(e) => financeForm.setData('coa_code', e.target.value)}
+                                    value={paymentForm.data.coa_code}
+                                    onChange={(e) => paymentForm.setData('coa_code', e.target.value)}
                                     placeholder="5-50110"
                                     className="font-mono text-xs"
                                 />
@@ -681,10 +667,10 @@ export default function MealAllowanceShow({ batch, settings }) {
                             </div>
 
                             <div className="space-y-1.5">
-                                <Label className="text-xs font-semibold">Catatan Keuangan (Opsional)</Label>
+                                <Label className="text-xs font-semibold">Catatan Pembayaran (Opsional)</Label>
                                 <Textarea
-                                    value={financeForm.data.finance_notes}
-                                    onChange={(e) => financeForm.setData('finance_notes', e.target.value)}
+                                    value={paymentForm.data.finance_notes}
+                                    onChange={(e) => paymentForm.setData('finance_notes', e.target.value)}
                                     placeholder="Contoh: Dicairkan melalui transfer Bank BCA batch 23..."
                                     rows={3}
                                     className="text-xs"
@@ -695,17 +681,17 @@ export default function MealAllowanceShow({ batch, settings }) {
                                 <Button
                                     type="button"
                                     variant="outline"
-                                    onClick={() => setIsFinanceModalOpen(false)}
-                                    disabled={financeForm.processing}
+                                    onClick={() => setIsPaymentModalOpen(false)}
+                                    disabled={paymentForm.processing}
                                 >
                                     Batal
                                 </Button>
                                 <Button
                                     type="submit"
-                                    disabled={financeForm.processing}
+                                    disabled={paymentForm.processing}
                                     className="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs"
                                 >
-                                    {financeForm.processing ? 'Menyimpan...' : 'Konfirmasi Pencairan Dana'}
+                                    {paymentForm.processing ? 'Menyimpan...' : 'Simpan & Tandai Lunas'}
                                 </Button>
                             </DialogFooter>
                         </form>

@@ -1,6 +1,8 @@
+import { toDateInput } from '@/lib/utils';
 import React, { useState, useMemo } from 'react';
 import { Head, Link, useForm } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
+import { useCan } from '@/lib/permissions';
 import {
     Card,
     CardContent,
@@ -23,27 +25,18 @@ import { Label } from '@/Components/ui/label';
 import { Textarea } from '@/Components/ui/textarea';
 import {
     LayoutDashboard,
-    ShoppingBag,
     Building2,
-    SlidersHorizontal,
-    History,
     Plus,
     AlertTriangle,
     Clock,
     DollarSign,
-    CheckCircle2,
     Calendar,
     Phone,
     ArrowUpRight,
-    ExternalLink,
     ShieldCheck,
     Wallet,
     Boxes,
-    FileText,
     Eye,
-    AlertOctagon,
-    Info,
-    Archive,
     Flame,
     ShieldAlert,
     RefreshCw,
@@ -56,16 +49,15 @@ export default function Index({
     metrics = {},
     urgentActions = {},
     upcomingMonitoring = {},
-    alerts = {},
     upcomingPayments = [],
-    auth,
 }) {
-    const [activeAlertTab, setActiveAlertTab] = useState('red');
+    const canCreateOrder = useCan('purchasing.manage-orders');
+    const canDisbursePayment = useCan('purchasing.manage-payments');
     const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
     const [payModal, setPayModal] = useState({ isOpen: false, payment: null });
 
     const { data: payData, setData: setPayData, post: postPay, processing: processingPay, reset: resetPay } = useForm({
-        paid_at: new Date().toISOString().split('T')[0],
+        paid_at: toDateInput(),
         payment_method: 'Transfer Bank',
         receipt_file: null,
         notes: '',
@@ -112,7 +104,7 @@ export default function Index({
     const openPayModal = (item) => {
         setPayModal({ isOpen: true, payment: item });
         setPayData({
-            paid_at: new Date().toISOString().split('T')[0],
+            paid_at: toDateInput(),
             payment_method: 'Transfer Bank',
             receipt_file: null,
             notes: '',
@@ -130,24 +122,14 @@ export default function Index({
         });
     };
 
-    const canDisbursePayment = auth?.user?.is_superadmin ||
-        auth?.user?.permissions?.includes('purchasing.approve-finance') ||
-        auth?.user?.roles?.includes('admin_keuangan');
-
-    const redCount = alerts.red?.length || 0;
-    const amberCount = alerts.amber?.length || 0;
-    const blueCount = alerts.blue?.length || 0;
-    const greenCount = alerts.green?.length || 0;
-    const greyCount = alerts.grey?.length || 0;
-
     const paymentColumns = useMemo(() => [
         {
             id: 'po',
             size: 150,
             minSize: 130,
             accessorFn: (row) => row.po_number || '',
-            meta: { title: 'No. PO & Termin' },
-            header: ({ column }) => <DataTableColumnHeader column={column} title="No. PO & Termin" />,
+            meta: { title: 'No. RO & Termin' },
+            header: ({ column }) => <DataTableColumnHeader column={column} title="No. RO & Termin" />,
             cell: ({ row }) => (
                 <div className="min-w-[120px]">
                     <Link
@@ -283,12 +265,12 @@ export default function Index({
                             </Button>
                         </Link>
 
-                        <Link href={route('purchasing.orders.create')}>
+                        {canCreateOrder && (<Link href={route('purchasing.orders.create')}>
                             <Button size="sm" className="gap-1.5 bg-blue-600 hover:bg-blue-700 text-white shadow-sm text-xs">
                                 <Plus className="w-3.5 h-3.5" />
-                                Ajukan PO Baru
+                                Ajukan RO Baru
                             </Button>
-                        </Link>
+                        </Link>)}
                     </div>
                 </div>
 
@@ -357,12 +339,12 @@ export default function Index({
                     <Card className="border-slate-200 dark:border-slate-800">
                         <CardContent className="p-4 flex items-center justify-between">
                             <div className="space-y-1">
-                                <p className="text-xs text-slate-500 font-medium">Pending Approvals</p>
+                                <p className="text-xs text-slate-500 font-medium">Belum Disetujui PIC</p>
                                 <p className="text-xl font-bold text-blue-600 font-mono">
-                                    {(metrics.pending_pic_count || 0) + (metrics.pending_finance_count || 0)}
+                                    {metrics.pending_pic_count || 0}
                                 </p>
                                 <p className="text-[10px] text-slate-400">
-                                    PIC: {metrics.pending_pic_count || 0} - Finance: {metrics.pending_finance_count || 0}
+                                    Sudah disetujui: {metrics.approved_count || 0}
                                 </p>
                             </div>
                             <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600">
@@ -384,7 +366,7 @@ export default function Index({
                                     1. Urgent & Action Needed (Butuh Tindakan Immediate)
                                 </CardTitle>
                                 <CardDescription className="text-xs text-slate-500 mt-0.5">
-                                    Prioritas tinggi: Tagihan jatuh tempo hari ini, pembayaran terlambat, dan pengajuan menunggu persetujuan.
+                                    Prioritas tinggi: Tagihan jatuh tempo hari ini, pembayaran terlambat, dan RO yang belum dicentang PIC.
                                 </CardDescription>
                             </div>
                         </div>
@@ -500,14 +482,14 @@ export default function Index({
                                 </div>
                             </div>
 
-                            {/* C. Pending Approvals (Menunggu Persetujuan) */}
+                            {/* C. Belum disetujui PIC */}
                             <div className="p-4 rounded-xl border border-amber-200 dark:border-amber-900/50 bg-white dark:bg-slate-900 flex flex-col justify-between">
                                 <div>
                                     <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
                                         <div className="flex items-center gap-1.5">
                                             <Clock className="w-4 h-4 text-amber-600" />
                                             <h4 className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                                                C. Pending Approvals (Menunggu)
+                                                C. Belum Disetujui PIC
                                             </h4>
                                         </div>
                                         <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 bg-amber-50 text-amber-700 border-amber-300 font-bold">
@@ -518,7 +500,7 @@ export default function Index({
                                     <div className="mt-3 space-y-2.5">
                                         {(urgentActions.pending_approvals || []).length === 0 ? (
                                             <p className="text-xs text-slate-400 py-4 text-center italic">
-                                                Tidak ada pengajuan yang menunggu persetujuan.
+                                                Semua RO sudah dicentang PIC.
                                             </p>
                                         ) : (
                                             (urgentActions.pending_approvals || []).map((item, idx) => (
@@ -547,7 +529,7 @@ export default function Index({
                                                                 size="sm"
                                                                 className="h-6 text-[11px] px-2.5 border-blue-200 text-blue-700 hover:bg-blue-50"
                                                             >
-                                                                Review & Setujui
+                                                                Lihat RO
                                                             </Button>
                                                         </Link>
                                                     </div>
@@ -714,7 +696,7 @@ export default function Index({
                                                         <span className="font-bold text-rose-600">Sisa {item.current_stock} {item.unit}</span> (Batas Min: {item.minimum_threshold} {item.unit})
                                                     </p>
                                                     <div className="flex items-center justify-end pt-1">
-                                                        <Link href={item.target_url}>
+                                                        {canCreateOrder && (<Link href={item.target_url}>
                                                             <Button
                                                                 size="sm"
                                                                 className="h-6 text-[11px] px-2.5 bg-rose-600 hover:bg-rose-700 text-white gap-1"
@@ -722,7 +704,7 @@ export default function Index({
                                                                 <ShoppingCart className="w-3 h-3" />
                                                                 Segera Beli
                                                             </Button>
-                                                        </Link>
+                                                        </Link>)}
                                                     </div>
                                                 </div>
                                             ))
@@ -758,8 +740,8 @@ export default function Index({
                     <DataTable
                         columns={paymentColumns}
                         data={upcomingPayments}
-                        searchPlaceholder="Cari No. PO, vendor, termin..."
-                        exportFileName={`Tagihan_Jatuh_Tempo_${new Date().toISOString().slice(0, 10)}`}
+                        searchPlaceholder="Cari No. RO, vendor, termin..."
+                        exportFileName={`Tagihan_Jatuh_Tempo_${toDateInput()}`}
                         emptyMessage="Tidak ada tagihan jatuh tempo aktif."
                     />
 
@@ -775,7 +757,7 @@ export default function Index({
                             Pencairan Dana {payModal.payment?.term_name}
                         </DialogTitle>
                         <DialogDescription className="text-xs">
-                            Verifikasi pembayaran sebesar <strong className="font-mono text-emerald-600">{formatRupiah(payModal.payment?.amount)}</strong> untuk PO {payModal.payment?.po_number}.
+                            Verifikasi pembayaran sebesar <strong className="font-mono text-emerald-600">{formatRupiah(payModal.payment?.amount)}</strong> untuk RO {payModal.payment?.po_number}.
                         </DialogDescription>
                     </DialogHeader>
 
@@ -821,7 +803,7 @@ export default function Index({
                         </div>
 
                         <div>
-                            <Label htmlFor="pay_notes">Catatan Transaksi Keuangan</Label>
+                            <Label htmlFor="pay_notes">Catatan Pembayaran</Label>
                             <Textarea
                                 id="pay_notes"
                                 value={payData.notes}

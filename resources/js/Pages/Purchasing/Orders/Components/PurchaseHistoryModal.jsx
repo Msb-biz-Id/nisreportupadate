@@ -88,7 +88,7 @@ export default function PurchaseHistoryModal({ isOpen, onClose, onSelectBenchmar
                         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                         <Input
                             type="text"
-                            placeholder="Ketik nama barang, spesifikasi, nomor PO, atau nama vendor..."
+                            placeholder="Ketik nama barang, spesifikasi, nomor RO, atau nama vendor..."
                             value={keyword}
                             onChange={(e) => setKeyword(e.target.value)}
                             className="pl-9 bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800"

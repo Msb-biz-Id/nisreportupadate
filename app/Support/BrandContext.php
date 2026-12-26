@@ -11,6 +11,33 @@ class BrandContext
 {
     public const SESSION_KEY = 'current_brand_id';
 
+    /** ID yang tidak pernah ada: dipakai agar "tanpa brand" berarti nol data, bukan semua brand. */
+    public const NO_BRAND = '00000000-0000-0000-0000-000000000000';
+
+    /** Role internal yang memang melihat data semua brand. */
+    public const CROSS_BRAND_ROLES = ['superadmin', 'owner', 'supervisor', 'admin_keuangan', 'admin_produksi'];
+
+    /**
+     * Batas brand untuk query order/produksi/laporan. Pakai ini, bukan current(), untuk memfilter data.
+     * null / 'all' hanya mungkin keluar untuk role lintas brand; user lain selalu dibatasi ke brand miliknya.
+     */
+    public static function queryScope(Request $request, ?string $requested = null): string|array|null
+    {
+        $user = $request->user();
+        if ($user?->hasRole(self::CROSS_BRAND_ROLES)) {
+            return $requested ?: self::current($request);
+        }
+
+        $current = $requested ?: self::current($request);
+        if ($user && $current && $current !== 'all') {
+            return $user->brands()->whereKey($current)->exists() || $user->hasAccessToBrand($current)
+                ? $current
+                : [self::NO_BRAND];
+        }
+
+        return ($current ? self::effectiveBrandIds($request, 'all') : []) ?: [self::NO_BRAND];
+    }
+
     public static function resolve(Request $request, User $user, Collection|array $availableBrands): ?array
     {
         $brands = $availableBrands instanceof Collection

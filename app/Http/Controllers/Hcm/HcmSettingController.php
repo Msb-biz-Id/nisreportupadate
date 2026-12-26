@@ -20,13 +20,7 @@ class HcmSettingController extends Controller
      */
     protected function authorizeAccess(): void
     {
-        /** @var \App\Models\User|null $user */
-        $user = Auth::user();
-        $allowed = $user?->is_superadmin 
-            || \Illuminate\Support\Facades\Gate::allows('hcm.manage-settings') 
-            || ($user && method_exists($user, 'hasRole') && $user->hasRole(['superadmin', 'admin_hcm']));
-
-        if (! $allowed) {
+        if (! \Illuminate\Support\Facades\Gate::allows('hcm.manage-settings')) {
             abort(403, 'Akses ditolak: Anda tidak memiliki otoritas untuk mengakses Pengaturan Kepegawaian (HCM).');
         }
     }
@@ -98,7 +92,8 @@ class HcmSettingController extends Controller
             ],
             'payroll' => [
                 'cutoff_day' => (int) SystemSetting::get('hcm_payroll', 'cutoff_day', 25),
-                'auto_send_slip_email' => (bool) SystemSetting::get('hcm_payroll', 'auto_send_slip_email', false),
+                'auto_slip_email_available' => (bool) config('hcm.auto_slip_email_enabled'),
+                'auto_send_slip_email' => config('hcm.auto_slip_email_enabled') && (bool) SystemSetting::get('hcm_payroll', 'auto_send_slip_email', false),
                 'slip_email_delay_minutes' => (int) SystemSetting::get('hcm_payroll', 'slip_email_delay_minutes', 60),
                 'send_salary_slip_email' => (bool) SystemSetting::get('hcm_payroll', 'send_salary_slip_email', true),
                 'send_meal_slip_email' => (bool) SystemSetting::get('hcm_payroll', 'send_meal_slip_email', true),
@@ -137,11 +132,11 @@ class HcmSettingController extends Controller
             'show_stamp_on_pdf' => ['nullable', 'boolean'],
             
             // Upload Gambar
-            'logo' => ['nullable', 'image', 'mimes:png,jpg,jpeg,svg,webp', 'max:3072'],
+            'logo' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:3072'],
             'remove_logo' => ['nullable', 'boolean'],
-            'signature' => ['nullable', 'image', 'mimes:png,jpg,jpeg,svg,webp', 'max:2048'],
+            'signature' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
             'remove_signature' => ['nullable', 'boolean'],
-            'stamp' => ['nullable', 'image', 'mimes:png,jpg,jpeg,svg,webp', 'max:2048'],
+            'stamp' => ['nullable', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
             'remove_stamp' => ['nullable', 'boolean'],
         ]);
 
@@ -293,7 +288,7 @@ class HcmSettingController extends Controller
         ]);
 
         SystemSetting::set('hcm_payroll', 'cutoff_day', (string) $validated['cutoff_day'], false, 'Tanggal batas cut-off payroll bulanan');
-        SystemSetting::set('hcm_payroll', 'auto_send_slip_email', $validated['auto_send_slip_email'] ? '1' : '0', false, 'Opsi kirim slip ke email karyawan otomatis setelah approval keuangan');
+        SystemSetting::set('hcm_payroll', 'auto_send_slip_email', $validated['auto_send_slip_email'] ? '1' : '0', false, 'Opsi kirim slip ke email karyawan otomatis setelah pembayaran dicatat');
         SystemSetting::set('hcm_payroll', 'slip_email_delay_minutes', (string) $validated['slip_email_delay_minutes'], false, 'Jeda waktu (menit) sebelum slip dikirim ke email karyawan untuk penyetoran ke BRI');
         SystemSetting::set('hcm_payroll', 'send_salary_slip_email', $request->boolean('send_salary_slip_email') ? '1' : '0', false, 'Kirim otomatis slip gaji bulanan');
         SystemSetting::set('hcm_payroll', 'send_meal_slip_email', $request->boolean('send_meal_slip_email') ? '1' : '0', false, 'Kirim otomatis slip uang makan bulanan');

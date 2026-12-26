@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Hcm;
 
+use App\Support\HcmAccess;
 use App\Http\Controllers\Controller;
 use App\Models\Hcm\HcmAttendance;
 use App\Models\Hcm\HcmEmployee;
@@ -25,7 +26,7 @@ class HcmLeaveRequestController extends Controller
      */
     public function index(Request $request): Response
     {
-        Gate::authorize('hcm.manage-attendance');
+        HcmAccess::authorizeView('attendance');
 
         $statusFilter = $request->query('status', 'all');
         $typeFilter = $request->query('leave_type', 'all');
@@ -110,7 +111,7 @@ class HcmLeaveRequestController extends Controller
             'start_date' => ['required', 'date'],
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
             'reason' => ['required', 'string', 'max:500'],
-            'attachment_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'], // Max 5MB
+            'attachment_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'], // Max 5MB
             'attachment_url' => ['nullable', 'string', 'max:255'],
         ]);
 

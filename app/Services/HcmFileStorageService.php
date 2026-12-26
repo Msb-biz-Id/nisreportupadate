@@ -57,7 +57,8 @@ class HcmFileStorageService
      */
     public static function uploadFile(UploadedFile $file, string $subfolder, ?string $personName = null, string $personType = 'karyawan'): array
     {
-        $extension = $file->getClientOriginalExtension();
+        // Ekstensi dari isi berkas: foto kamera/HP kadang tanpa ekstensi di namanya
+        $extension = $file->extension() ?: 'bin';
         $safeOriginalName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
         $fileName = Str::slug($safeOriginalName) . '-' . time() . '-' . Str::random(6) . '.' . $extension;
 

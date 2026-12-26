@@ -23,7 +23,7 @@ class HcmOvertimeReminder extends Command
 
         IdealNotificationService::dispatch('hcm_overtime_validation_reminder', [
             'title' => 'Pengingat Validasi Lembur Mingguan',
-            'body' => "Ada {$draftCount} batch lembur menunggu validasi. Mohon validasi total jam lembur minggu ini sebelum diteruskan ke Keuangan.",
+            'body' => "Ada {$draftCount} batch lembur menunggu validasi. Mohon validasi total jam lembur minggu ini sebelum dibayarkan.",
             'action_url' => route('hcm.overtime.index'),
             'action_label' => 'Buka Lembur',
             'emoji' => '⏰',

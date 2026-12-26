@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Hcm;
 
+use App\Support\HcmAccess;
 use App\Http\Controllers\Controller;
 use App\Models\Hcm\HcmCompensation;
 use App\Models\Hcm\HcmEmployee;
@@ -23,7 +24,7 @@ class HcmSalaryDeductionController extends Controller
      */
     public function index(Request $request): Response
     {
-        Gate::authorize('hcm.manage-compensation');
+        HcmAccess::authorizeView('compensation');
 
         $selectedMonth = $request->input('month', Carbon::now()->format('Y-m'));
         $search = $request->input('search', '');
@@ -216,7 +217,7 @@ class HcmSalaryDeductionController extends Controller
      */
     public function employeeHistory(HcmEmployee $employee): \Illuminate\Http\JsonResponse
     {
-        Gate::authorize('hcm.manage-compensation');
+        HcmAccess::authorizeView('compensation');
 
         $deductions = HcmSalaryDeduction::with(['creator:id,name'])
             ->where('employee_id', $employee->id)

@@ -9,7 +9,6 @@ use App\Models\Purchasing\PurchasingOrder;
 use App\Models\Purchasing\PurchasingPayment;
 use App\Services\Purchasing\PurchasingPaymentService;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Support\Facades\Gate;
 
 class PurchasingPaymentController extends Controller
 {
@@ -18,44 +17,48 @@ class PurchasingPaymentController extends Controller
     ) {}
 
     /**
-     * Store or replace payment terms schedule for a PO
+     * Store or replace payment terms schedule for a RO
      */
     public function storeTerms(StorePurchasingPaymentTermsRequest $request, PurchasingOrder $order): RedirectResponse
     {
-        $isSplit = $order->payment_mode === 'SPLIT' || $order->payment_type === 'Tempo / Kredit (TOP)';
-        if (! $isSplit) {
-            return back()->withErrors(['terms' => "PO {$order->po_number} menggunakan skema 1 Kali Pembayaran Langsung, bukan termin bertahap (TOP)."]);
+        if ($order->payment_mode !== 'SPLIT' && ! $order->isTempo()) {
+            return back()->withErrors(['terms' => "RO {$order->po_number} menggunakan skema 1 Kali Pembayaran Langsung, bukan termin bertahap (TOP)."]);
         }
 
         if (in_array($order->status, ['PAID_COMPLETED', 'PURCHASE_COMPLETED']) || $order->payments()->where('status', 'PAID')->exists()) {
-            return back()->withErrors(['terms' => "Jadwal termin untuk PO {$order->po_number} telah terkunci dan tidak dapat diubah."]);
+            return back()->withErrors(['terms' => "Jadwal termin untuk RO {$order->po_number} telah terkunci dan tidak dapat diubah."]);
         }
 
         try {
-            $this->paymentService->generateTerms(
+            $terms = $this->paymentService->generateTerms(
                 $order,
                 $request->validated()['terms'],
                 $request->user()
             );
+            $order->update(['payment_mode' => $terms->count() > 1 ? 'SPLIT' : $order->payment_mode]);
 
-            return back()->with('success', "Jadwal termin pembayaran untuk PO {$order->po_number} berhasil disimpan.");
+            return back()->with('success', "Jadwal termin pembayaran untuk RO {$order->po_number} berhasil disimpan.");
         } catch (\InvalidArgumentException $e) {
             return back()->withErrors(['terms' => $e->getMessage()]);
         }
     }
 
     /**
-     * Record payment clearance & transfer receipt by Finance
+     * Catat pembayaran termin & bukti transfer oleh tim Purchasing
      */
     public function pay(RecordPurchasingPaymentRequest $request, PurchasingPayment $payment): RedirectResponse
     {
-        $this->paymentService->recordPayment(
-            $payment,
-            $request->validated(),
-            $request->file('receipt_file'),
-            $request->user()
-        );
+        try {
+            $this->paymentService->recordPayment(
+                $payment,
+                $request->validated(),
+                $request->file('receipt_file'),
+                $request->user()
+            );
+        } catch (\InvalidArgumentException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
-        return back()->with('success', "Pembayaran {$payment->term_name} untuk PO {$payment->order?->po_number} berhasil diverifikasi & dicatat.");
+        return back()->with('success', "Pembayaran {$payment->term_name} untuk RO {$payment->order?->po_number} berhasil diverifikasi & dicatat.");
     }
 }

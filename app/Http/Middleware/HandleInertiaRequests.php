@@ -30,11 +30,9 @@ class HandleInertiaRequests extends Middleware
 
         if ($user) {
             $userRoles = $user->getRoleNames()->all();
-            // Cache permissions per user (5 min TTL) — getAllPermissions() runs multiple
-            // DB queries via Spatie. Invalidate on role/permission change via Cache::forget.
-            $userPermissions = Cache::remember("user_permissions:{$user->id}", 300, fn () =>
-                $user->getAllPermissions()->pluck('name')->all()
-            );
+            // Tidak di-cache per user: Spatie sudah meng-cache izin dan membersihkannya saat role diubah,
+            // sehingga menu langsung mengikuti perubahan di halaman Role & Izin.
+            $userPermissions = $user->getAllPermissions()->pluck('name')->all();
 
             $canSeeAllGlobalBrands = $user->isSuperadmin() || $user->hasRole(['owner', 'supervisor', 'admin_keuangan', 'admin_produksi', 'admin_hcm', 'staff_hcm']);
             $nameCol = 'nama_brand';
@@ -196,6 +194,10 @@ class HandleInertiaRequests extends Middleware
                 'info' => fn () => $request->session()->get('info'),
             ],
             'app' => $seoContext,
+            'upload_limits' => [
+                'file' => (int) \Illuminate\Http\UploadedFile::getMaxFilesize(),
+                'post' => (int) ini_parse_quantity(ini_get('post_max_size') ?: '0'),
+            ],
         ];
     }
 }

@@ -1,3 +1,4 @@
+import { toDateInput } from '@/lib/utils';
 import React, { useState, useEffect } from 'react';
 import { useForm } from '@inertiajs/react';
 import { X, Plus, Sparkles, Save, ShieldCheck, Camera, Receipt, Eye, Trash2, FileText } from 'lucide-react';
@@ -32,7 +33,7 @@ export default function CreateAssetModal({
         location_id: '',
         unit: 'Unit',
         quantity: 1,
-        purchase_date: new Date().toISOString().split('T')[0],
+        purchase_date: toDateInput(),
         acquisition_cost: '',
         specification: '',
         notes: '',

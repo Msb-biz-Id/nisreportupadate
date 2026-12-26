@@ -33,7 +33,9 @@ return [
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
-            'serve' => true,
+            // Harus false: bila true, Laravel mendaftarkan route /storage/{path} sendiri yang menimpa
+            // route storage.fallback di routes/web.php, sehingga semua file unggahan dibalas 403.
+            'serve' => false,
             'throw' => false,
             'report' => false,
         ],

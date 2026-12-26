@@ -1,17 +1,7 @@
 import { useState } from 'react';
 import { useForm, router } from '@inertiajs/react';
-import {
-    Users,
-    Phone,
-    Mail,
-    Star,
-    Plus,
-    Trash2,
-    ShieldCheck,
-    MessageCircle,
-    User,
-    Building2,
-} from 'lucide-react';
+import { Users, Mail, Star, Plus, Trash2, MessageCircle, Building2 } from 'lucide-react';
+import { useCan } from '@/lib/permissions';
 import {
     Dialog,
     DialogContent,
@@ -30,6 +20,7 @@ export default function VendorContactDrawer({
     open,
     onOpenChange,
 }) {
+    const canManage = useCan('purchasing.manage-vendors');
     const [showAddForm, setShowAddForm] = useState(false);
 
     const form = useForm({
@@ -104,7 +95,7 @@ export default function VendorContactDrawer({
                             Daftar Kontak ({vendor.contacts?.length || 0})
                         </span>
                         {!showAddForm && (
-                            <Button
+                            canManage && (<Button
                                 size="sm"
                                 variant="outline"
                                 onClick={() => setShowAddForm(true)}
@@ -112,7 +103,7 @@ export default function VendorContactDrawer({
                             >
                                 <Plus className="mr-1 h-3.5 w-3.5" />
                                 Tambah PIC
-                            </Button>
+                            </Button>)
                         )}
                     </div>
 
@@ -272,7 +263,7 @@ export default function VendorContactDrawer({
 
                                         <div className="flex items-center gap-1 shrink-0">
                                             {!contact.is_primary && (
-                                                <Button
+                                                canManage && (<Button
                                                     size="xs"
                                                     variant="ghost"
                                                     onClick={() => handleSetPrimary(contact)}
@@ -281,16 +272,16 @@ export default function VendorContactDrawer({
                                                 >
                                                     <Star className="h-3.5 w-3.5 mr-1" />
                                                     Set Utama
-                                                </Button>
+                                                </Button>)
                                             )}
-                                            <Button
+                                            {canManage && (<Button
                                                 size="icon"
                                                 variant="ghost"
                                                 onClick={() => handleDeleteContact(contact)}
                                                 className="h-7 w-7 text-muted-foreground hover:text-destructive"
                                             >
                                                 <Trash2 className="h-3.5 w-3.5" />
-                                            </Button>
+                                            </Button>)}
                                         </div>
                                     </div>
                                 </div>

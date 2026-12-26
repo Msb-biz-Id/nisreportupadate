@@ -102,11 +102,13 @@ export default function ExternalLetterIndex({ letters, filters = {}, metrics = {
     const submit = (e) => {
         e.preventDefault();
         if (editing) {
-            form.put(route('hcm.external-letters.update', editing.registration_no || editing.id), {
+            form.transform((data) => ({ ...data, _method: 'put' }));
+            form.post(route('hcm.external-letters.update', editing.registration_no || editing.id), {
                 forceFormData: true,
                 onSuccess: () => setIsModalOpen(false),
             });
         } else {
+            form.transform((data) => data);
             form.post(route('hcm.external-letters.store'), {
                 forceFormData: true,
                 onSuccess: () => setIsModalOpen(false),
@@ -462,7 +464,7 @@ export default function ExternalLetterIndex({ letters, filters = {}, metrics = {
                             <Label className="text-xs font-semibold">Scan Berkas (PDF/JPG/PNG)</Label>
                             <Input
                                 type="file"
-                                accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+                                accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx"
                                 onChange={(e) => e.target.files?.[0] && form.setData('file_upload', e.target.files[0])}
                                 className="text-xs file:text-xs"
                             />

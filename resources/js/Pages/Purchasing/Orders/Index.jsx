@@ -1,58 +1,27 @@
 import React, { useState, useMemo } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
-import {
-    Card,
-    CardContent,
-    CardHeader,
-    CardTitle,
-} from '@/Components/ui/card';
-import { Input } from '@/Components/ui/input';
+import { useCan } from '@/lib/permissions';
+import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Badge } from '@/Components/ui/badge';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/Components/ui/select';
-import {
-    ShoppingBag,
-    Plus,
-    History,
-    Search,
-    Filter,
-    Calendar,
-    ArrowUpDown,
-    Eye,
-    Pencil,
-    Trash2,
-    Clock,
-    CheckCircle2,
-    DollarSign,
-    Phone,
-    X,
-    Wallet,
-    AlertTriangle,
-} from 'lucide-react';
+import { ShoppingBag, Plus, Eye, Pencil, Trash2, Clock, X, Wallet, AlertTriangle } from 'lucide-react';
 import { DataTable, DataTableColumnHeader } from '@/Components/DataTable';
 import PurchaseHistoryModal from './Components/PurchaseHistoryModal';
+import { ReceiptBadge } from './Components/GoodsReceiptCard';
 
 export default function Index({
     orders,
     metrics = {},
-    statuses = [],
-    locations = [],
     departments = [],
     filters = {},
 }) {
+    const canManage = useCan('purchasing.manage-orders');
     const [search, setSearch] = useState(filters.search || '');
     const [status, setStatus] = useState(filters.status || 'all');
     const [settlementStatus, setSettlementStatus] = useState(filters.settlement_status || 'all');
     const [orderType, setOrderType] = useState(filters.order_type || 'all');
     const [department, setDepartment] = useState(filters.department || 'all');
-    const [locationId, setLocationId] = useState(filters.location_id ? String(filters.location_id) : 'all');
     const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
 
     const handleFilterChange = (newFilters = {}) => {
@@ -62,7 +31,6 @@ export default function Index({
             settlement_status: settlementStatus !== 'all' ? settlementStatus : undefined,
             order_type: orderType !== 'all' ? orderType : undefined,
             department: department !== 'all' ? department : undefined,
-            location_id: locationId !== 'all' ? locationId : undefined,
             ...newFilters,
         };
 
@@ -72,18 +40,12 @@ export default function Index({
         });
     };
 
-    const handleSearchSubmit = (e) => {
-        e.preventDefault();
-        handleFilterChange({ search: search || undefined });
-    };
-
     const resetFilters = () => {
         setSearch('');
         setStatus('all');
         setSettlementStatus('all');
         setOrderType('all');
         setDepartment('all');
-        setLocationId('all');
         router.get(route('purchasing.orders.index'), {}, {
             preserveState: true,
             replace: true,
@@ -110,11 +72,11 @@ export default function Index({
     const getStatusBadge = (st) => {
         switch (st) {
             case 'DRAFT':
-                return <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 text-xs font-medium">Draft</Badge>;
+                return <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 text-xs font-medium">Belum disetujui PIC</Badge>;
             case 'PENDING_PIC_CHECK':
-                return <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800 text-xs font-semibold">Menunggu PIC</Badge>;
+                return <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800 text-xs font-semibold">Belum disetujui PIC</Badge>;
             case 'APPROVED_BY_PIC':
-                return <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800 text-xs font-semibold">Menunggu Finance</Badge>;
+                return <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800 text-xs font-semibold">Disetujui PIC</Badge>;
             case 'PURCHASE_COMPLETED':
             case 'PAID_COMPLETED':
                 return <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800 text-xs font-semibold">Selesai / Lunas</Badge>;
@@ -125,15 +87,8 @@ export default function Index({
         }
     };
 
-    const getCleanPhone = (phone) => {
-        if (!phone) return null;
-        let clean = phone.replace(/[^0-9]/g, '');
-        if (clean.startsWith('0')) clean = '62' + clean.slice(1);
-        return clean;
-    };
-
     const handleDelete = (poNumber) => {
-        if (window.confirm(`Yakin ingin menghapus Order ${poNumber}?`)) {
+        if (window.confirm(`Yakin ingin menghapus RO ${poNumber}?`)) {
             router.delete(route('purchasing.orders.destroy', poNumber));
         }
     };
@@ -142,8 +97,8 @@ export default function Index({
     const columns = useMemo(() => [
         {
             accessorKey: 'po_number',
-            header: ({ column }) => <DataTableColumnHeader column={column} title="No. PO & Tanggal" />,
-            meta: { title: 'No. PO' },
+            header: ({ column }) => <DataTableColumnHeader column={column} title="No. RO & Tanggal" />,
+            meta: { title: 'No. RO' },
             size: 145,
             minSize: 135,
             cell: ({ row }) => {
@@ -313,6 +268,9 @@ export default function Index({
             cell: ({ row }) => (
                 <div className="min-w-[125px] text-center whitespace-nowrap">
                     {getStatusBadge(row.original.status)}
+                    {row.original.receipt_status !== 'NONE' && (
+                        <div className="mt-1"><ReceiptBadge status={row.original.receipt_status} /></div>
+                    )}
                 </div>
             ),
         },
@@ -327,28 +285,28 @@ export default function Index({
                 return (
                     <div className="flex items-center justify-end gap-1 whitespace-nowrap">
                         <Link href={route('purchasing.orders.show', order.po_number)}>
-                            <Button variant="ghost" size="icon" className="h-7 w-7 text-slate-500 hover:text-blue-600" title="Lihat Detail PO">
+                            <Button variant="ghost" size="icon" className="h-7 w-7 text-slate-500 hover:text-blue-600" title="Lihat Detail RO">
                                 <Eye className="w-3.5 h-3.5" />
                             </Button>
                         </Link>
 
-                        {['DRAFT', 'PENDING_PIC_CHECK', 'REJECTED'].includes(order.status) && (
-                            <Link href={route('purchasing.orders.edit', order.po_number)}>
-                                <Button variant="ghost" size="icon" className="h-7 w-7 text-slate-500 hover:text-amber-600" title="Edit Pengajuan">
+                        {order.is_editable && (
+                            canManage && (<Link href={route('purchasing.orders.edit', order.po_number)}>
+                                <Button variant="ghost" size="icon" className="h-7 w-7 text-slate-500 hover:text-amber-600" title="Edit RO">
                                     <Pencil className="w-3.5 h-3.5" />
                                 </Button>
-                            </Link>
+                            </Link>)
                         )}
 
-                        <Button
+                        {canManage && (<Button
                             variant="ghost"
                             size="icon"
                             onClick={() => handleDelete(order.po_number)}
                             className="h-7 w-7 text-slate-500 hover:text-rose-600"
-                            title="Hapus PO"
+                            title="Hapus RO"
                         >
                             <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
+                        </Button>)}
                     </div>
                 );
             },
@@ -358,7 +316,7 @@ export default function Index({
 
     return (
         <AppLayout>
-            <Head title="Daftar Pembelian & Pengadaan (PO)" />
+            <Head title="Daftar Pembelian & Pengadaan (RO)" />
 
             <div className="space-y-6">
                 {/* Header Page */}
@@ -366,20 +324,20 @@ export default function Index({
                     <div>
                         <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
                             <ShoppingBag className="w-6 h-6 text-blue-600" />
-                            Pembelian Operasional & Pengadaan (PO)
+                            Pembelian Operasional & Pengadaan (RO)
                         </h1>
                         <p className="text-sm text-slate-500">
-                            Kelola alur pengadaan barang/jasa operasional dan aset inventaris dengan Double Sign-Off governance.
+                            Kelola alur pengadaan barang/jasa operasional dan aset inventaris dalam satu tempat.
                         </p>
                     </div>
 
                     <div className="flex items-center gap-2 flex-wrap">
-                        <Link href={route('purchasing.orders.create')}>
+                        {canManage && (<Link href={route('purchasing.orders.create')}>
                             <Button className="gap-2 bg-blue-600 hover:bg-blue-700 text-white shadow-sm">
                                 <Plus className="w-4 h-4" />
-                                Ajukan Pembelian Baru
+                                Tambah RO
                             </Button>
-                        </Link>
+                        </Link>)}
                     </div>
                 </div>
 
@@ -402,25 +360,23 @@ export default function Index({
                         </CardContent>
                     </Card>
 
-                    {/* Menunggu Persetujuan (Gabungan PIC & Finance) */}
+                    {/* Belum disetujui PIC */}
                     <Card
-                        className={`bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 transition-all cursor-pointer hover:border-blue-400 ${status === 'pending_approval' ? 'ring-2 ring-blue-500' : ''}`}
+                        className={`bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 transition-all cursor-pointer hover:border-blue-400 ${status === 'PENDING_PIC_CHECK' ? 'ring-2 ring-blue-500' : ''}`}
                         onClick={() => {
-                            const newStatus = status === 'pending_approval' ? 'all' : 'pending_approval';
+                            const newStatus = status === 'PENDING_PIC_CHECK' ? 'all' : 'PENDING_PIC_CHECK';
                             setStatus(newStatus);
                             handleFilterChange({ status: newStatus !== 'all' ? newStatus : undefined, page: 1 });
                         }}
                     >
                         <CardContent className="p-4 flex items-center justify-between">
                             <div className="space-y-1">
-                                <p className="text-xs text-slate-500 font-medium">Menunggu Persetujuan</p>
+                                <p className="text-xs text-slate-500 font-medium">Belum Disetujui PIC</p>
                                 <p className="text-xl font-bold text-blue-600 mt-0.5">
-                                    {(metrics.pending_approval ?? ((metrics.pending_pic || 0) + (metrics.pending_finance || 0)))}
+                                    {metrics.pending_approval || 0}
                                 </p>
                                 <div className="text-[11px] text-slate-500 dark:text-slate-400 space-x-1.5 mt-1">
-                                    <span>PIC: <strong className="text-blue-600 font-semibold">{metrics.pending_pic || 0}</strong></span>
-                                    <span>-</span>
-                                    <span>Finance: <strong className="text-amber-600 font-semibold">{metrics.pending_finance || 0}</strong></span>
+                                    <span>Sudah disetujui: <strong className="text-amber-600 font-semibold">{metrics.approved || 0}</strong></span>
                                 </div>
                             </div>
                             <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 shrink-0">
@@ -506,10 +462,10 @@ export default function Index({
                                             )}
                                         </span>
                                         <span>
-                                            - Sisa Kembalian Wajib Disetor: <strong>{metrics.pending_refund_count || 0} PO</strong> ({formatRupiah(metrics.total_refund_amount || 0)})
+                                            - Sisa Kembalian Wajib Disetor: <strong>{metrics.pending_refund_count || 0} RO</strong> ({formatRupiah(metrics.total_refund_amount || 0)})
                                         </span>
                                         <span>
-                                            - Klaim Reimburse Kekurangan: <strong>{metrics.pending_reimburse_count || 0} PO</strong> ({formatRupiah(metrics.total_reimburse_amount || 0)})
+                                            - Klaim Reimburse Kekurangan: <strong>{metrics.pending_reimburse_count || 0} RO</strong> ({formatRupiah(metrics.total_reimburse_amount || 0)})
                                         </span>
                                     </div>
                                 </div>
@@ -541,7 +497,7 @@ export default function Index({
                     </div>
                 )}
 
-                {/* TanStack Table v9 - Order Pembelian */}
+                {/* TanStack Table v9 - Request Order */}
                 <DataTable
                     columns={columns}
                     data={orders.data || []}
@@ -553,7 +509,7 @@ export default function Index({
                         handleFilterChange({ search: val, page: 1 });
                     }}
                     searchValue={search}
-                    searchPlaceholder="Cari No PO, barang, pemohon, vendor..."
+                    searchPlaceholder="Cari No RO, barang, pemohon, vendor..."
                     exportFileName="order_pembelian_po"
                     filterSlot={
                         <div className="flex flex-wrap items-center gap-2">
@@ -566,11 +522,9 @@ export default function Index({
                                 }}
                                 className="h-8 text-xs rounded-lg border-slate-200 dark:border-slate-800 dark:bg-slate-800 text-slate-700 dark:text-slate-300 py-1 pl-2.5 pr-7"
                             >
-                                <option value="all">Semua Approval</option>
-                                <option value="pending_approval">Menunggu Persetujuan (Semua)</option>
-                                <option value="PENDING_PIC_CHECK">Menunggu PIC</option>
-                                <option value="APPROVED_BY_PIC">Menunggu Finance</option>
-                                <option value="DRAFT">Draft</option>
+                                <option value="all">Semua Status</option>
+                                <option value="PENDING_PIC_CHECK">Belum disetujui PIC</option>
+                                <option value="APPROVED_BY_PIC">Disetujui PIC</option>
                                 <option value="PURCHASE_COMPLETED">Selesai</option>
                                 <option value="REJECTED">Ditolak</option>
                             </select>
@@ -641,8 +595,8 @@ export default function Index({
             <PurchaseHistoryModal
                 isOpen={isHistoryModalOpen}
                 onClose={() => setIsHistoryModalOpen(false)}
-                onSelectBenchmark={(item) => {
-                    router.visit(route('purchasing.orders.create'));
+                onSelectBenchmark={() => {
+                    if (canManage) router.visit(route('purchasing.orders.create'));
                 }}
             />
         </AppLayout>

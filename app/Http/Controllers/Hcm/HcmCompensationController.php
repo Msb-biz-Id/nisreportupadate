@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Hcm;
 
+use App\Support\HcmAccess;
 use App\Http\Controllers\Controller;
 use App\Models\Hcm\HcmCompensation;
 use App\Models\Hcm\HcmCompensationHistory;
@@ -24,7 +25,7 @@ class HcmCompensationController extends Controller
      */
     public function index(Request $request): Response
     {
-        Gate::authorize('hcm.manage-compensation');
+        HcmAccess::authorizeView('compensation');
 
         $search = $request->query('search', '');
         $statusFilter = $request->query('status', 'all');

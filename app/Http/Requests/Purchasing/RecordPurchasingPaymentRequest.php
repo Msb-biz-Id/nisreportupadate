@@ -8,12 +8,11 @@ class RecordPurchasingPaymentRequest extends FormRequest
 {
     /**
      * Determine if the user is authorized to make this request.
-     * Segregation of Duties: Only Finance / Superadmin can disburse and record payments.
+     * Pembayaran dicatat tim Purchasing sendiri, tanpa validasi Keuangan (lihat Note.md).
      */
     public function authorize(): bool
     {
-        return $this->user()?->can('purchasing.approve-finance')
-            || $this->user()?->hasRole(['superadmin', 'admin_keuangan']);
+        return $this->user()?->can('purchasing.manage-payments') ?? false;
     }
 
     /**

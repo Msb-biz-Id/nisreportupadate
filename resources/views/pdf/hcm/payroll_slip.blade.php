@@ -261,7 +261,7 @@
             word-break: break-all;
         }
 
-        /* BLOK DOUBLE SIGN-OFF (HCM & KEUANGAN) */
+        /* BLOK TANDA TANGAN */
         .signature-table {
             width: 100%;
             border-collapse: separate;
@@ -497,13 +497,13 @@
     </tr>
 </table>
 
-{{-- 6. DOUBLE SIGN-OFF OTORISASI (HCM & KEUANGAN) --}}
+{{-- 6. PENGESAHAN & PEMBAYARAN --}}
 <table class="signature-table">
     <tr>
-        {{-- SIGN LEVEL 1: HCM GATEKEEPER DATA --}}
+        {{-- PENGESAHAN HCM --}}
         <td>
             <div class="sign-card">
-                <div class="sign-title">Otorisasi Level 1: Human Capital Management</div>
+                <div class="sign-title">Disahkan Oleh: Human Capital Management</div>
                 <div class="sign-sub">Audit Absensi, Lembur &amp; Potongan</div>
                 <div class="sign-holder">
                     @if($payroll->hcm_signed_at && !empty($profile['show_signature_on_pdf']) && !empty($profile['signature_base64']))
@@ -520,19 +520,19 @@
             </div>
         </td>
 
-        {{-- SIGN LEVEL 2: KEUANGAN GATEKEEPER DANA --}}
+        {{-- PEMBAYARAN --}}
         <td>
             <div class="sign-card">
-                <div class="sign-title">Otorisasi Level 2: Departemen Keuangan</div>
-                <div class="sign-sub">Verifikasi Kas / Bank &amp; Pencairan Payroll</div>
+                <div class="sign-title">Dibayarkan Oleh: Human Capital Management</div>
+                <div class="sign-sub">Transfer Bank / Kas Payroll</div>
                 <div class="sign-holder">
                     @if($payroll->finance_signed_at && !empty($profile['show_signature_on_pdf']) && !empty($profile['signature_base64']))
-                        <img src="{{ $profile['signature_base64'] }}" class="sign-img" alt="TTD Keuangan">
+                        <img src="{{ $profile['signature_base64'] }}" class="sign-img" alt="TTD Pembayaran">
                     @endif
                 </div>
-                <div class="sign-name">{{ $payroll->financeSigner?->name ?? ('Tim Keuangan ' . ($profile['company_name'] ?? '')) }}</div>
+                <div class="sign-name">{{ $payroll->financeSigner?->name ?? ($profile['division_name'] ?? 'Divisi HCM') }}</div>
                 <div class="sign-date">
-                    {{ $payroll->finance_signed_at ? \Carbon\Carbon::parse($payroll->finance_signed_at)->isoFormat('D MMMM Y, HH:mm') . ' WIB' : 'Menunggu Pencairan Keuangan' }}
+                    {{ $payroll->finance_signed_at ? \Carbon\Carbon::parse($payroll->finance_signed_at)->isoFormat('D MMMM Y, HH:mm') . ' WIB' : 'Menunggu Pembayaran' }}
                 </div>
             </div>
         </td>

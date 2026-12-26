@@ -66,6 +66,17 @@ class PurchasingMaterialStock extends Model
         ];
     }
 
+    /** "Kilogram (Kg)" -> [kilogram, kg], supaya penulisan satuan RO dan stok bisa dicocokkan. */
+    public static function unitTokens(?string $unit): array
+    {
+        return array_values(array_filter(preg_split('/[^a-z0-9]+/', mb_strtolower((string) $unit))));
+    }
+
+    public function usesUnit(?string $unit): bool
+    {
+        return array_intersect(self::unitTokens($unit), self::unitTokens($this->unit)) !== [];
+    }
+
     public function usages(): HasMany
     {
         return $this->hasMany(PurchasingMaterialUsage::class, 'material_stock_id')->orderByDesc('usage_date');

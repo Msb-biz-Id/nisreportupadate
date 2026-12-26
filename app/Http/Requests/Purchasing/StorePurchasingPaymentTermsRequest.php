@@ -12,8 +12,7 @@ class StorePurchasingPaymentTermsRequest extends FormRequest
     public function authorize(): bool
     {
         return $this->user()?->can('purchasing.manage-orders')
-            || $this->user()?->can('purchasing.approve-finance')
-            || $this->user()?->hasRole(['superadmin', 'admin_purchasing', 'admin_keuangan']);
+            || $this->user()?->can('purchasing.manage-payments');
     }
 
     /**

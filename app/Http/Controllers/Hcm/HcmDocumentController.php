@@ -149,7 +149,7 @@ class HcmDocumentController extends Controller
             'submission_date' => ['nullable', 'date'],
             'approval_date' => ['nullable', 'date'],
             'status' => ['required', 'string', 'max:50'],
-            'file_upload' => ['nullable', 'file', 'mimes:pdf,doc,docx,xls,xlsx,png,jpg', 'max:10240'],
+            'file_upload' => ['nullable', 'file', 'mimes:pdf,doc,docx,xls,xlsx,png,jpg,jpeg,webp', 'max:10240'],
             'file_url' => ['nullable', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
         ]);
@@ -162,6 +162,7 @@ class HcmDocumentController extends Controller
             $validated['file_url'] = $uploaded['url'];
         }
         unset($validated['file_upload']);
+        $validated['effective_date'] ??= now()->toDateString(); // kolom wajib di database
 
         HcmInternalDocument::create([
             ...$validated,
@@ -191,7 +192,7 @@ class HcmDocumentController extends Controller
             'submission_date' => ['nullable', 'date'],
             'approval_date' => ['nullable', 'date'],
             'status' => ['required', 'string', 'max:50'],
-            'file_upload' => ['nullable', 'file', 'mimes:pdf,doc,docx,xls,xlsx,png,jpg', 'max:10240'],
+            'file_upload' => ['nullable', 'file', 'mimes:pdf,doc,docx,xls,xlsx,png,jpg,jpeg,webp', 'max:10240'],
             'file_url' => ['nullable', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
         ]);
@@ -204,6 +205,7 @@ class HcmDocumentController extends Controller
             $validated['file_url'] = $uploaded['url'];
         }
         unset($validated['file_upload']);
+        $validated['effective_date'] ??= $document->effective_date;
 
         $document->update($validated);
 
