@@ -12,7 +12,9 @@ import { Label } from '@/Components/ui/label';
 import { Input } from '@/Components/ui/input';
 
 export default function AdminBrand({ stats, filters }) {
-    const { app } = usePage().props;
+    const { app, auth } = usePage().props;
+    // Ringkasan Keuangan & Sinkronisasi Mingguan hanya untuk admin keuangan
+    const isAdminKeuangan = auth?.user?.roles?.includes('admin_keuangan') ?? false;
     const [metric, setMetric] = useState('omset');
     const targetView = app?.target_view || 'pcs'; // 'both', 'revenue', 'pcs'
 
@@ -238,7 +240,8 @@ export default function AdminBrand({ stats, filters }) {
                 </Card>
             </div>
 
-            {/* Ringkasan Keuangan & Sinkronisasi Mingguan */}
+            {/* Ringkasan Keuangan & Sinkronisasi Mingguan — khusus admin keuangan */}
+            {isAdminKeuangan && (
             <div className="space-y-4">
                 <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                     <div>
@@ -536,6 +539,7 @@ export default function AdminBrand({ stats, filters }) {
                     </CardContent>
                 </Card>
             </div>
+            )}
 
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
                 <Card className="lg:col-span-2">
