@@ -44,8 +44,14 @@ class HcmEventReminders extends Command
             $durationDays = $ev->end_date ? $ev->start_date->diffInDays($ev->end_date) : 0;
             $candidateEnd = $candidate->copy()->addDays($durationDays);
 
-            $exists = HcmCompanyEvent::where('is_annual_recurring', true)
-                ->where('title', $ev->title)
+            // Kejadian terbaru yang memegang tanda berulang. Dengan begitu menghapus atau mengganti nama
+            // agenda tahun depan tidak membuatnya muncul lagi dari agenda tahun ini.
+            if ($candidate->lte($ev->start_date)) {
+                continue;
+            }
+            $ev->update(['is_annual_recurring' => false]);
+
+            $exists = HcmCompanyEvent::where('title', $ev->title)
                 ->whereDate('start_date', $candidate->toDateString())
                 ->exists();
 

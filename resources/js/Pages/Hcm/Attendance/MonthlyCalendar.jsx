@@ -2,32 +2,23 @@ import { Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 import {
     CalendarDays,
-    Calendar,
     ChevronLeft,
     ChevronRight,
     Users,
-    CheckCircle2,
-    Clock,
-    AlertCircle,
     FileSpreadsheet,
     Printer,
     Search,
-    Filter,
     ArrowLeft,
-    Check,
-    X,
-    Percent,
     MessageSquare,
     UserCheck,
     GraduationCap,
 } from 'lucide-react';
 import WhatsAppSummaryModal from './Components/WhatsAppSummaryModal';
 import AppLayout from '@/Layouts/AppLayout';
+import { toDateInput } from '@/lib/utils';
 import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
-import { Label } from '@/Components/ui/label';
-import { Badge } from '@/Components/ui/badge';
 import { SearchableSelect } from '@/Components/ui/searchable-select';
 
 export default function MonthlyCalendar({
@@ -39,7 +30,7 @@ export default function MonthlyCalendar({
     filters,
     metrics,
 }) {
-    const [selectedMonth, setSelectedMonth] = useState(month || new Date().toISOString().substring(0, 7));
+    const [selectedMonth, setSelectedMonth] = useState(month || toDateInput().slice(0, 7));
     const [category, setCategory] = useState(filters.category || 'all');
     const [department, setDepartment] = useState(filters.department || 'all');
     const [search, setSearch] = useState(filters.search || '');
@@ -535,7 +526,7 @@ export default function MonthlyCalendar({
 
                                                 {/* Rekap Ringkasan Kanan */}
                                                 <td className="p-2 text-center font-semibold text-emerald-600 border-l border-zinc-200 dark:border-zinc-800">
-                                                    {emp.summary.hadir || 0}
+                                                    {emp.summary.hadir || 0}{(emp.summary?.pulang_cepat ?? 0) > 0 && <span title="Pulang cepat" className="ml-0.5 text-[9px] font-normal text-orange-600">+{emp.summary.pulang_cepat}PC</span>}
                                                 </td>
                                                 <td className="p-2 text-center font-semibold text-amber-600">
                                                     {emp.summary.terlambat || 0}
@@ -581,7 +572,7 @@ export default function MonthlyCalendar({
                 isOpen={isWaModalOpen}
                 onClose={() => setIsWaModalOpen(false)}
                 defaultType="monthly"
-                initialDate={new Date().toISOString().split('T')[0]}
+                initialDate={toDateInput()}
                 initialMonth={selectedMonth}
                 initialCategory={category}
                 initialDepartment={department}

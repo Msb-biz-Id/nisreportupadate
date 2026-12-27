@@ -1,5 +1,5 @@
 import { Head, router, useForm } from '@inertiajs/react';
-import { formatDate } from '@/lib/utils';
+import { formatDate, toDateInput } from '@/lib/utils';
 import { useMemo, useState } from 'react';
 import {
     CalendarDays,
@@ -12,9 +12,7 @@ import {
     Clock,
     CheckCircle2,
     Sparkles,
-    AlertCircle,
     Layers,
-    Tag,
 } from 'lucide-react';
 import AppLayout from '@/Layouts/AppLayout';
 import { Button } from '@/Components/ui/button';
@@ -22,7 +20,6 @@ import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
 import { Badge } from '@/Components/ui/badge';
 import { Textarea } from '@/Components/ui/textarea';
-import { Card, CardContent } from '@/Components/ui/card';
 import { DataTable } from '@/Components/DataTable/DataTable';
 import { DataTableColumnHeader } from '@/Components/DataTable/DataTableColumnHeader';
 import {
@@ -42,7 +39,7 @@ export default function HcmEventsIndex({
     eventTypes = [],
     today,
 }) {
-    const todayStr = today || new Date().toISOString().slice(0, 10);
+    const todayStr = today || toDateInput();
 
     // Filter state
     const [statusFilter, setStatusFilter] = useState(filters.status || 'all'); // 'all', 'upcoming', 'ongoing', 'completed'
@@ -84,9 +81,9 @@ export default function HcmEventsIndex({
 
     const statusOptions = [
         { label: 'Semua Status Pelaksanaan', value: 'all' },
-        { label: '⏳ Belum Terlaksana (Mendatang)', value: 'upcoming' },
-        { label: '🚀 Sedang Berlangsung', value: 'ongoing' },
-        { label: '✅ Sudah Terlaksana (Selesai)', value: 'completed' },
+        { label: 'Belum Terlaksana (Mendatang)', value: 'upcoming' },
+        { label: 'Sedang Berlangsung', value: 'ongoing' },
+        { label: 'Sudah Terlaksana (Selesai)', value: 'completed' },
     ];
 
     const emptyForm = {
@@ -547,6 +544,18 @@ export default function HcmEventsIndex({
                     }
                     filterSlot={
                         <>
+                            <div className="w-48 sm:w-52">
+                                <SearchableSelect
+                                    value={statusFilter}
+                                    onValueChange={(val) => {
+                                        setStatusFilter(val || 'all');
+                                        handleFilterChange(val || 'all', typeFilter, monthFilter, yearFilter);
+                                    }}
+                                    options={statusOptions}
+                                    placeholder="Status Pelaksanaan"
+                                    className="h-9 text-xs"
+                                />
+                            </div>
                             <div className="w-48 sm:w-52">
                                 <SearchableSelect
                                     value={typeFilter}

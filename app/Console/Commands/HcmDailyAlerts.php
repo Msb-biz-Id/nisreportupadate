@@ -8,7 +8,6 @@ use App\Models\Hcm\HcmEmployee;
 use App\Models\Hcm\HcmIntern;
 use App\Models\Hcm\HcmLeaveRequest;
 use App\Services\Notifications\IdealNotificationService;
-use Carbon\Carbon;
 use Illuminate\Console\Command;
 
 class HcmDailyAlerts extends Command
@@ -85,11 +84,9 @@ class HcmDailyAlerts extends Command
     private function contractWarnings(): void
     {
         foreach ([60, 30] as $threshold) {
-            $target = now()->addDays($threshold)->toDateString();
-
             $contracts = HcmContract::with('employee:id,name,employee_code,is_active')
-                ->whereDate('end_date', $target)
-                ->whereHas('employee', fn ($q) => $q->where('is_active', true))
+                ->expiringWithin($threshold)
+                ->where('end_date', now()->addDays($threshold)->toDateString())
                 ->get();
 
             if ($contracts->isEmpty()) {
@@ -111,51 +108,41 @@ class HcmDailyAlerts extends Command
     }
 
     /**
-     * Mangkir: karyawan aktif tanpa absensi hari ini dan tanpa izin/cuti disetujui.
+     * Ketidakhadiran yang perlu ditindaklanjuti hari ini.
+     *
+     * Kebijakan presensi: hari kerja tanpa catatan berarti hadir. Karena itu yang diingatkan hanya yang
+     * tercatat Alpha dan yang izinnya ditolak; Alpha tidak dicatat otomatis karena sistem tidak bisa tahu
+     * apakah karyawan itu tetap masuk, sedangkan Alpha memotong uang makan.
      */
     private function unexcusedAbsence(): void
     {
         $today = now()->toDateString();
 
-        // Auto-tandai Alpha untuk karyawan yang pengajuan izin/cuti hari ini DITOLAK namun tidak hadir.
-        // Ini mengaitkan tiket REJECTED -> Alpha/Mangkir -> potong uang makan.
+        $alphaIds = HcmAttendance::where('attendance_date', $today)->where('attendance_category', 'Alpha/Mangkir')->pluck('employee_id');
+        $recordedIds = HcmAttendance::where('attendance_date', $today)->pluck('employee_id');
         $rejectedIds = HcmLeaveRequest::where('status', 'REJECTED')
             ->whereDate('start_date', '<=', $today)
             ->whereDate('end_date', '>=', $today)
-            ->pluck('employee_id')
-            ->all();
+            ->whereNotIn('employee_id', $recordedIds)
+            ->pluck('employee_id');
 
-        foreach ($rejectedIds as $empId) {
-            HcmAttendance::firstOrCreate(
-                ['employee_id' => $empId, 'attendance_date' => $today],
-                [
-                    'attendance_category' => 'Alpha/Mangkir',
-                    'notes' => 'Otomatis: izin/cuti ditolak & tidak hadir.',
-                ]
-            );
-        }
-
-        $presentIds = HcmAttendance::whereDate('attendance_date', $today)->pluck('employee_id')->all();
-
-        $onLeaveIds = HcmLeaveRequest::where('status', 'APPROVED')
-            ->whereDate('start_date', '<=', $today)
-            ->whereDate('end_date', '>=', $today)
-            ->pluck('employee_id')
-            ->all();
-
-        $count = HcmEmployee::where('is_active', true)
-            ->whereNotIn('id', $presentIds)
-            ->whereNotIn('id', $onLeaveIds)
-            ->count();
+        $employees = HcmEmployee::where('is_active', true)
+            ->whereIn('id', $alphaIds->merge($rejectedIds)->unique())
+            ->orderBy('name')
+            ->get()
+            ->reject(fn ($e) => $e->isWeeklyOffDay($today));
+        $count = $employees->count();
 
         if ($count <= 0) {
             $this->info('Mangkir: tidak ada.');
             return;
         }
 
+        $names = $employees->map(fn ($e) => $e->name . ($rejectedIds->contains($e->id) ? ' (izin ditolak, pastikan hadir)' : ' (Alpha)'))->implode('; ');
+
         IdealNotificationService::dispatch('hcm_unexcused_absence', [
             'title' => 'Peringatan Mangkir (Unexcused Absence)',
-            'body' => "{$count} karyawan belum melakukan konfirmasi ketidakhadiran hari ini tanpa keterangan.",
+            'body' => "Perlu ditindaklanjuti: {$names}. Catat Alpha di Presensi bila memang tidak masuk.",
             'action_url' => route('hcm.attendance.index'),
             'action_label' => 'Buka Presensi',
             'emoji' => '🚨',

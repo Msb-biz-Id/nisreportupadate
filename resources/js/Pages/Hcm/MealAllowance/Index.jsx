@@ -1,24 +1,10 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { useState, useMemo } from 'react';
-import {
-    UtensilsCrossed,
-    Calendar,
-    Settings,
-    Plus,
-    Search,
-    ShieldCheck,
-    CheckCircle2,
-    DollarSign,
-    Lock,
-    Unlock,
-    AlertCircle,
-    ArrowRight,
-    Sparkles,
-    SlidersHorizontal,
-} from 'lucide-react';
+import { UtensilsCrossed, ShieldCheck, Lock, Unlock, ArrowRight, Sparkles, SlidersHorizontal } from 'lucide-react';
 import { useCan } from '@/lib/permissions';
 import AppLayout from '@/Layouts/AppLayout';
-import { Card, CardContent } from '@/Components/ui/card';
+import { toDateInput } from '@/lib/utils';
+import { Card } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
@@ -52,7 +38,7 @@ export default function MealAllowanceIndex({
     const generateForm = useForm({
         period_month: now.getMonth() + 1,
         period_year: now.getFullYear(),
-        payout_date: new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split('T')[0], // Akhir bulan
+        payout_date: toDateInput(new Date(now.getFullYear(), now.getMonth() + 1, 0)), // Akhir bulan
     });
 
     const formatRp = (val) => {
@@ -215,8 +201,8 @@ export default function MealAllowanceIndex({
             },
             {
                 id: 'actions',
-                size: 140,
-                minSize: 130,
+                size: 200,
+                minSize: 190,
                 pinned: 'right',
                 header: () => <div className="text-center text-xs font-semibold">Aksi</div>,
                 cell: ({ row }) => {
@@ -230,6 +216,15 @@ export default function MealAllowanceIndex({
                                 Lembar Rekap
                                 <ArrowRight className="h-3.5 w-3.5" />
                             </Link>
+                            {canManage && b.status === 'DRAFT' && (
+                                <button
+                                    type="button"
+                                    onClick={() => confirm(`Hapus draf ${b.batch_code}? Batch bisa digenerate ulang setelahnya.`) && router.delete(route('hcm.meal-allowance.batches.destroy', b.batch_code), { preserveScroll: true })}
+                                    className="ml-3 text-xs text-rose-600 font-medium hover:underline"
+                                >
+                                    Hapus Draf
+                                </button>
+                            )}
                         </div>
                     );
                 },
@@ -237,7 +232,7 @@ export default function MealAllowanceIndex({
                 meta: { title: 'Aksi' },
             },
         ],
-        []
+        [canManage]
     );
 
     return (
@@ -319,15 +314,15 @@ export default function MealAllowanceIndex({
                         <div className="flex items-center gap-2">
                             <span className="font-semibold text-zinc-900 dark:text-zinc-100">Aturan Blueprint:</span>
                             <span className="text-zinc-600 dark:text-zinc-400">
-                                Tarif: <strong>{formatRp(settings.monthly_rate)}/bln</strong> (Rp 70.000/mgg)
+                                Tarif: <strong>{formatRp(settings.monthly_rate)}/bln</strong> ({formatRp(settings.monthly_rate / 4)}/mgg)
                             </span>
                             <span className="text-zinc-300 dark:text-zinc-700">-</span>
                             <span className="text-rose-600 dark:text-rose-400">
-                                Sanksi Telat ≥ 4x: <strong>Uang Makan DITAHAN (HOLD)</strong>
+                                Sanksi Telat ≥ {settings.max_late_tolerance + 1}x: <strong>Uang Makan DITAHAN (HOLD)</strong>
                             </span>
                             <span className="text-zinc-300 dark:text-zinc-700">-</span>
                             <span className="text-amber-600 dark:text-amber-400">
-                                Izin &gt; 2x: <strong>Batal Hak Bonus Bulanan</strong>
+                                Izin &gt; {settings.max_permit_bonus_limit}x: <strong>Batal Hak Bonus Bulanan</strong>
                             </span>
                         </div>
                         <div className="flex items-center gap-2 text-zinc-500">
@@ -353,7 +348,7 @@ export default function MealAllowanceIndex({
                     }}
                     searchValue={search}
                     searchPlaceholder="Cari kode batch..."
-                    exportFileName={`Batch_Uang_Makan_${new Date().toISOString().slice(0, 10)}`}
+                    exportFileName={`Batch_Uang_Makan_${toDateInput()}`}
                     filterSlot={
                         <div className="flex items-center gap-2 min-w-[200px]">
                             <SearchableSelect

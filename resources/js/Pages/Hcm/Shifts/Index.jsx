@@ -8,24 +8,19 @@ import {
     ChevronRight,
     Users,
     Plus,
-    Filter,
     Search,
     Edit3,
     Trash2,
-    CheckCircle2,
-    XCircle,
-    Layers,
     Sparkles,
-    AlertCircle,
     Check,
     X,
     RotateCcw,
     SlidersHorizontal,
-    ArrowRight,
     Info,
 } from 'lucide-react';
 import { useCan } from '@/lib/permissions';
 import AppLayout from '@/Layouts/AppLayout';
+import { toDateInput } from '@/lib/utils';
 import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
@@ -33,7 +28,6 @@ import { Label } from '@/Components/ui/label';
 import { Badge } from '@/Components/ui/badge';
 import { Textarea } from '@/Components/ui/textarea';
 import { Switch } from '@/Components/ui/switch';
-import { SearchableSelect } from '@/Components/ui/searchable-select';
 import { DataTable, DataTableColumnHeader } from '@/Components/DataTable';
 import {
     Dialog,
@@ -79,7 +73,7 @@ export default function ShiftsIndex({
 }) {
     const canManage = useCan('hcm.manage-attendance');
     const [currentTab, setCurrentTab] = useState(filters.tab || initialTab || 'roster');
-    const [currentMonth, setCurrentMonth] = useState(filters.month || propMonth || new Date().toISOString().substring(0, 7));
+    const [currentMonth, setCurrentMonth] = useState(filters.month || propMonth || toDateInput().slice(0, 7));
     const [selectedDepartment, setSelectedDepartment] = useState(filters.department || 'all');
     const [selectedDivision, setSelectedDivision] = useState(filters.division || 'all');
     const [searchTerm, setSearchTerm] = useState(filters.search || '');
@@ -667,6 +661,25 @@ export default function ShiftsIndex({
                                     ))}
                                 </select>
 
+                                {/* Filter Divisi */}
+                                <select
+                                    value={selectedDivision}
+                                    onChange={(e) => {
+                                        setSelectedDivision(e.target.value);
+                                        router.get(
+                                            route('hcm.shifts.index'),
+                                            { tab: 'roster', month: currentMonth, department: selectedDepartment, division: e.target.value, search: searchTerm },
+                                            { preserveState: true }
+                                        );
+                                    }}
+                                    className="h-8 text-xs rounded-lg border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 focus:ring-indigo-500"
+                                >
+                                    <option value="all">Semua Divisi</option>
+                                    {divisions.map((div) => (
+                                        <option key={div} value={div}>{div}</option>
+                                    ))}
+                                </select>
+
                                 {/* Search Bar */}
                                 <div className="relative">
                                     <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-zinc-400" />
@@ -904,7 +917,7 @@ export default function ShiftsIndex({
                             columns={shiftColumns}
                             data={shifts}
                             searchPlaceholder="Cari kode atau nama shift..."
-                            exportFileName={`Master_Shift_${new Date().toISOString().slice(0, 10)}`}
+                            exportFileName={`Master_Shift_${toDateInput()}`}
                             emptyMessage="Belum ada master shift kerja."
                         />
                     </div>

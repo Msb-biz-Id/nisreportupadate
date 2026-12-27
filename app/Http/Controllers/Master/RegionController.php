@@ -125,18 +125,26 @@ class RegionController extends Controller
     }
 
     /**
-     * Cache wrapper — jika request ke API gagal, return array kosong.
+     * Hanya hasil yang berisi yang disimpan, supaya satu kegagalan jaringan tidak membuat pilihan kosong selama 7 hari.
      */
     private function cached(string $key, callable $fetch): array
     {
-        return Cache::remember("regions.{$key}", self::TTL, function () use ($fetch, $key) {
-            try {
-                $result = $fetch();
-                return is_array($result) ? $result : [];
-            } catch (\Throwable $e) {
-                Log::warning("Region API failed for key: regions.{$key}", ['error' => $e->getMessage()]);
-                return [];
-            }
-        });
+        $cached = Cache::get("regions.{$key}");
+        if (! empty($cached)) {
+            return $cached;
+        }
+
+        try {
+            $result = $fetch();
+        } catch (\Throwable $e) {
+            Log::warning("Region API failed for key: regions.{$key}", ['error' => $e->getMessage()]);
+            $result = null;
+        }
+        if (! is_array($result) || ! $result) {
+            return [];
+        }
+        Cache::put("regions.{$key}", $result, self::TTL);
+
+        return $result;
     }
 }

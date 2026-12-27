@@ -2,7 +2,6 @@
 
 namespace App\Exports;
 
-use App\Models\Hcm\HcmEmployeeReward;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
@@ -68,6 +67,9 @@ class HcmRewardExport implements FromArray, WithTitle, ShouldAutoSize, WithEvent
         return [
             AfterSheet::class => function (AfterSheet $event) {
                 $sheet = $event->sheet->getDelegate();
+                // Judul di kolom A jangan ikut melebarkan kolom No.
+                $sheet->getColumnDimension('A')->setAutoSize(false)->setWidth(6);
+                $sheet->getPageSetup()->setOrientation('landscape')->setFitToWidth(1)->setFitToHeight(0);
                 $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
                 $sheet->getStyle('A2')->getFont()->setBold(true)->setSize(12)->getColor()->setRGB('1E40AF');
                 $sheet->getStyle("A{$this->headerRow}:I{$this->headerRow}")->applyFromArray([

@@ -3,13 +3,11 @@
 namespace App\Http\Controllers\Hcm;
 
 use App\Http\Controllers\Controller;
-use App\Models\Hcm\HcmContract;
 use App\Models\Hcm\HcmEmployee;
 use App\Models\Hcm\HcmIssuedLetter;
 use App\Models\Hcm\HcmLetterTemplate;
 use App\Models\User;
 use App\Services\ActivityLogger;
-use App\Services\HcmLetterNumberService;
 use App\Services\HcmLetterService;
 use App\Support\HcmAccess;
 use Carbon\Carbon;

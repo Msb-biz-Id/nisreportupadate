@@ -1,11 +1,8 @@
-import { Head, Link, router, useForm } from '@inertiajs/react';
+import { Head, router, useForm } from '@inertiajs/react';
 import { useState, useMemo } from 'react';
 import {
     Award,
     Plus,
-    Search,
-    Filter,
-    Calendar,
     DollarSign,
     CheckCircle2,
     Clock,
@@ -13,14 +10,13 @@ import {
     Edit2,
     Trash2,
     Gift,
-    Sparkles,
-    UserCheck,
-    FileText,
     FileSpreadsheet,
     RotateCcw,
+    ChevronDown,
 } from 'lucide-react';
 import { useCan } from '@/lib/permissions';
 import AppLayout from '@/Layouts/AppLayout';
+import { toDateInput } from '@/lib/utils';
 import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
@@ -294,7 +290,20 @@ export default function RewardsIndex({
             header: ({ column }) => <DataTableColumnHeader column={column} title="Status Penyaluran" className="justify-center" />,
             cell: ({ row }) => (
                 <div className="text-center">
-                    {getStatusBadge(row.original.distribution_status)}
+                    {canManage ? (
+                        <span className="relative inline-flex items-center gap-1" title="Klik untuk mengubah status">
+                            {getStatusBadge(row.original.distribution_status)}
+                            <ChevronDown className="h-3 w-3 text-zinc-400" />
+                            <select
+                                aria-label={`Ubah status ${row.original.reward_name}`}
+                                value={row.original.distribution_status}
+                                onChange={(e) => router.patch(route('hcm.rewards.update-status', row.original.uuid || row.original.id), { distribution_status: e.target.value }, { preserveScroll: true })}
+                                className="absolute inset-0 w-full cursor-pointer opacity-0"
+                            >
+                                {[...new Set([row.original.distribution_status, ...distributionStatuses])].map((st) => <option key={st} value={st}>{st}</option>)}
+                            </select>
+                        </span>
+                    ) : getStatusBadge(row.original.distribution_status)}
                 </div>
             ),
         },
@@ -484,7 +493,7 @@ export default function RewardsIndex({
                     }}
                     searchValue={search}
                     searchPlaceholder="Cari reward / nama karyawan..."
-                    exportFileName={`Reward_Apresiasi_${new Date().toISOString().slice(0, 10)}`}
+                    exportFileName={`Reward_Apresiasi_${toDateInput()}`}
                     filterSlot={
                         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                             <div className="w-full sm:w-[130px]">

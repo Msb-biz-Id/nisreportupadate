@@ -11,7 +11,6 @@ use App\Models\Hcm\HcmWorkShift;
 use App\Support\HcmDateHelper;
 use Carbon\Carbon;
 use Carbon\CarbonPeriod;
-use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -29,7 +28,7 @@ class HcmShiftController extends Controller
     {
         HcmAccess::authorizeView('attendance');
 
-        $selectedMonth = $request->query('month', date('Y-m'));
+        $selectedMonth = HcmDateHelper::monthInput($request->query('month'));
         $departmentFilter = $request->query('department', 'all');
         $divisionFilter = $request->query('division', 'all');
         $search = $request->query('search', '');
@@ -210,6 +209,7 @@ class HcmShiftController extends Controller
     {
         Gate::authorize('hcm.manage-attendance');
 
+        $request->merge(['shift_code' => strtoupper(trim((string) $request->input('shift_code')))]); // keunikan dicek dalam huruf besar
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'shift_code' => ['required', 'string', 'max:20', 'unique:hcm_work_shifts,shift_code'],
@@ -249,6 +249,7 @@ class HcmShiftController extends Controller
     {
         Gate::authorize('hcm.manage-attendance');
 
+        $request->merge(['shift_code' => strtoupper(trim((string) $request->input('shift_code')))]); // keunikan dicek dalam huruf besar
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'shift_code' => ['required', 'string', 'max:20', 'unique:hcm_work_shifts,shift_code,' . $shift->id],

@@ -12,32 +12,25 @@ import {
     FileSpreadsheet,
     Printer,
     Search,
-    Filter,
     Layers,
     Save,
     Sparkles,
     ShieldAlert,
-    ExternalLink,
-    X,
     Check,
-    AlertTriangle,
-    Eye,
     TrendingUp,
     FileText,
     MessageSquare,
-    Share2,
-    Download,
     UserCheck,
     GraduationCap,
     DoorOpen,
     Plus,
     Trash2,
     Paperclip,
-    Upload,
 } from 'lucide-react';
 import { useCan } from '@/lib/permissions';
 import WhatsAppSummaryModal from './Components/WhatsAppSummaryModal';
 import AppLayout from '@/Layouts/AppLayout';
+import { toDateInput } from '@/lib/utils';
 import CanLink from '@/Components/CanLink';
 import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
@@ -81,14 +74,14 @@ export default function AttendanceIndex({
     const [currentTab, setCurrentTab] = useState(filters.tab || initialTab || 'matrix');
 
     // State Filter Matriks Bulanan
-    const [currentMonth, setCurrentMonth] = useState(filters.month || propMonth || new Date().toISOString().substring(0, 7));
+    const [currentMonth, setCurrentMonth] = useState(filters.month || propMonth || toDateInput().slice(0, 7));
     const [currentYear, setCurrentYear] = useState(filters.year || propYear || new Date().getFullYear());
     const [selectedCategory, setSelectedCategory] = useState(filters.category || 'all');
     const [selectedDepartment, setSelectedDepartment] = useState(filters.department || 'all');
     const [searchTerm, setSearchTerm] = useState(filters.search || '');
 
     // State Entri Harian
-    const [dailyDate, setDailyDate] = useState(filters.date || propDate || new Date().toISOString().split('T')[0]);
+    const [dailyDate, setDailyDate] = useState(filters.date || propDate || toDateInput());
     const [dailyRows, setDailyRows] = useState(dailyMatrixData);
     const [isDirty, setIsDirty] = useState(false);
     const [isSavingDaily, setIsSavingDaily] = useState(false);
@@ -1464,7 +1457,7 @@ export default function AttendanceIndex({
 
                                                     {/* Summary Counts */}
                                                     <td className="p-1 text-center font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50/20 dark:bg-emerald-950/10 font-mono">
-                                                        {emp.summary?.hadir ?? 0}
+                                                        {emp.summary?.hadir ?? 0}{(emp.summary?.pulang_cepat ?? 0) > 0 && <span title="Pulang cepat" className="ml-0.5 text-[9px] font-normal text-orange-600">+{emp.summary.pulang_cepat}PC</span>}
                                                     </td>
                                                     <td className="p-1 text-center font-bold text-amber-600 dark:text-amber-400 bg-amber-50/20 dark:bg-amber-950/10 font-mono">
                                                         {emp.summary?.terlambat ?? 0}
@@ -1619,7 +1612,7 @@ export default function AttendanceIndex({
                                                                     </div>
                                                                 </div>
                                                             </td>
-                                                            <td className="p-2 text-center font-bold text-emerald-600 dark:text-emerald-400 font-mono">{emp.annual_totals?.hadir ?? 0}</td>
+                                                            <td className="p-2 text-center font-bold text-emerald-600 dark:text-emerald-400 font-mono">{emp.annual_totals?.hadir ?? 0}{(emp.annual_totals?.pulang_cepat ?? 0) > 0 && <span title="Pulang cepat" className="ml-0.5 text-[9px] font-normal text-orange-600">+{emp.annual_totals.pulang_cepat}PC</span>}</td>
                                                             <td className="p-2 text-center font-mono text-amber-600">{emp.annual_totals?.terlambat ?? 0}</td>
                                                             <td className="p-2 text-center font-mono text-sky-600">{emp.annual_totals?.izin ?? 0}</td>
                                                             <td className="p-2 text-center font-mono text-purple-600">{emp.annual_totals?.sakit ?? 0}</td>
@@ -1658,7 +1651,7 @@ export default function AttendanceIndex({
                                                                                     <th className="p-2 font-bold text-center text-purple-700 dark:text-purple-400">Sakit</th>
                                                                                     <th className="p-2 font-bold text-center text-teal-700 dark:text-teal-400">Cuti</th>
                                                                                     <th className="p-2 font-bold text-center text-rose-700 dark:text-rose-400">Alpha</th>
-                                                                                    <th className="p-2 font-bold text-center">Total Catatan</th>
+                                                                                    <th className="p-2 font-bold text-center">Hari Kerja</th>
                                                                                     <th className="p-2 font-bold text-center text-indigo-700 dark:text-indigo-400">% Kehadiran</th>
                                                                                 </tr>
                                                                             </thead>
@@ -1668,7 +1661,7 @@ export default function AttendanceIndex({
                                                                                     return (
                                                                                         <tr key={mInfo.year_month} className={mInfo.is_current ? 'bg-indigo-50/20 dark:bg-indigo-950/10 font-medium' : ''}>
                                                                                             <td className="p-2 font-semibold text-zinc-800 dark:text-zinc-200">{mInfo.full_label}</td>
-                                                                                            <td className="p-2 text-center font-mono text-emerald-600">{monthData?.hadir ?? 0}</td>
+                                                                                            <td className="p-2 text-center font-mono text-emerald-600">{monthData?.hadir ?? 0}{(monthData?.pulang_cepat ?? 0) > 0 && <span title="Pulang cepat" className="ml-0.5 text-[9px] font-normal text-orange-600">+{monthData.pulang_cepat}PC</span>}</td>
                                                                                             <td className={`p-2 text-center font-mono ${monthData?.terlambat > 2 ? 'text-rose-600' : 'text-amber-600'}`}>{monthData?.terlambat ?? 0}</td>
                                                                                             <td className="p-2 text-center font-mono text-sky-600">{monthData?.izin ?? 0}</td>
                                                                                             <td className="p-2 text-center font-mono text-purple-600">{monthData?.sakit ?? 0}</td>

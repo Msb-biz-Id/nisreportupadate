@@ -4,6 +4,8 @@ namespace App\Exports;
 
 use App\Models\Hcm\HcmAttendance;
 use App\Models\Hcm\HcmEmployee;
+use App\Models\Hcm\HcmOvertime;
+use App\Services\HcmAttendanceYearService;
 use App\Models\Hcm\HcmLeaveRequest;
 use App\Support\HcmDateHelper;
 use Carbon\Carbon;
@@ -12,7 +14,6 @@ use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use Maatwebsite\Excel\Events\AfterSheet;
-use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
@@ -61,6 +62,9 @@ class HcmAttendanceDailyExport implements FromArray, WithTitle, ShouldAutoSize, 
             ->get()
             ->keyBy('employee_id');
 
+        $overtimes = HcmOvertime::whereIn('employee_id', $employeeIds)->where('overtime_date', $this->date)
+            ->groupBy('employee_id')->selectRaw('employee_id, SUM(duration_hours) as hours')->pluck('hours', 'employee_id');
+
         // Labels
         $catLabel = match ($this->category) {
             'REGULAR' => 'Karyawan Reguler (Managerial / Kontrak / Borongan)',
@@ -104,6 +108,7 @@ class HcmAttendanceDailyExport implements FromArray, WithTitle, ShouldAutoSize, 
         $no = 1;
         $cntHadir = 0;
         $cntTerlambat = 0;
+        $cntPulangCepat = 0;
         $cntIzin = 0;
         $cntSakit = 0;
         $cntCuti = 0;
@@ -121,48 +126,43 @@ class HcmAttendanceDailyExport implements FromArray, WithTitle, ShouldAutoSize, 
             $checkIn = '-';
             $checkOut = '-';
             $lateMinutes = 0;
-            $overtimeHours = 0.0;
+            $overtimeHours = (float) ($overtimes[$emp->id] ?? 0);
             $notes = '';
 
             if ($att) {
-                $rawCat = strtoupper(trim((string)$att->attendance_category));
-                $catNorm = match (true) {
-                    in_array($rawCat, ['PRESENT', 'HADIR']) => 'Hadir Tepat',
-                    in_array($rawCat, ['LATE', 'TERLAMBAT']) => 'Terlambat',
-                    in_array($rawCat, ['PERMIT', 'IZIN', 'DINAS LUAR']) => 'Izin',
-                    in_array($rawCat, ['SICK', 'SAKIT']) => 'Sakit',
-                    in_array($rawCat, ['LEAVE', 'CUTI']) || str_contains($rawCat, 'CUTI') => 'Cuti',
-                    in_array($rawCat, ['ALPHA', 'ALPHA/MANGKIR']) => 'Alpha/Mangkir',
-                    default => $att->attendance_category,
-                };
-                $statusText = $catNorm;
-                $checkIn = $att->clock_in ? Carbon::parse($att->clock_in)->format('H:i') : ($att->check_in ? Carbon::parse($att->check_in)->format('H:i') : '-');
-                $checkOut = $att->clock_out ? Carbon::parse($att->clock_out)->format('H:i') : ($att->check_out ? Carbon::parse($att->check_out)->format('H:i') : '-');
+                $label = HcmAttendanceYearService::label($att->attendance_category);
+                $statusText = ['Hadir' => 'Hadir Tepat', 'Telat' => 'Terlambat', 'P. Cepat' => 'Pulang Cepat', 'Alpha' => 'Alpha/Mangkir', 'Libur' => 'Libur Bersama'][$label] ?? $label ?? $att->attendance_category;
+                $checkIn = $att->clock_in ? Carbon::parse($att->clock_in)->format('H:i') : '-';
+                $checkOut = $att->clock_out ? Carbon::parse($att->clock_out)->format('H:i') : '-';
                 $lateMinutes = (int) ($att->late_minutes ?? 0);
-                $overtimeHours = (float) ($att->overtime_hours ?? 0);
                 $notes = $att->notes ?? '';
 
-                if (in_array($rawCat, ['PRESENT', 'HADIR'])) $cntHadir++;
-                elseif (in_array($rawCat, ['LATE', 'TERLAMBAT'])) $cntTerlambat++;
-                elseif (in_array($rawCat, ['PERMIT', 'IZIN', 'DINAS LUAR'])) $cntIzin++;
-                elseif (in_array($rawCat, ['SICK', 'SAKIT'])) $cntSakit++;
-                elseif (in_array($rawCat, ['LEAVE', 'CUTI']) || str_contains($rawCat, 'CUTI')) $cntCuti++;
-                elseif (in_array($rawCat, ['ALPHA', 'ALPHA/MANGKIR'])) $cntAlpha++;
-            } elseif ($leave && !$emp->isWeeklyOffDay($this->date)) {
-                $statusText = match ($leave->leave_type) {
-                    'SAKIT' => 'Sakit (Cuti)',
-                    'IZIN' => 'Izin (Cuti)',
-                    default => 'Cuti Tahunan',
+                match ($label) {
+                    'Hadir' => $cntHadir++,
+                    'Telat' => $cntTerlambat++,
+                    'P. Cepat' => $cntPulangCepat++,
+                    'Izin' => $cntIzin++,
+                    'Sakit' => $cntSakit++,
+                    'Cuti' => $cntCuti++,
+                    'Alpha' => $cntAlpha++,
+                    'Libur' => $cntLibur++,
+                    default => null,
                 };
+            } elseif ($leave && !$emp->isWeeklyOffDay($this->date)) {
+                $label = HcmAttendanceYearService::label($leave->attendanceCategory());
+                $statusText = "{$leave->leave_type} (Disetujui)";
                 $notes = $leave->reason ?? 'Disetujui di Portal HCM';
-                if ($leave->leave_type === 'SAKIT') $cntSakit++;
-                elseif ($leave->leave_type === 'IZIN') $cntIzin++;
+                if ($label === 'Sakit') $cntSakit++;
+                elseif ($label === 'Izin') $cntIzin++;
                 else $cntCuti++;
             } else {
                 $isPastOrToday = $this->date <= Carbon::today()->toDateString();
                 $isOffForEmp = $emp->isWeeklyOffDay($this->date);
 
-                if ($isPastOrToday && !$isOffForEmp) {
+                $joined = $emp->join_date ?: $emp->original_join_date;
+                if ($joined && $carbonDate->lt(Carbon::parse($joined))) {
+                    $statusText = 'Belum Mulai Bekerja';
+                } elseif ($isPastOrToday && !$isOffForEmp) {
                     $statusText = 'Hadir (Otomatis)';
                     $cntHadir++;
                 } else {
@@ -195,7 +195,7 @@ class HcmAttendanceDailyExport implements FromArray, WithTitle, ShouldAutoSize, 
         }
 
         // 7. Total Row
-        $summaryText = "TOTAL: {$employees->count()} Personel (Hadir: {$cntHadir}, Telat: {$cntTerlambat}, Izin: {$cntIzin}, Sakit: {$cntSakit}, Cuti: {$cntCuti}, Alpha: {$cntAlpha}, Libur: {$cntLibur}, Belum: {$cntBelum})";
+        $summaryText = "TOTAL: {$employees->count()} Personel (Hadir: {$cntHadir}, Telat: {$cntTerlambat}, Pulang Cepat: {$cntPulangCepat}, Izin: {$cntIzin}, Sakit: {$cntSakit}, Cuti: {$cntCuti}, Alpha: {$cntAlpha}, Libur: {$cntLibur}, Belum: {$cntBelum})";
         $totalRow = [
             $summaryText, '', '', '', '', '', '', '', '',
             $totalLateMin > 0 ? $totalLateMin : '-',
@@ -218,6 +218,9 @@ class HcmAttendanceDailyExport implements FromArray, WithTitle, ShouldAutoSize, 
         return [
             AfterSheet::class => function (AfterSheet $event) {
                 $sheet = $event->sheet->getDelegate();
+                // Judul di kolom A jangan ikut melebarkan kolom No.
+                $sheet->getColumnDimension('A')->setAutoSize(false)->setWidth(6);
+                $sheet->getPageSetup()->setOrientation('landscape')->setFitToWidth(1)->setFitToHeight(0);
                 $highestCol = 'L';
                 $totalRowIdx = $this->totalRow;
 

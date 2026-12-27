@@ -3,7 +3,6 @@
 namespace App\Models\Hcm;
 
 use App\Models\User;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -25,6 +24,7 @@ class HcmAttendance extends Model
         'notes',
         'attachment_status',
         'attachment_url',
+        'leave_request_id',
         'created_by',
     ];
 
@@ -85,22 +85,5 @@ class HcmAttendance extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
-    }
-
-    /**
-     * Scope filter tanggal presensi.
-     */
-    public function scopeForDate(Builder $query, string $date): Builder
-    {
-        return $query->whereDate('attendance_date', $date);
-    }
-
-    /**
-     * Scope filter bulan & tahun presensi.
-     */
-    public function scopeForMonth(Builder $query, int $year, int $month): Builder
-    {
-        return $query->whereYear('attendance_date', $year)
-                     ->whereMonth('attendance_date', $month);
     }
 }

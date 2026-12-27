@@ -1,5 +1,5 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { formatDate } from '@/lib/utils';
+import { formatDate, toDateInput } from '@/lib/utils';
 import { compressImageForUpload } from '@/lib/imageCompression';
 import { useCan } from '@/lib/permissions';
 import { useState, useMemo } from 'react';
@@ -15,12 +15,8 @@ import {
     Award,
     LogOut,
     Plus,
-    Building2,
     Briefcase,
     CreditCard,
-    Shield,
-    Phone,
-    Mail,
     MapPin,
     AlertCircle,
     CheckCircle2,
@@ -32,9 +28,7 @@ import {
     Printer,
     Trash2,
     Edit2,
-    Gift,
     Eye,
-    ChevronLeft,
     ChevronRight,
     Scissors,
     XCircle,
@@ -43,7 +37,6 @@ import {
     Paperclip,
     ShieldAlert,
     Filter,
-    Sparkles,
 } from 'lucide-react';
 import AppLayout from '@/Layouts/AppLayout';
 import UniversalDocumentViewer from '@/Components/Hcm/UniversalDocumentViewer';
@@ -109,6 +102,8 @@ export default function EmployeeShow({
         setPdfPreview({ url: `${dossierUrl}?action=stream`, name: `${isIntern ? 'Buku Riwayat Magang' : 'Buku Riwayat Karyawan'} - ${employee.name}` });
     const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
     const [photoUploadError, setPhotoUploadError] = useState('');
+    const [photoPreview, setPhotoPreview] = useState(null); // tampil langsung selagi foto dikirim
+    const photoSrc = photoPreview || employee.photo_url;
 
     // Form Tambah Kontrak Baru
     const contractForm = useForm({
@@ -117,7 +112,7 @@ export default function EmployeeShow({
         position: employee.position || dropdowns.positions?.[0] || '',
         legal_entity: employee.legal_entity || dropdowns.legal_entities?.[0] || '',
         duration_text: '1 Tahun',
-        start_date: new Date().toISOString().split('T')[0],
+        start_date: toDateInput(),
         end_date: '',
         review_status: 'Aktif',
         file_contract: null,
@@ -129,7 +124,7 @@ export default function EmployeeShow({
     const compensationForm = useForm({
         new_salary: employee.compensation?.current_salary ? employee.compensation.current_salary + 200000 : 2500000,
         increment_amount: 200000,
-        effective_date: new Date().toISOString().split('T')[0],
+        effective_date: toDateInput(),
         reason: 'Evaluasi Siklus 6 Bulan',
     });
 
@@ -294,7 +289,7 @@ export default function EmployeeShow({
     // Form Rekap Offboarding (Modul 12)
     const offboardingForm = useForm({
         position: employee.offboarding?.position || employee.position || '',
-        exit_date: (employee.offboarding?.exit_date || new Date().toISOString()).slice(0, 10),
+        exit_date: (employee.offboarding?.exit_date || toDateInput()).slice(0, 10),
         exit_reason: employee.offboarding?.exit_reason || '',
         notice_compliance: employee.offboarding?.notice_compliance || '',
         rights_status: employee.offboarding?.rights_status || '',
@@ -646,11 +641,11 @@ export default function EmployeeShow({
                             <CardHeader className="text-center pb-2">
                                 <div className="relative mx-auto w-28">
                                     <div className="w-28 h-36 mx-auto rounded-lg overflow-hidden border-2 border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 shadow-sm flex items-center justify-center">
-                                        {employee.photo_url ? (
+                                        {photoSrc ? (
                                             <img
-                                                src={employee.photo_url}
+                                                src={photoSrc}
                                                 alt={employee.name}
-                                                className="w-full h-full object-cover"
+                                                className={`w-full h-full object-cover ${isUploadingPhoto ? 'opacity-60' : ''}`}
                                             />
                                         ) : (
                                             <div className="flex flex-col items-center justify-center text-zinc-400 p-2 text-center">
@@ -680,6 +675,8 @@ export default function EmployeeShow({
                                                     setIsUploadingPhoto(true);
                                                     try {
                                                         const compressed = await compressImageForUpload(file);
+                                                        const preview = URL.createObjectURL(compressed);
+                                                        setPhotoPreview(preview);
                                                         const formData = new FormData();
                                                         formData.append('photo', compressed);
                                                         router.post(route('hcm.employees.photo.update', employee.employee_code || employee.id), formData, {
@@ -688,7 +685,11 @@ export default function EmployeeShow({
                                                             onError: (errors) => {
                                                                 setPhotoUploadError(errors?.photo || 'Gagal mengunggah foto.');
                                                             },
-                                                            onFinish: () => setIsUploadingPhoto(false),
+                                                            onFinish: () => {
+                                                                setIsUploadingPhoto(false);
+                                                                setPhotoPreview(null);
+                                                                URL.revokeObjectURL(preview);
+                                                            },
                                                         });
                                                     } catch {
                                                         setPhotoUploadError('Gagal memproses foto. Gunakan JPG, PNG, atau WebP.');
@@ -745,8 +746,12 @@ export default function EmployeeShow({
                                     ['No. Telepon', employee.phone_number],
                                     ['Email', employee.email],
                                     ['Ukuran Seragam', employee.shirt_size],
-                                    ['Alamat Domisili', employee.full_address, true],
                                 ]}
+                            />
+                            <InfoCard
+                                title="Alamat Domisili"
+                                icon={MapPin}
+                                items={employee.address_details || []}
                             />
                             <InfoCard
                                 title="Status Kepegawaian"

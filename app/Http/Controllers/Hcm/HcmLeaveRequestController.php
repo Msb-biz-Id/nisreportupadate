@@ -16,11 +16,23 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class HcmLeaveRequestController extends Controller
 {
+    private const DEFAULT_TYPES = ['Cuti Tahunan', 'Izin', 'Sakit', 'Dinas Luar', 'Cuti Bersama'];
+
+    /** Jenis pengajuan mengikuti Master Data; yang bukan ketidakhadiran resmi tidak bisa diajukan. */
+    private static function leaveTypes(): array
+    {
+        return array_values(array_diff(
+            HcmMasterOption::getOptions('kategori_kehadiran'),
+            ['Hadir', 'Terlambat', 'Pulang Cepat', 'Alpha/Mangkir']
+        )) ?: self::DEFAULT_TYPES;
+    }
+
     /**
      * Tampilkan daftar tiket permohonan Cuti / Izin / Sakit.
      */
@@ -40,10 +52,10 @@ class HcmLeaveRequestController extends Controller
             'creator:id,name',
         ])
             ->when($escapedSearch, function ($q, $term) {
-                $q->whereHas('employee', function ($eq) use ($term) {
+                $q->where(fn ($sub) => $sub->whereHas('employee', function ($eq) use ($term) {
                     $eq->where('name', 'like', "%{$term}%")
                        ->orWhere('employee_code', 'like', "%{$term}%");
-                })->orWhere('reason', 'like', "%{$term}%");
+                })->orWhere('reason', 'like', "%{$term}%"));
             })
             ->when($statusFilter !== 'all', fn ($q) => $q->where('status', $statusFilter))
             ->when($typeFilter !== 'all', fn ($q) => $q->where('leave_type', $typeFilter))
@@ -85,16 +97,7 @@ class HcmLeaveRequestController extends Controller
             ],
             'metrics' => $metrics,
             'employees' => $employees,
-            'leaveTypes' => HcmMasterOption::getOptions('kategori_kehadiran') ? array_values(array_filter(
-                HcmMasterOption::getOptions('kategori_kehadiran'),
-                fn ($t) => !in_array($t, ['Hadir', 'Terlambat', 'Pulang Cepat', 'Alpha/Mangkir'])
-            )) : [
-                'Cuti Tahunan',
-                'Izin',
-                'Sakit',
-                'Dinas Luar',
-                'Cuti Bersama',
-            ],
+            'leaveTypes' => self::leaveTypes(),
         ]);
     }
 
@@ -107,7 +110,7 @@ class HcmLeaveRequestController extends Controller
 
         $validated = $request->validate([
             'employee_id' => ['required', 'exists:hcm_employees,id'],
-            'leave_type' => ['required', 'string', 'in:Cuti Tahunan,Izin,Sakit,Dinas Luar,Cuti Bersama'],
+            'leave_type' => ['required', 'string', Rule::in([...self::leaveTypes(), ...self::DEFAULT_TYPES])],
             'start_date' => ['required', 'date'],
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
             'reason' => ['required', 'string', 'max:500'],
@@ -171,16 +174,7 @@ class HcmLeaveRequestController extends Controller
             $period = CarbonPeriod::create($leaveRequest->start_date, $leaveRequest->end_date);
             $employee = $leaveRequest->employee;
 
-            // Map jenis leave_type ke attendance_category
-            $categoryMap = [
-                'Cuti Tahunan' => 'Cuti',
-                'Cuti Bersama' => 'Libur/Cuti Bersama',
-                'Izin' => 'Izin',
-                'Sakit' => 'Sakit',
-                'Dinas Luar' => 'Dinas Luar',
-            ];
-
-            $attendanceCategory = $categoryMap[$leaveRequest->leave_type] ?? 'Izin';
+            $attendanceCategory = $leaveRequest->attendanceCategory();
 
             foreach ($period as $date) {
                 $dateStr = $date->format('Y-m-d');
@@ -203,6 +197,7 @@ class HcmLeaveRequestController extends Controller
                         'notes' => "Disetujui: {$leaveRequest->reason}",
                         'attachment_status' => $leaveRequest->attachment_url ? 'Terlampir' : 'Tidak Terlampir',
                         'attachment_url' => $leaveRequest->attachment_url,
+                        'leave_request_id' => $leaveRequest->id,
                         'created_by' => Auth::id(),
                     ]
                 );
@@ -225,16 +220,29 @@ class HcmLeaveRequestController extends Controller
             'rejection_reason' => ['required', 'string', 'max:500'],
         ]);
 
-        $leaveRequest->update([
-            'status' => 'REJECTED',
-            'rejection_reason' => $validated['rejection_reason'],
-            'reviewed_by' => Auth::id(),
-            'reviewed_at' => now(),
-        ]);
+        $removed = 0;
+        DB::transaction(function () use ($leaveRequest, $validated, &$removed) {
+            // Membatalkan persetujuan: catatan presensi yang dibuat oleh tiket ini ikut dihapus.
+            if ($leaveRequest->status === 'APPROVED') {
+                $removed = HcmAttendance::where('employee_id', $leaveRequest->employee_id)
+                    ->where(fn ($q) => $q->where('leave_request_id', $leaveRequest->id)
+                        ->orWhere(fn ($old) => $old->whereNull('leave_request_id')
+                            ->whereBetween('attendance_date', [Carbon::parse($leaveRequest->start_date)->toDateString(), Carbon::parse($leaveRequest->end_date)->toDateString()])
+                            ->where('notes', "Disetujui: {$leaveRequest->reason}")))
+                    ->delete();
+            }
+
+            $leaveRequest->update([
+                'status' => 'REJECTED',
+                'rejection_reason' => $validated['rejection_reason'],
+                'reviewed_by' => Auth::id(),
+                'reviewed_at' => now(),
+            ]);
+        });
 
         ActivityLogger::log('reject', 'hcm', $leaveRequest, "Menolak {$leaveRequest->leave_type} {$leaveRequest->employee?->name}. Alasan: {$validated['rejection_reason']}");
 
-        return redirect()->back()->with('success', 'Permohonan Cuti/Izin telah ditolak.');
+        return redirect()->back()->with('success', 'Permohonan Cuti/Izin telah ditolak.' . ($removed ? " {$removed} catatan presensinya dibatalkan." : ''));
     }
 
     /**

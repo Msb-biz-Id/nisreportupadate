@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Head, router, useForm } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
+import { toDateInput } from '@/lib/utils';
 import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
@@ -29,7 +30,7 @@ export default function ExternalLetterIndex({ letters, filters = {}, metrics = {
     const [editing, setEditing] = useState(null);
 
     const form = useForm({
-        letter_date: new Date().toISOString().split('T')[0],
+        letter_date: toDateInput(),
         direction: 'Surat Masuk',
         external_letter_no: '',
         sender: '',
@@ -70,7 +71,7 @@ export default function ExternalLetterIndex({ letters, filters = {}, metrics = {
         setEditing(null);
         form.reset();
         form.setData({
-            letter_date: new Date().toISOString().split('T')[0],
+            letter_date: toDateInput(),
             direction: 'Surat Masuk',
             external_letter_no: '',
             sender: '',
@@ -374,7 +375,7 @@ export default function ExternalLetterIndex({ letters, filters = {}, metrics = {
                     }}
                     enableColumnVisibility={true}
                     enableExport={true}
-                    exportFilename={`hcm_surat_eksternal_${new Date().toISOString().slice(0, 10)}`}
+                    exportFilename={`hcm_surat_eksternal_${toDateInput()}`}
                     exportTitle="Daftar Surat Eksternal HCM"
                 />
             </div>

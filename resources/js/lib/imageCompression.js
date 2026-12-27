@@ -1,6 +1,6 @@
-const MAX_DIMENSION = 1200;
+const MAX_DIMENSION = 800; // pasfoto 3x4 cm tetap tajam saat dicetak
 const MAX_BYTES = 1800 * 1024; // di bawah batas upload server 2MB
-const INITIAL_QUALITY = 0.86;
+const INITIAL_QUALITY = 0.82;
 
 function loadImage(src) {
     return new Promise((resolve, reject) => {

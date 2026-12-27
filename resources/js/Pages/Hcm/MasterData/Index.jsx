@@ -10,11 +10,11 @@ import {
     CheckCircle2,
     XCircle,
     Layers,
-    ArrowUpDown,
     SlidersHorizontal,
     Sparkles,
 } from 'lucide-react';
 import AppLayout from '@/Layouts/AppLayout';
+import { toDateInput } from '@/lib/utils';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
@@ -55,7 +55,6 @@ export default function HcmMasterDataIndex({
 }) {
     // State lokal untuk filter
     const [categorySearch, setCategorySearch] = useState('');
-    const [optionSearch, setOptionSearch] = useState(filters.search || '');
     const [statusFilter, setStatusFilter] = useState(filters.status || 'all');
 
     // Dialog state
@@ -105,23 +104,6 @@ export default function HcmMasterDataIndex({
         );
     }
 
-    // Handle filter pencarian opsi
-    function handleOptionSearchSubmit(e) {
-        e.preventDefault();
-        router.get(
-            route('hcm.master-data.index'),
-            {
-                category: selectedCategory?.code,
-                search: optionSearch || undefined,
-                status: statusFilter !== 'all' ? statusFilter : undefined,
-            },
-            {
-                preserveState: true,
-                preserveScroll: true,
-            }
-        );
-    }
-
     // Handle filter status
     function handleStatusFilterChange(newStatus) {
         setStatusFilter(newStatus);
@@ -129,7 +111,7 @@ export default function HcmMasterDataIndex({
             route('hcm.master-data.index'),
             {
                 category: selectedCategory?.code,
-                search: optionSearch || undefined,
+                search: filters.search || undefined,
                 status: newStatus !== 'all' ? newStatus : undefined,
             },
             {
@@ -514,7 +496,7 @@ export default function HcmMasterDataIndex({
                                         filterSlot={filterSlot}
                                         enableColumnVisibility={true}
                                         enableExport={true}
-                                        exportFilename={`master_${selectedCategory.code}_${new Date().toISOString().slice(0, 10)}`}
+                                        exportFilename={`master_${selectedCategory.code}_${toDateInput()}`}
                                         exportTitle={`Master Data - ${selectedCategory.name}`}
                                     />
                                 </CardContent>

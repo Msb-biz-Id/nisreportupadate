@@ -3,6 +3,7 @@
 namespace App\Models\Hcm;
 
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -96,6 +97,41 @@ class HcmContract extends Model
     public function employee(): BelongsTo
     {
         return $this->belongsTo(HcmEmployee::class, 'employee_id');
+    }
+
+    /**
+     * Kontrak yang sedang berjalan hari ini, dinilai dari tanggalnya. review_status diisi manual
+     * sehingga tidak bisa dijadikan patokan, kecuali untuk yang memang sudah diakhiri.
+     */
+    public function scopeRunning(Builder $query): Builder
+    {
+        $today = today()->toDateString();
+
+        return $query->where('start_date', '<=', $today)
+            ->where(fn ($q) => $q->whereNull('end_date')->orWhere('end_date', '>=', $today))
+            ->where(function ($q) {
+                foreach (['Selesai%', 'Kontrak Selesai%', 'Berakhir%', 'Resign%', 'Habis%', 'Dibatalkan%'] as $ended) {
+                    $q->where('review_status', 'not like', $ended);
+                }
+            });
+    }
+
+    /** Perlu keputusan: segera berakhir, karyawannya aktif, dan belum ada kontrak penggantinya. */
+    public function scopeExpiringWithin(Builder $query, int $days): Builder
+    {
+        return $query->running()
+            ->whereNotNull('end_date')
+            ->where('end_date', '<=', today()->addDays($days)->toDateString())
+            ->whereHas('employee', fn ($q) => $q->where('is_active', true))
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('hcm_contracts as next')
+                ->whereColumn('next.employee_id', 'hcm_contracts.employee_id')
+                ->whereColumn('next.start_date', '>', 'hcm_contracts.start_date'));
+    }
+
+    /** Bukan arsip: tidak ada kontrak lain milik karyawan ini yang mulai lebih baru. */
+    public function isNewest(): bool
+    {
+        return ! self::where('employee_id', $this->employee_id)->where('id', '!=', $this->id)->where('start_date', '>', $this->start_date->toDateString())->exists();
     }
 
     /**

@@ -10,6 +10,7 @@ use App\Models\Hcm\HcmApplicantInterview;
 use App\Models\Hcm\HcmJobApplicant;
 use App\Models\Hcm\HcmJobPosting;
 use App\Models\Hcm\HcmMasterOption;
+use App\Models\Hcm\HcmOffboarding;
 use App\Models\Hcm\HcmOnboarding;
 use App\Services\ActivityLogger;
 use Illuminate\Http\RedirectResponse;
@@ -19,6 +20,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Maatwebsite\Excel\Facades\Excel;
@@ -89,7 +91,6 @@ class HcmRecruitmentController extends Controller
             ],
             'metrics' => $metrics,
             'departments' => $departments,
-            'divisions' => $divisions,
             'positions' => $divisions,
             'legalEntities' => $legalEntities,
             'channels' => $channels,
@@ -383,7 +384,29 @@ class HcmRecruitmentController extends Controller
         $department = $overrides['department'] ?? ($posting?->department ?: 'Umum');
         $div = $overrides['division'] ?? $overrides['position'] ?? ($posting?->position ?: ($posting?->title ?: 'Umum'));
 
-        $employee = HcmEmployee::create([
+        // NIK yang sama = orang yang sama. Mantan karyawan diaktifkan kembali dengan ID & riwayat lamanya.
+        $former = $applicant->nik_ktp ? HcmEmployee::where('nik_ktp', $applicant->nik_ktp)->first() : null;
+        if ($former?->is_active) {
+            throw ValidationException::withMessages(['status' => "NIK pelamar ini milik karyawan aktif {$former->name} ({$former->employee_code}). Periksa datanya dulu."]);
+        }
+        if ($former) {
+            $former->update(array_filter([
+                'department' => $department,
+                'division' => $div,
+                'position' => $div,
+                'job_level' => $overrides['job_level'] ?? 'Staff',
+                'employment_status' => $overrides['employment_status'] ?? 'Trainee (Probation)',
+                'legal_entity' => $posting?->legal_entity,
+                'phone_number' => $applicant->phone_number,
+                'email' => $applicant->email,
+                'join_date' => $joinDate,
+                'is_active' => true,
+                'notes' => trim("{$former->notes}\nBergabung kembali {$joinDate} lewat rekrutmen {$applicant->applicant_code}."),
+            ]));
+            HcmOffboarding::where('employee_id', $former->id)->delete();
+        }
+
+        $employee = $former ?? HcmEmployee::create([
             'employee_code' => $code,
             'name' => $applicant->name,
             'nickname' => $applicant->nickname ?? Str::before($applicant->name, ' '),
@@ -393,7 +416,8 @@ class HcmRecruitmentController extends Controller
             'phone_number' => $applicant->phone_number ?: '-',
             'email' => $applicant->email,
             'education' => $applicant->education ?: 'SMA Sederajat',
-            'address' => $applicant->address,
+            // Alamat pelamar satu baris: pecah ke kolom RT/RW & wilayah.
+            ...(app(\App\Services\HcmAddressParser::class)->parse($applicant->address) ?: ['address' => $applicant->address]),
             'nik_ktp' => $applicant->nik_ktp ?: ('AUTO-' . Str::random(10)),
             'marital_status' => $applicant->marital_status ?? 'Belum Menikah',
             'shirt_size' => $applicant->shirt_size ?? 'L',

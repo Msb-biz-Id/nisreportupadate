@@ -122,6 +122,9 @@ class HcmRecruitmentSummarySheet implements FromArray, WithTitle, ShouldAutoSize
         return [
             AfterSheet::class => function (AfterSheet $event) {
                 $sheet = $event->sheet->getDelegate();
+                // Judul di kolom A jangan ikut melebarkan kolom No.
+                $sheet->getColumnDimension('A')->setAutoSize(false)->setWidth(6);
+                $sheet->getPageSetup()->setOrientation('landscape')->setFitToWidth(1)->setFitToHeight(0);
 
                 // Judul Perusahaan & Divisi
                 $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14)->getColor()->setRGB('0F172A');

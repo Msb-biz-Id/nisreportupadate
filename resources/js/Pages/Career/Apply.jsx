@@ -1,14 +1,28 @@
 import React, { useState } from 'react';
 import { Head, useForm, Link } from '@inertiajs/react';
-import { 
-    Briefcase, MapPin, Clock, Calendar, Users, CheckCircle2, 
-    FileText, User, Phone, Mail, GraduationCap, Award, 
-    Upload, AlertCircle, Sparkles, Send, ArrowLeft,
-    Home, Copy, Check, ArrowUp, ChevronRight
+import {
+    Briefcase,
+    MapPin,
+    Users,
+    CheckCircle2,
+    FileText,
+    User,
+    Phone,
+    GraduationCap,
+    Award,
+    Upload,
+    AlertCircle,
+    Sparkles,
+    Send,
+    ArrowLeft,
+    Home,
+    Copy,
+    Check,
+    ArrowUp,
 } from 'lucide-react';
 
 export default function CareerApply({ job, company = {}, flash = {} }) {
-    const { data, setData, post, processing, errors, reset, wasSuccessful } = useForm({
+    const { data, setData, post, processing, errors, reset } = useForm({
         name: '',
         nickname: '',
         gender: 'Laki Laki',
@@ -102,7 +116,7 @@ export default function CareerApply({ job, company = {}, flash = {} }) {
                         </div>
                     </Link>
                     <div className="flex items-center gap-2.5">
-                        {job.is_active && job.status === 'Aktif' ? (
+                        {job.is_open ? (
                             <button
                                 type="button"
                                 onClick={() => {
@@ -263,7 +277,7 @@ export default function CareerApply({ job, company = {}, flash = {} }) {
                         )}
 
                         <div className="flex justify-end pt-4">
-                            {job.is_active && job.status === 'Aktif' ? (
+                            {job.is_open ? (
                                 <button
                                     onClick={() => setActiveTab('apply')}
                                     style={{ backgroundColor: company?.theme_color || '#a8001c' }}
@@ -284,7 +298,7 @@ export default function CareerApply({ job, company = {}, flash = {} }) {
 
                 {/* Tab 2: Application Form */}
                 {activeTab === 'apply' && (
-                    (!job.is_active || job.status !== 'Aktif') ? (
+                    !job.is_open ? (
                         <div className="bg-white rounded-2xl border border-slate-200 p-8 sm:p-12 text-center space-y-4 shadow-xs">
                             <div className="w-14 h-14 bg-rose-50 text-rose-500 border border-rose-100 rounded-full flex items-center justify-center mx-auto">
                                 <AlertCircle className="w-7 h-7" />

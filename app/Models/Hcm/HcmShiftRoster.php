@@ -3,7 +3,6 @@
 namespace App\Models\Hcm;
 
 use App\Models\User;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -68,21 +67,5 @@ class HcmShiftRoster extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
-    }
-
-    public function scopeForDate(Builder $query, string $date): Builder
-    {
-        return $query->whereDate('roster_date', $date);
-    }
-
-    public function scopeForDateRange(Builder $query, string $startDate, string $endDate): Builder
-    {
-        return $query->whereBetween('roster_date', [$startDate, $endDate]);
-    }
-
-    public function scopeForMonth(Builder $query, int $year, int $month): Builder
-    {
-        return $query->whereYear('roster_date', $year)
-                     ->whereMonth('roster_date', $month);
     }
 }

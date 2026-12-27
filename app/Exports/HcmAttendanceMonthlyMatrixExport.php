@@ -2,9 +2,9 @@
 
 namespace App\Exports;
 
-use App\Models\Hcm\HcmAttendance;
 use App\Models\Hcm\HcmEmployee;
-use App\Models\Hcm\HcmLeaveRequest;
+use App\Models\Hcm\HcmOvertime;
+use App\Services\HcmAttendanceYearService;
 use App\Support\HcmDateHelper;
 use Carbon\Carbon;
 use Maatwebsite\Excel\Concerns\FromArray;
@@ -57,50 +57,12 @@ class HcmAttendanceMonthlyMatrixExport implements FromArray, WithTitle, ShouldAu
         $employees = $empQuery->get();
         $employeeIds = $employees->pluck('id');
 
-        // 2. Fetch Attendances & Leaves
-        $attendances = HcmAttendance::whereBetween('attendance_date', [$startOfMonth->toDateString(), $endOfMonth->toDateString()])
-            ->whereIn('employee_id', $employeeIds)
-            ->get();
-
-        $leaves = HcmLeaveRequest::where('status', 'APPROVED')
-            ->where(function ($q) use ($startOfMonth, $endOfMonth) {
-                $q->whereBetween('start_date', [$startOfMonth->toDateString(), $endOfMonth->toDateString()])
-                    ->orWhereBetween('end_date', [$startOfMonth->toDateString(), $endOfMonth->toDateString()])
-                    ->orWhere(function ($sub) use ($startOfMonth, $endOfMonth) {
-                        $sub->where('start_date', '<=', $startOfMonth->toDateString())
-                            ->where('end_date', '>=', $endOfMonth->toDateString());
-                    });
-            })
-            ->whereIn('employee_id', $employeeIds)
-            ->get();
-
-        // Index attendances
-        $attKeyed = [];
-        foreach ($attendances as $att) {
-            $dayNum = (int) Carbon::parse($att->attendance_date)->format('j');
-            $attKeyed[$att->employee_id][$dayNum] = [
-                'category' => $att->attendance_category,
-                'overtime' => (float) ($att->overtime_hours ?? 0),
-            ];
-        }
-
-        // Index leaves
-        $leaveKeyed = [];
-        foreach ($leaves as $lv) {
-            $lvStart = Carbon::parse($lv->start_date);
-            $lvEnd = Carbon::parse($lv->end_date);
-            for ($d = 1; $d <= $daysInMonth; $d++) {
-                $checkDate = $startOfMonth->copy()->day($d);
-                if ($checkDate->betweenIncluded($lvStart, $lvEnd)) {
-                    $leaveCode = match ($lv->leave_type) {
-                        'SAKIT' => 'S',
-                        'IZIN' => 'I',
-                        default => 'C',
-                    };
-                    $leaveKeyed[$lv->employee_id][$d] = $leaveCode;
-                }
-            }
-        }
+        // 2. Status tiap hari (aturan yang sama dengan halaman Presensi) & jam lembur
+        $labels = app(HcmAttendanceYearService::class)->dayLabels($employees, $startOfMonth, $endOfMonth);
+        $overtimes = HcmOvertime::whereIn('employee_id', $employeeIds)
+            ->whereBetween('overtime_date', [$startOfMonth->toDateString(), $endOfMonth->toDateString()])
+            ->groupBy('employee_id')->selectRaw('employee_id, SUM(duration_hours) as hours')->pluck('hours', 'employee_id');
+        $codes = ['Hadir' => 'H', 'Telat' => 'T', 'P. Cepat' => 'P', 'Izin' => 'I', 'Sakit' => 'S', 'Cuti' => 'C', 'Alpha' => 'A', 'Libur' => 'L'];
 
         // Days metadata (default libur rutin: Minggu)
         $effectiveWorkDays = 0;
@@ -118,7 +80,7 @@ class HcmAttendanceMonthlyMatrixExport implements FromArray, WithTitle, ShouldAu
         $effectiveWorkDays = max(1, $effectiveWorkDays);
         $this->dayEndColIdx = $this->dayStartColIdx + $daysInMonth - 1;
         $this->summaryStartColIdx = $this->dayEndColIdx + 1;
-        $this->lastColIdx = $this->summaryStartColIdx + 7; // H, T, I, S, C, A, Lembur, %
+        $this->lastColIdx = $this->summaryStartColIdx + 8; // H, T, P, I, S, C, A, Lembur, %
 
         // Category label
         $catLabel = match ($this->category) {
@@ -152,6 +114,7 @@ class HcmAttendanceMonthlyMatrixExport implements FromArray, WithTitle, ShouldAu
         }
         $headerCols[] = 'H';
         $headerCols[] = 'T';
+        $headerCols[] = 'P';
         $headerCols[] = 'I';
         $headerCols[] = 'S';
         $headerCols[] = 'C';
@@ -163,9 +126,8 @@ class HcmAttendanceMonthlyMatrixExport implements FromArray, WithTitle, ShouldAu
 
         // 5. Data Rows
         $no = 1;
-        $sumH = 0; $sumT = 0; $sumI = 0; $sumS = 0; $sumC = 0; $sumA = 0; $sumLembur = 0.0; $sumRates = [];
+        $sumH = 0; $sumT = 0; $sumP = 0; $sumI = 0; $sumS = 0; $sumC = 0; $sumA = 0; $sumLembur = 0.0; $sumRates = [];
 
-        $today = Carbon::today();
         foreach ($employees as $emp) {
             $rowIndex = $this->dataStartRow + ($no - 1);
             $row = [
@@ -177,78 +139,34 @@ class HcmAttendanceMonthlyMatrixExport implements FromArray, WithTitle, ShouldAu
                 $emp->designation ?? $emp->job_level ?? '-',
             ];
 
-            $cntH = 0; $cntT = 0; $cntI = 0; $cntS = 0; $cntC = 0; $cntA = 0; $totalOt = 0.0;
-            $empOffDayNumber = $emp->getWeeklyOffDayNumber();
-            $empWorkDays = 0;
-
+            $empLabels = $labels[$emp->id] ?? [];
             for ($d = 1; $d <= $daysInMonth; $d++) {
                 $currDate = $startOfMonth->copy()->day($d);
-                $isOffForEmp = $currDate->dayOfWeek === $empOffDayNumber;
-                $isPastOrToday = $currDate->lte($today);
-                if ($isPastOrToday && !$isOffForEmp) { $empWorkDays++; }
-
+                $isOffForEmp = $emp->isWeeklyOffDay($currDate);
                 if ($isOffForEmp) {
                     $this->employeeOffDayCells[] = [$rowIndex, $this->dayStartColIdx + ($d - 1)];
                 }
 
-                $cellVal = '-';
-
-                if (isset($attKeyed[$emp->id][$d])) {
-                    $rawCat = strtoupper(trim((string) $attKeyed[$emp->id][$d]['category']));
-                    $ot = $attKeyed[$emp->id][$d]['overtime'];
-                    $totalOt += $ot;
-
-                    if (in_array($rawCat, ['PRESENT', 'HADIR'])) {
-                        $cellVal = 'H';
-                        $cntH++;
-                    } elseif (in_array($rawCat, ['LATE', 'TERLAMBAT'])) {
-                        $cellVal = 'T';
-                        $cntT++;
-                    } elseif (in_array($rawCat, ['PERMIT', 'IZIN', 'DINAS LUAR'])) {
-                        $cellVal = 'I';
-                        $cntI++;
-                    } elseif (in_array($rawCat, ['SICK', 'SAKIT'])) {
-                        $cellVal = 'S';
-                        $cntS++;
-                    } elseif (in_array($rawCat, ['LEAVE', 'CUTI']) || str_contains($rawCat, 'CUTI')) {
-                        $cellVal = 'C';
-                        $cntC++;
-                    } elseif (in_array($rawCat, ['ALPHA', 'ALPHA/MANGKIR'])) {
-                        $cellVal = 'A';
-                        $cntA++;
-                    }
-                } elseif (!$isOffForEmp && isset($leaveKeyed[$emp->id][$d])) {
-                    $cellVal = $leaveKeyed[$emp->id][$d];
-                    if ($cellVal === 'S') $cntS++;
-                    elseif ($cellVal === 'I') $cntI++;
-                    elseif ($cellVal === 'C') $cntC++;
-                } else {
-                    // Kebijakan: Hanya yang tidak masuk/izin/sakit yang dicatat; hari kerja aktif auto masuk
-                    if ($isPastOrToday && !$isOffForEmp) {
-                        $cellVal = 'H';
-                        $cntH++;
-                    } else {
-                        $cellVal = $isOffForEmp ? '-' : '';
-                    }
-                }
-
-                $row[] = $cellVal;
+                $label = $empLabels[$currDate->toDateString()] ?? null;
+                $row[] = $isOffForEmp && ($label === null || $label === 'Libur') ? '-' : ($label ? $codes[$label] : '');
             }
 
-            // Summary calculations
-            $actualPresent = $cntH + $cntT;
-            $rate = $empWorkDays > 0 ? round(($actualPresent / $empWorkDays) * 100, 1) : 0;
-            if ($rate > 100) $rate = 100.0;
+            $days = HcmAttendanceYearService::tally($empLabels);
+            [$cntH, $cntT, $cntP, $cntI, $cntS, $cntC, $cntA] = array_map(fn ($l) => $days[$l], ['Hadir', 'Telat', 'P. Cepat', 'Izin', 'Sakit', 'Cuti', 'Alpha']);
+            $totalOt = (float) ($overtimes[$emp->id] ?? 0);
+            $rate = HcmAttendanceYearService::percent($days);
 
             $row[] = $cntH;
             $row[] = $cntT;
+            $row[] = $cntP;
             $row[] = $cntI;
             $row[] = $cntS;
             $row[] = $cntC;
             $row[] = $cntA;
-            $row[] = $totalOt > 0 ? $totalOt : 0;
+            $row[] = $totalOt;
             $row[] = $rate . '%';
 
+            $sumP += $cntP;
             $sumH += $cntH;
             $sumT += $cntT;
             $sumI += $cntI;
@@ -256,7 +174,9 @@ class HcmAttendanceMonthlyMatrixExport implements FromArray, WithTitle, ShouldAu
             $sumC += $cntC;
             $sumA += $cntA;
             $sumLembur += $totalOt;
-            $sumRates[] = $rate;
+            if (HcmAttendanceYearService::workDays($days) > 0) {
+                $sumRates[] = $rate;
+            }
 
             $output[] = $row;
         }
@@ -269,6 +189,7 @@ class HcmAttendanceMonthlyMatrixExport implements FromArray, WithTitle, ShouldAu
         }
         $totalRow[] = $sumH;
         $totalRow[] = $sumT;
+        $totalRow[] = $sumP;
         $totalRow[] = $sumI;
         $totalRow[] = $sumS;
         $totalRow[] = $sumC;
@@ -282,7 +203,7 @@ class HcmAttendanceMonthlyMatrixExport implements FromArray, WithTitle, ShouldAu
         // 7. Legend Info
         $output[] = [''];
         $output[] = ['KETERANGAN KODE PRESENSI:'];
-        $output[] = ['H = Hadir Tepat Waktu  |  T = Terlambat  |  I = Izin  |  S = Sakit  |  C = Cuti  |  A = Alpha (Tanpa Keterangan)  |  - = Libur Rutin Mingguan'];
+        $output[] = ['H = Hadir Tepat Waktu  |  T = Terlambat  |  P = Pulang Cepat  |  I = Izin  |  S = Sakit  |  C = Cuti  |  A = Alpha (Tanpa Keterangan)  |  L = Libur Bersama  |  - = Libur Rutin Mingguan'];
 
         return $output;
     }
@@ -297,6 +218,9 @@ class HcmAttendanceMonthlyMatrixExport implements FromArray, WithTitle, ShouldAu
         return [
             AfterSheet::class => function (AfterSheet $event) {
                 $sheet = $event->sheet->getDelegate();
+                // Judul di kolom A jangan ikut melebarkan kolom No.
+                $sheet->getColumnDimension('A')->setAutoSize(false)->setWidth(6);
+                $sheet->getPageSetup()->setOrientation('landscape')->setFitToWidth(1)->setFitToHeight(0);
                 $highestCol = Coordinate::stringFromColumnIndex($this->lastColIdx);
                 $totalRowIdx = $this->totalRow;
 
@@ -423,7 +347,7 @@ class HcmAttendanceMonthlyMatrixExport implements FromArray, WithTitle, ShouldAu
 
                 // Set column dimensions for matrix days
                 for ($col = $this->dayStartColIdx; $col <= $this->dayEndColIdx; $col++) {
-                    $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($col))->setWidth(4.5);
+                    $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($col))->setAutoSize(false)->setWidth(4.5);
                 }
             },
         ];

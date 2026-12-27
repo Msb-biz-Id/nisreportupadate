@@ -61,11 +61,18 @@ class HcmMealAllowanceItem extends Model
         'payable_amount' => 'decimal:2',
         'is_hold' => 'boolean',
         'bonus_eligible' => 'boolean',
+        'settled_at' => 'datetime',
     ];
 
     public function batch(): BelongsTo
     {
         return $this->belongsTo(HcmMealAllowanceBatch::class, 'batch_id');
+    }
+
+    /** Payroll yang sudah memuat entri ini (lihat HcmPayoutService). */
+    public function payroll(): BelongsTo
+    {
+        return $this->belongsTo(HcmPayroll::class, 'payroll_id');
     }
 
     public function employee(): BelongsTo

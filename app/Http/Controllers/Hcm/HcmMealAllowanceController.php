@@ -5,13 +5,14 @@ namespace App\Http\Controllers\Hcm;
 use App\Support\HcmAccess;
 use App\Http\Controllers\Controller;
 use App\Exports\HcmMealAllowanceBatchExport;
-use App\Models\Hcm\HcmAttendance;
 use App\Models\Hcm\HcmEmployee;
 use App\Models\Hcm\HcmMealAllowanceBatch;
 use App\Models\Hcm\HcmMealAllowanceItem;
 use App\Jobs\Hcm\SendHcmSlipEmailJob;
 use App\Models\Settings\SystemSetting;
 use App\Services\ActivityLogger;
+use App\Services\HcmAttendanceYearService;
+use App\Services\HcmPayoutService;
 use App\Services\Notifications\IdealNotificationService;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
@@ -117,7 +118,7 @@ class HcmMealAllowanceController extends Controller
     /**
      * Generate rekapitulasi uang makan bulanan otomatis berdasarkan absensi riil.
      */
-    public function generateBatch(Request $request): RedirectResponse
+    public function generateBatch(Request $request, HcmAttendanceYearService $attendance): RedirectResponse
     {
         Gate::authorize('hcm.manage-meal-allowance');
 
@@ -151,7 +152,7 @@ class HcmMealAllowanceController extends Controller
         DB::transaction(function () use (
             $batchCode, $month, $year, $startDate, $endDate, $validated,
             $baseAllowance, $alphaDeductionRate, $halfDayDeductionRate,
-            $maxLateTolerance, $maxPermitBonusLimit, $settings, &$batch
+            $maxLateTolerance, $maxPermitBonusLimit, $settings, $attendance, &$batch
         ) {
             $batch = HcmMealAllowanceBatch::create([
                 'batch_code' => $batchCode,
@@ -165,36 +166,55 @@ class HcmMealAllowanceController extends Controller
                 'created_by' => Auth::id(),
             ]);
 
-            // Ambil semua karyawan aktif
-            $employees = HcmEmployee::where('is_active', true)->get();
+            // Dana yang ditahan pada batch terakhir tiap karyawan, dibawa ke batch ini
+            $prevHeldItems = HcmMealAllowanceItem::with('batch:id,period_start')
+                ->whereHas('batch', fn ($q) => $q->where('period_start', '<', $startDate))
+                ->get(['id', 'batch_id', 'employee_id', 'is_hold', 'payable_amount'])
+                ->groupBy('employee_id')
+                ->map(fn ($items) => $items->sortByDesc(fn ($i) => $i->batch->period_start->toDateString())->first())
+                ->filter(fn ($item) => $item->is_hold)
+                ->map(fn ($item) => (float) $item->payable_amount);
 
-            // Ambil seluruh log absensi pada bulan ini dalam 1 indexed query (Zero N+1)
-            $attendancesGroup = HcmAttendance::whereBetween('attendance_date', [$startDate, $endDate])
+            // Karyawan aktif, yang keluar di bulan ini, dan yang masih punya dana ditahan
+            $employees = HcmEmployee::with('offboarding')
+                ->where(fn ($q) => $q->where('is_active', true)
+                    ->orWhereHas('offboarding', fn ($o) => $o->where('exit_date', '>=', $startDate))
+                    ->orWhereIn('id', $prevHeldItems->keys()))
                 ->get()
-                ->groupBy('employee_id');
+                ->reject(fn ($e) => ($joined = $e->join_date ?: $e->original_join_date) && Carbon::parse($joined)->toDateString() > $endDate)
+                ->values();
 
-            // Cek batch bulan sebelumnya untuk mengambil sisa hold (jika ada)
-            $prevMonthDate = Carbon::createFromDate($year, $month, 1)->subMonth();
-            $prevBatch = HcmMealAllowanceBatch::where('period_year', $prevMonthDate->year)
-                ->where('period_month', $prevMonthDate->month)
-                ->first();
-
-            $prevHeldItems = $prevBatch
-                ? $prevBatch->items()->where('is_hold', true)->pluck('payable_amount', 'employee_id')
-                : collect();
+            $monthStart = Carbon::parse($startDate);
+            $monthEnd = Carbon::parse($endDate);
+            $labels = $attendance->dayLabels($employees, $monthStart, $monthEnd);
 
             $totalBatchPayable = 0;
             $totalBatchHeld = 0;
 
             foreach ($employees as $emp) {
-                $logs = $attendancesGroup->get($emp->id, collect());
+                // Hari kerja tanpa catatan dihitung Hadir, sama seperti di halaman Presensi.
+                $days = HcmAttendanceYearService::tally($labels[$emp->id] ?? [], true);
+                $presentCount = $days['Hadir'];
+                $lateCount = $days['Telat'];
+                $halfDayCount = $days['P. Cepat'];
+                $alphaCount = $days['Alpha'];
+                $leaveCount = $days['Cuti'] + $days['Sakit'];
+                $permitCount = $days['Izin'];
 
-                $presentCount = $logs->where('attendance_category', 'Hadir')->count();
-                $lateCount = $logs->where('attendance_category', 'Terlambat')->count();
-                $halfDayCount = $logs->where('attendance_category', 'Pulang Cepat')->count();
-                $alphaCount = $logs->where('attendance_category', 'Alpha/Mangkir')->count();
-                $leaveCount = $logs->whereIn('attendance_category', ['Cuti', 'Sakit', 'Dinas Luar', 'Libur/Cuti Bersama'])->count();
-                $permitCount = $logs->where('attendance_category', 'Izin')->count();
+                // Keluar sebelum akhir bulan: jatah prorata hari kerja (0 bila keluar sebelum bulan ini).
+                $exitDate = $emp->is_active ? null : $emp->offboarding?->exit_date?->toDateString();
+                $leaving = ! $emp->is_active;
+                $empAllowance = $baseAllowance;
+                if ($leaving) {
+                    $allDays = $workedDays = 0;
+                    for ($day = $monthStart->copy(); $day <= $monthEnd; $day->addDay()) {
+                        if (! $emp->isWeeklyOffDay($day)) {
+                            $allDays++;
+                            $workedDays += $exitDate && $day->toDateString() <= $exitDate ? 1 : 0;
+                        }
+                    }
+                    $empAllowance = round($baseAllowance * $workedDays / max(1, $allDays));
+                }
 
                 // Hitung potongan (Hanya Alpha & Setengah Hari yang memotong uang makan)
                 $deduction = ($alphaCount * $alphaDeductionRate) + ($halfDayCount * $halfDayDeductionRate);
@@ -206,9 +226,10 @@ class HcmMealAllowanceController extends Controller
                 $prevHold = (float) $prevHeldItems->get($emp->id, 0);
 
                 // Cek Aturan Sanksi Keterlambatan: Telat >= 4x = HOLD
-                $isHold = ($lateCount > $maxLateTolerance);
+                // Karyawan yang keluar tidak ditahan karena tidak ada bulan berikutnya.
+                $isHold = ! $leaving && ($lateCount > $maxLateTolerance);
 
-                $calculatedCurrentMonth = max(0, $baseAllowance - $deduction);
+                $calculatedCurrentMonth = max(0, $empAllowance - $deduction);
 
                 if ($isHold) {
                     // Ditahan bulan ini
@@ -224,6 +245,10 @@ class HcmMealAllowanceController extends Controller
                         : "Normal.";
                 }
 
+                if ($leaving) {
+                    $notes .= $exitDate ? ' Keluar ' . Carbon::parse($exitDate)->isoFormat('D MMM Y') . ', jatah prorata.' : ' Sudah nonaktif.';
+                }
+
                 if (!$bonusEligible) {
                     $notes .= " [Sanksi Izin > {$maxPermitBonusLimit}x: Tidak berhak bonus bulanan]";
                 }
@@ -233,7 +258,7 @@ class HcmMealAllowanceController extends Controller
                     'employee_id' => $emp->id,
                     'position' => $emp->division ?: $emp->position,
                     'department' => $emp->department,
-                    'base_allowance' => $baseAllowance,
+                    'base_allowance' => $empAllowance,
                     'present_days' => $presentCount,
                     'late_days' => $lateCount,
                     'half_days' => $halfDayCount,
@@ -261,6 +286,29 @@ class HcmMealAllowanceController extends Controller
         }
 
         return redirect()->route('hcm.meal-allowance.index')->with('success', "Batch rekapitulasi uang makan {$batchCode} berhasil digenerate.");
+    }
+
+    /**
+     * Hapus batch draf, misalnya karena presensinya baru dikoreksi, agar bisa digenerate ulang.
+     */
+    public function destroyBatch(HcmMealAllowanceBatch $batch): RedirectResponse
+    {
+        Gate::authorize('hcm.manage-meal-allowance');
+
+        if ($batch->status !== 'DRAFT') {
+            return redirect()->back()->with('error', 'Hanya batch berstatus DRAF yang dapat dihapus.');
+        }
+        // Batch sesudahnya sudah membawa dana ditahan dari batch ini.
+        $next = HcmMealAllowanceBatch::where('period_start', '>', $batch->period_start->toDateString())->orderBy('period_start')->first();
+        if ($next && $batch->items()->where('is_hold', true)->exists()) {
+            return redirect()->back()->with('error', "Hapus dulu batch {$next->batch_code}, karena dana yang ditahan di batch ini sudah dibawa ke sana.");
+        }
+
+        $code = $batch->batch_code;
+        $batch->delete();
+        ActivityLogger::log('delete', 'hcm', null, "Menghapus draf batch uang makan {$code}");
+
+        return redirect()->route('hcm.meal-allowance.index')->with('success', "Draf batch uang makan {$code} dihapus. Batch bisa digenerate ulang.");
     }
 
     /**
@@ -298,7 +346,7 @@ class HcmMealAllowanceController extends Controller
      * Catat pembayaran batch oleh HCM. Tanpa validasi Keuangan (lihat Note.md).
      * Kolom finance_signed_* dipakai sebagai pencatat pembayaran agar riwayat lama tetap terbaca.
      */
-    public function markPaid(Request $request, HcmMealAllowanceBatch $batch): RedirectResponse
+    public function markPaid(Request $request, HcmMealAllowanceBatch $batch, HcmPayoutService $payouts): RedirectResponse
     {
         Gate::authorize('hcm.sign-meal-allowance');
 
@@ -311,6 +359,11 @@ class HcmMealAllowanceController extends Controller
             'coa_code' => ['nullable', 'string', 'max:50'],
             'finance_notes' => ['nullable', 'string', 'max:500'],
         ]);
+
+        $payout = $payouts->settleBatch($batch);
+        if ($payout['error']) {
+            return redirect()->back()->with('error', $payout['error']);
+        }
 
         $batch->update([
             'status' => 'PAID_COMPLETED',
@@ -325,7 +378,7 @@ class HcmMealAllowanceController extends Controller
 
         IdealNotificationService::dispatch('hcm_payout_completed', [
             'title' => 'Pencairan Kas Selesai',
-            'body' => "Pencairan Uang Makan {$batch->batch_code} sebesar Rp " . number_format((float) $batch->total_amount, 0, ',', '.') . " telah berstatus Lunas (PAID_COMPLETED).",
+            'body' => "Pencairan Uang Makan {$batch->batch_code} sebesar Rp " . number_format($payout['total'], 0, ',', '.') . " telah berstatus Lunas (PAID_COMPLETED).",
             'action_url' => route('hcm.meal-allowance.index'),
             'batch_code' => $batch->batch_code,
             'emoji' => '✅',
@@ -351,7 +404,7 @@ class HcmMealAllowanceController extends Controller
             }
         }
 
-        return redirect()->back()->with('success', "Pencairan uang makan {$batch->batch_code} berhasil dicatat lunas.");
+        return redirect()->back()->with('success', "Pencairan uang makan {$batch->batch_code} sebesar Rp " . number_format($payout['total'], 0, ',', '.') . ' berhasil dicatat lunas.');
     }
 
     /**
@@ -368,16 +421,5 @@ class HcmMealAllowanceController extends Controller
         ActivityLogger::log('export', 'hcm', $batch, "Export Excel rekap uang makan {$batch->batch_code}");
 
         return Excel::download(new HcmMealAllowanceBatchExport($batch, Auth::user()?->name), $filename);
-    }
-
-    /**
-     * Perbarui Pengaturan Uang Makan & COA Akuntansi.
-     * Diselaraskan dan didelegasikan ke HcmSettingController agar terpusat satu pintu dan tidak dobel fungsi.
-     */
-    public function updateSettings(Request $request): RedirectResponse
-    {
-        Gate::authorize('hcm.manage-meal-allowance');
-
-        return app(HcmSettingController::class)->updateMealAllowance($request);
     }
 }

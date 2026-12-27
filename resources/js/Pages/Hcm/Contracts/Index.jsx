@@ -2,29 +2,22 @@ import { Head, router, useForm } from '@inertiajs/react';
 import { useState, useEffect, useMemo } from 'react';
 import {
     FileCheck,
-    Calendar,
     AlertTriangle,
     Clock,
     Plus,
-    Search,
     Edit2,
     Trash2,
     Eye,
     Upload,
-    Building2,
     Briefcase,
-    Shield,
-    ExternalLink,
     X,
-    Filter,
     FileText,
     CheckCircle2,
     XCircle,
-    UserCheck,
     TrendingUp,
-    Banknote,
 } from 'lucide-react';
 import AppLayout from '@/Layouts/AppLayout';
+import { toDateInput } from '@/lib/utils';
 import UniversalDocumentViewer from '@/Components/Hcm/UniversalDocumentViewer';
 import { useCan } from '@/lib/permissions';
 import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
@@ -94,7 +87,7 @@ export default function ContractIndex({ contracts, filters, metrics, dropdowns }
         decisionForm.setData({
             decision_status: comp.decision_status || 'Sedang Diajukan',
             planned_increment: comp.planned_increment ?? '',
-            effective_date: comp.effective_date ? String(comp.effective_date).slice(0, 10) : new Date().toISOString().split('T')[0],
+            effective_date: comp.effective_date ? String(comp.effective_date).slice(0, 10) : toDateInput(),
             custom_milestone_date: comp.custom_milestone_date ? String(comp.custom_milestone_date).slice(0, 10) : '',
             decision_notes: comp.decision_notes || '',
             apply_immediately: false,
@@ -129,7 +122,7 @@ export default function ContractIndex({ contracts, filters, metrics, dropdowns }
         contract_month: '',
         start_year: new Date().getFullYear(),
         end_year: new Date().getFullYear() + 1,
-        start_date: new Date().toISOString().split('T')[0],
+        start_date: toDateInput(),
         end_date: '',
         review_status: 'Aktif',
         file_contract: null,
@@ -173,7 +166,7 @@ export default function ContractIndex({ contracts, filters, metrics, dropdowns }
             contract_month: indonesianMonths[now.getMonth()],
             start_year: startY,
             end_year: startY + 1,
-            start_date: now.toISOString().split('T')[0],
+            start_date: toDateInput(now),
             end_date: '',
             review_status: 'Aktif',
             file_contract: null,
@@ -809,7 +802,7 @@ export default function ContractIndex({ contracts, filters, metrics, dropdowns }
                     }}
                     searchValue={searchTerm}
                     searchPlaceholder="Cari no kontrak, nama karyawan, nama panggil, NIK..."
-                    exportFileName={`Kontrak_Karyawan_${new Date().toISOString().slice(0, 10)}`}
+                    exportFileName={`Kontrak_Karyawan_${toDateInput()}`}
                     filterSlot={
                         <div className="flex flex-wrap items-center gap-2">
                             <SearchableSelect

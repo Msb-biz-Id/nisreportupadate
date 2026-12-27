@@ -6,6 +6,19 @@ use Carbon\Carbon;
 
 class HcmDateHelper
 {
+    /** Bulan dari URL (YYYY-MM); nilai yang tidak valid diganti bulan ini, bukan error 500. */
+    public static function monthInput(mixed $value): string
+    {
+        return is_string($value) && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $value) ? $value : now()->format('Y-m');
+    }
+
+    /** Tanggal dari URL (YYYY-MM-DD); nilai yang tidak valid diganti hari ini. */
+    public static function dateInput(mixed $value): string
+    {
+        return is_string($value) && preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value, $m) && checkdate((int) $m[2], (int) $m[3], (int) $m[1])
+            ? $value : now()->toDateString();
+    }
+
     public const DAYS_FULL = [
         0 => 'Minggu',
         1 => 'Senin',

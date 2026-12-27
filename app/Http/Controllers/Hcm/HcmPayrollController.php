@@ -8,12 +8,14 @@ use App\Http\Controllers\Controller;
 use App\Models\Hcm\HcmEmployee;
 use App\Models\Hcm\HcmMealAllowanceBatch;
 use App\Models\Hcm\HcmMealAllowanceItem;
-use App\Models\Hcm\HcmOvertime;
+use App\Models\Hcm\HcmOvertimeBatch;
 use App\Models\Hcm\HcmPayroll;
 use App\Models\Hcm\HcmPayrollItem;
 use App\Models\Hcm\HcmSalaryDeduction;
 use App\Services\ActivityLogger;
 use App\Services\HcmFileStorageService;
+use App\Services\HcmPayoutService;
+use App\Services\HcmSalaryService;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -46,10 +48,10 @@ class HcmPayrollController extends Controller
             'financeSigner:id,name',
         ])
             ->when($escapedSearch, function ($q, $term) {
-                $q->where('period_code', 'like', "%{$term}%")
+                $q->where(fn ($sub) => $sub->where('period_code', 'like', "%{$term}%")
                     ->orWhere('work_period_month', 'like', "%{$term}%")
                     ->orWhere('payout_period_month', 'like', "%{$term}%")
-                    ->orWhere('notes', 'like', "%{$term}%");
+                    ->orWhere('notes', 'like', "%{$term}%"));
             })
             ->when($statusFilter !== 'all', fn($q) => $q->where('status', $statusFilter))
             ->orderBy('id', 'desc');
@@ -89,7 +91,7 @@ class HcmPayrollController extends Controller
     /**
      * Generate batch penggajian terpadu (Unified Aggregation Engine).
      */
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, HcmPayoutService $payouts, HcmSalaryService $salaries): RedirectResponse
     {
         Gate::authorize('hcm.manage-compensation');
 
@@ -98,7 +100,11 @@ class HcmPayrollController extends Controller
             'payout_period_month' => ['required', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
             'payout_date' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:500'],
+            'include_overtime' => ['nullable', 'boolean'],
+            'include_meal' => ['nullable', 'boolean'],
         ]);
+        $includeOvertime = $request->boolean('include_overtime', true);
+        $includeMeal = $request->boolean('include_meal', true);
 
         $periodCode = 'PAY-' . $validated['work_period_month'];
 
@@ -110,7 +116,9 @@ class HcmPayrollController extends Controller
             ]);
         }
 
-        DB::transaction(function () use ($validated, $periodCode, $existing) {
+        $salaries->applyDue();
+
+        DB::transaction(function () use ($validated, $periodCode, $existing, $payouts, $salaries, $includeOvertime, $includeMeal) {
             $payroll = $existing ?? new HcmPayroll();
             $payroll->period_code = $periodCode;
             $payroll->work_period_month = $validated['work_period_month'];
@@ -118,43 +126,45 @@ class HcmPayrollController extends Controller
             $payroll->payout_date = $validated['payout_date'] ?? null;
             $payroll->notes = $validated['notes'] ?? null;
             $payroll->status = 'DRAFT_HCM';
+            $payroll->hcm_signed_by = null;
+            $payroll->hcm_signed_at = null;
             if (!$payroll->created_by) {
                 $payroll->created_by = Auth::id();
             }
             $payroll->save();
 
             // Jika generate ulang, hapus item-item draf sebelumnya
+            $payouts->release($payroll);
             $payroll->items()->delete();
 
-            // 1. Ambil seluruh karyawan aktif beserta kompensasi pokok
-            $employees = HcmEmployee::where('is_active', true)
-                ->with(['compensation'])
-                ->get();
+            $periodStart = Carbon::parse($validated['work_period_month'] . '-01')->startOfMonth();
+            $periodEnd = $periodStart->copy()->endOfMonth();
 
-            // 2. Agregasi Uang Makan Bulan Kinerja (HcmMealAllowanceBatch)
-            $workYear = (int) substr($validated['work_period_month'], 0, 4);
-            $workMonth = (int) substr($validated['work_period_month'], 5, 2);
+            // 1. Karyawan aktif yang sudah masuk, ditambah yang keluar di (atau setelah) bulan kerja ini
+            $employees = HcmEmployee::with(['compensation.histories', 'offboarding'])
+                ->where(fn ($q) => $q->where('is_active', true)
+                    ->orWhereHas('offboarding', fn ($o) => $o->where('exit_date', '>=', $periodStart->toDateString())))
+                ->get()
+                ->reject(fn ($e) => ($joined = $e->join_date ?: $e->original_join_date) && Carbon::parse($joined)->gt($periodEnd))
+                ->values();
+            $employeeIds = $employees->pluck('id');
 
-            $mealBatch = HcmMealAllowanceBatch::where('period_year', $workYear)
-                ->where('period_month', $workMonth)
-                ->first();
+            // 2. Uang makan bulan kerja: sudah disetujui, tidak ditahan, dan belum dibayar terpisah
+            $meals = $includeMeal
+                ? $payouts->openMeals($periodStart->year, $periodStart->month)->whereIn('employee_id', $employeeIds)->get()
+                : collect();
+            $mealAllowances = $meals->pluck('payable_amount', 'employee_id')->toArray();
+            $heldMeals = HcmMealAllowanceItem::where('is_hold', true)
+                ->whereHas('batch', fn ($q) => $q->where('period_year', $periodStart->year)->where('period_month', $periodStart->month))
+                ->pluck('payable_amount', 'employee_id');
 
-            $mealAllowances = [];
-            if ($mealBatch) {
-                $mealAllowances = HcmMealAllowanceItem::where('batch_id', $mealBatch->id)
-                    ->pluck('payable_amount', 'employee_id')
-                    ->toArray();
-            }
+            // 3. Upah lembur bulan kerja: sudah disetujui dan belum dibayar terpisah
+            $overtimeRows = $includeOvertime
+                ? $payouts->openOvertimes($periodStart, $periodEnd)->whereIn('employee_id', $employeeIds)->get()
+                : collect();
+            $overtimes = $overtimeRows->groupBy('employee_id')->map(fn ($rows) => (float) $rows->sum('total_amount'))->toArray();
 
-            // 3. Agregasi Upah Lembur Bulan Kinerja (HcmOvertime)
-            $startOfMonth = Carbon::parse($validated['work_period_month'] . '-01')->startOfMonth()->toDateString();
-            $endOfMonth = Carbon::parse($validated['work_period_month'] . '-01')->endOfMonth()->toDateString();
-
-            $overtimes = HcmOvertime::whereBetween('overtime_date', [$startOfMonth, $endOfMonth])
-                ->groupBy('employee_id')
-                ->selectRaw('employee_id, SUM(total_amount) as total_ot')
-                ->pluck('total_ot', 'employee_id')
-                ->toArray();
+            $payouts->claim($payroll, $overtimeRows, $meals);
 
             // 4. Agregasi Pemotongan Gaji Bulan Kinerja (HcmSalaryDeduction)
             $deductions = HcmSalaryDeduction::where('effective_payroll_month', $validated['work_period_month'])
@@ -183,16 +193,32 @@ class HcmPayrollController extends Controller
 
             // 5. Generate Item Penggajian untuk Setiap Karyawan
             foreach ($employees as $employee) {
-                $baseSalary = (float) ($employee->compensation?->current_salary ?? 0);
+                $baseSalary = $salaries->salaryAt($employee->compensation, $periodEnd);
+                $notes = [];
+
+                // Keluar di tengah bulan: gaji pokok prorata hari kerja.
+                $exitDate = $employee->is_active ? null : $employee->offboarding?->exit_date;
+                if ($exitDate && $exitDate->lt($periodEnd->copy()->startOfDay())) {
+                    $allDays = $workedDays = 0;
+                    for ($day = $periodStart->copy(); $day <= $periodEnd; $day->addDay()) {
+                        if (! $employee->isWeeklyOffDay($day)) {
+                            $allDays++;
+                            $workedDays += $day <= $exitDate ? 1 : 0;
+                        }
+                    }
+                    $baseSalary = round($baseSalary * $workedDays / max(1, $allDays));
+                    $notes[] = "Keluar {$exitDate->isoFormat('D MMM Y')}: gaji pokok prorata {$workedDays}/{$allDays} hari kerja";
+                }
+                $joined = $employee->join_date ?: $employee->original_join_date;
+                if ($joined && Carbon::parse($joined)->gt($periodStart)) {
+                    $notes[] = 'Masuk ' . Carbon::parse($joined)->isoFormat('D MMM Y') . ': gaji pokok dihitung penuh, periksa bila perlu prorata';
+                }
+                if (($held = (float) $heldMeals->get($employee->id, 0)) > 0) {
+                    $notes[] = 'Uang makan Rp ' . number_format($held, 0, ',', '.') . ' ditahan, dibawa ke bulan berikutnya';
+                }
+
                 $mealAllowance = (float) ($mealAllowances[$employee->id] ?? 0);
                 $overtimePay = (float) ($overtimes[$employee->id] ?? 0);
-
-                // Penyesuaian kenaikan gaji jika ada
-                $incrementAdj = 0;
-                if ($employee->compensation?->decision_status === 'Sudah Disetujui / ACC' && (float) $employee->compensation?->planned_increment > 0) {
-                    // Jika belum terrefleksikan ke current_salary
-                    // Opsional: $incrementAdj = (float) $employee->compensation->planned_increment;
-                }
 
                 $penaltyDed = (float) ($deductionsGrouped[$employee->id]['penalty'] ?? 0);
                 $leaveDed = (float) ($deductionsGrouped[$employee->id]['leave'] ?? 0);
@@ -211,11 +237,12 @@ class HcmPayrollController extends Controller
                     'base_salary' => $baseSalary,
                     'meal_allowance' => $mealAllowance,
                     'overtime_pay' => $overtimePay,
-                    'increment_adjustment' => $incrementAdj,
+                    'increment_adjustment' => 0,
                     'penalty_deduction' => $penaltyDed,
                     'leave_deduction' => $leaveDed,
                     'tiered_deduction' => $tieredDed,
                     'is_paid' => false,
+                    'notes' => $notes ? implode('. ', $notes) . '.' : null,
                 ]);
 
                 $item->computeNet();
@@ -228,7 +255,15 @@ class HcmPayrollController extends Controller
 
         ActivityLogger::log('create', 'hcm', null, "Generate batch penggajian terpadu periode {$periodCode}");
 
-        return redirect()->route('hcm.payroll.show', $periodCode)->with('success', "Batch penggajian periode {$periodCode} berhasil digenerate.");
+        // Yang masih draf tidak ikut dihitung: beri tahu agar tidak terlewat.
+        $start = Carbon::parse($validated['work_period_month'] . '-01');
+        $drafts = collect()
+            ->merge($includeOvertime ? HcmOvertimeBatch::where('status', 'DRAFT')->whereHas('overtimes', fn ($q) => $q->whereBetween('overtime_date', [$start->toDateString(), $start->copy()->endOfMonth()->toDateString()]))->pluck('batch_code') : [])
+            ->merge($includeMeal ? HcmMealAllowanceBatch::where('status', 'DRAFT')->where('period_year', $start->year)->where('period_month', $start->month)->pluck('batch_code') : []);
+
+        return redirect()->route('hcm.payroll.show', $periodCode)
+            ->with('success', "Batch penggajian periode {$periodCode} berhasil digenerate.")
+            ->with('warning', $drafts->isEmpty() ? null : 'Belum ikut dihitung karena masih draf: ' . $drafts->implode(', ') . '. Setujui dulu, lalu generate ulang.');
     }
 
     /**
@@ -313,12 +348,15 @@ class HcmPayrollController extends Controller
     /**
      * Tahap 1: Persetujuan HCM.
      */
-    public function signHcm(HcmPayroll $payroll): RedirectResponse
+    public function signHcm(HcmPayroll $payroll, HcmPayoutService $payouts): RedirectResponse
     {
         Gate::authorize('hcm.manage-compensation');
 
         if ($payroll->status !== 'DRAFT_HCM') {
             return redirect()->back()->withErrors(['status' => 'Batch ini tidak dapat disetujui HCM karena bukan draf aktif.']);
+        }
+        if (! $payouts->isConsistent($payroll)) {
+            return $this->mustRegenerate($payroll);
         }
 
         $payroll->update([
@@ -335,12 +373,15 @@ class HcmPayrollController extends Controller
     /**
      * Tahap 2: Catat pembayaran batch oleh HCM. Tanpa validasi Keuangan (lihat Note.md).
      */
-    public function markPaid(Request $request, HcmPayroll $payroll): RedirectResponse
+    public function markPaid(Request $request, HcmPayroll $payroll, HcmPayoutService $payouts): RedirectResponse
     {
         Gate::authorize('hcm.manage-compensation');
 
         if ($payroll->status !== 'APPROVED_BY_HCM') {
             return redirect()->back()->withErrors(['status' => 'Batch harus disetujui HCM terlebih dahulu sebelum dicatat lunas.']);
+        }
+        if (! $payouts->isConsistent($payroll)) {
+            return $this->mustRegenerate($payroll);
         }
 
         $validated = $request->validate([
@@ -358,7 +399,7 @@ class HcmPayrollController extends Controller
             $proofUrl = $uploaded['url'];
         }
 
-        DB::transaction(function () use ($payroll, $validated, $proofUrl) {
+        DB::transaction(function () use ($payroll, $validated, $proofUrl, $payouts) {
             $payroll->update([
                 'status' => 'PAID_COMPLETED',
                 'finance_signed_by' => Auth::id(),
@@ -370,6 +411,7 @@ class HcmPayrollController extends Controller
 
             // Kunci seluruh item menjadi berstatus lunas / paid
             $payroll->items()->update(['is_paid' => true]);
+            $payouts->settlePayroll($payroll);
         });
 
         ActivityLogger::log('update', 'hcm', $payroll, "Pencatatan pembayaran batch payroll {$payroll->period_code}");
@@ -396,10 +438,15 @@ class HcmPayrollController extends Controller
         return redirect()->back()->with('success', "Batch {$payroll->period_code} berhasil dicairkan dan berstatus PAID_COMPLETED.");
     }
 
+    private function mustRegenerate(HcmPayroll $payroll): RedirectResponse
+    {
+        return redirect()->back()->with('error', "Isi lembur atau uang makan di {$payroll->period_code} sudah berubah atau sudah dibayar terpisah. Generate ulang batch ini sebelum melanjutkan.");
+    }
+
     /**
      * Hapus batch draf penggajian.
      */
-    public function destroy(HcmPayroll $payroll): RedirectResponse
+    public function destroy(HcmPayroll $payroll, HcmPayoutService $payouts): RedirectResponse
     {
         Gate::authorize('hcm.manage-compensation');
 
@@ -408,8 +455,11 @@ class HcmPayrollController extends Controller
         }
 
         $code = $payroll->period_code;
-        $payroll->items()->delete();
-        $payroll->delete();
+        DB::transaction(function () use ($payroll, $payouts) {
+            $payouts->release($payroll);
+            $payroll->items()->delete();
+            $payroll->delete();
+        });
 
         ActivityLogger::log('delete', 'hcm', null, "Menghapus batch penggajian {$code}");
 

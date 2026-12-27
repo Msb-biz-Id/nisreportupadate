@@ -1,9 +1,18 @@
 import React, { useState } from 'react';
 import { Head, Link } from '@inertiajs/react';
-import { 
-    Briefcase, MapPin, Clock, Calendar, Users, 
-    Search, ArrowRight, Sparkles, Building2, ChevronRight, CheckCircle2,
-    Home, Copy, Check, ArrowUp, Share2
+import {
+    Briefcase,
+    MapPin,
+    Clock,
+    Users,
+    Search,
+    Sparkles,
+    Building2,
+    ChevronRight,
+    Home,
+    Copy,
+    Check,
+    ArrowUp,
 } from 'lucide-react';
 
 export default function CareerIndex({ jobs = [], departments = [], company = {} }) {
@@ -80,7 +89,7 @@ export default function CareerIndex({ jobs = [], departments = [], company = {} 
 
                     <div className="hidden sm:flex items-center gap-2 text-xs font-semibold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200">
                         <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                        {jobs.filter(j => j.is_active).length} Lowongan Tersedia
+                        {jobs.filter((j) => j.is_open).length} Lowongan Tersedia
                     </div>
                 </div>
             </header>
@@ -163,7 +172,7 @@ export default function CareerIndex({ jobs = [], departments = [], company = {} 
                                             {job.department || 'Umum'}
                                         </div>
 
-                                        {job.is_active && job.status === 'Aktif' ? (
+                                        {job.is_open ? (
                                             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
                                                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                                                 Aktif

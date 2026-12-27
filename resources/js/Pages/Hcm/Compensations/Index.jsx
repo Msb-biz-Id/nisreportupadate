@@ -1,5 +1,5 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { formatDate } from '@/lib/utils';
+import { formatDate, toDateInput } from '@/lib/utils';
 import { useState, useEffect, useMemo } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
 import CanLink from '@/Components/CanLink';
@@ -10,14 +10,7 @@ import { Input } from '@/Components/ui/input';
 import { Badge } from '@/Components/ui/badge';
 import { SearchableSelect } from '@/Components/ui/searchable-select';
 import { DataTable, DataTableColumnHeader } from '@/Components/DataTable';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@/Components/ui/table';
+import { TableCell, TableRow } from '@/Components/ui/table';
 import {
     Dialog,
     DialogContent,
@@ -29,7 +22,6 @@ import {
 import { Label } from '@/Components/ui/label';
 import {
     Wallet,
-    Search,
     Eye,
     TrendingUp,
     Users,
@@ -124,7 +116,7 @@ export default function CompensationIndex({
     const incrementForm = useForm({
         new_salary: '',
         increment_amount: '',
-        effective_date: new Date().toISOString().split('T')[0],
+        effective_date: toDateInput(),
         reason: 'Kenaikan Gaji Berkala / Evaluasi Performa 6 Bulan',
     });
 
@@ -143,7 +135,7 @@ export default function CompensationIndex({
         decisionForm.setData({
             decision_status: c.decision_status || 'Sedang Diajukan',
             planned_increment: c.planned_increment ?? '',
-            effective_date: c.effective_date ? String(c.effective_date).slice(0, 10) : new Date().toISOString().split('T')[0],
+            effective_date: c.effective_date ? String(c.effective_date).slice(0, 10) : toDateInput(),
             custom_milestone_date: c.custom_milestone_date ? String(c.custom_milestone_date).slice(0, 10) : '',
             decision_notes: c.decision_notes || '',
             apply_immediately: false,
@@ -179,11 +171,6 @@ export default function CompensationIndex({
                 preserveScroll: true,
             }
         );
-    };
-
-    const handleSearchSubmit = (e) => {
-        e.preventDefault();
-        applyFilter(search, status, employmentStatus, entity);
     };
 
     const handleResetFilters = () => {
@@ -274,7 +261,7 @@ export default function CompensationIndex({
         incrementForm.setData({
             new_salary: curr + defaultInc,
             increment_amount: defaultInc,
-            effective_date: new Date().toISOString().split('T')[0],
+            effective_date: toDateInput(),
             reason: 'Kenaikan Gaji Berkala / Evaluasi Performa 6 Bulan',
         });
         setIncrementModalOpen(true);
@@ -287,6 +274,15 @@ export default function CompensationIndex({
             ...incrementForm.data,
             new_salary: newVal,
             increment_amount: parsed > curr ? parsed - curr : 0,
+        });
+    };
+
+    const handleIncrementAmountChange = (newVal) => {
+        const curr = Number(selectedCompensation?.current_salary || 0);
+        incrementForm.setData({
+            ...incrementForm.data,
+            increment_amount: newVal,
+            new_salary: curr + (Number(newVal) || 0),
         });
     };
 
@@ -1030,7 +1026,6 @@ export default function CompensationIndex({
                     </button>
                 </div>
 
-
                 {/* Legenda Warna Status Honor NIS Group */}
                 <div className="p-3 bg-zinc-900/95 dark:bg-zinc-950 text-white rounded-xl border border-zinc-800 shadow-xs mb-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 text-xs">
                     <div className="flex items-center gap-2 font-bold text-zinc-200 shrink-0">
@@ -1083,7 +1078,7 @@ export default function CompensationIndex({
                     }}
                     searchValue={search}
                     searchPlaceholder="Cari nama karyawan, nama panggil, NIK, departemen, divisi, no kontrak..."
-                    exportFileName={`Kompensasi_Honor_${new Date().toISOString().slice(0, 10)}`}
+                    exportFileName={`Kompensasi_Honor_${toDateInput()}`}
                     emptyMessage="Tidak ada data kompensasi yang sesuai dengan filter."
                     filterSlot={
                         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">

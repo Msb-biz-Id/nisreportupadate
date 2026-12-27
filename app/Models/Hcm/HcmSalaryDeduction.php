@@ -80,14 +80,6 @@ class HcmSalaryDeduction extends Model
     }
 
     /**
-     * Scope filter bulan penggajian berlaku (YYYY-MM).
-     */
-    public function scopeForMonth(Builder $query, string $month): Builder
-    {
-        return $query->where('effective_payroll_month', $month);
-    }
-
-    /**
      * Scope potongan yang disetujui / aktif berlaku.
      */
     public function scopeActive(Builder $query): Builder

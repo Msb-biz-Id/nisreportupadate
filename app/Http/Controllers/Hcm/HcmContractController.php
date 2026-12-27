@@ -101,18 +101,12 @@ class HcmContractController extends Controller
 
         // Metrik Ringkasan Kontrak
         $today = Carbon::today();
-        $in30Days = Carbon::today()->addDays(30);
-        $in14Days = Carbon::today()->addDays(14);
 
         $metrics = [
             'total_contracts' => HcmContract::count(),
-            'active_contracts' => HcmContract::where('review_status', 'like', '%Aktif%')->count(),
-            'expiring_30_days' => HcmContract::whereNotNull('end_date')
-                ->whereBetween('end_date', [$today, $in30Days])
-                ->count(),
-            'expiring_14_days' => HcmContract::whereNotNull('end_date')
-                ->whereBetween('end_date', [$today, $in14Days])
-                ->count(),
+            'active_contracts' => HcmContract::running()->count(),
+            'expiring_30_days' => HcmContract::expiringWithin(30)->count(),
+            'expiring_14_days' => HcmContract::expiringWithin(14)->count(),
             'expired' => HcmContract::whereNotNull('end_date')
                 ->where('end_date', '<', $today)
                 ->count(),
@@ -166,7 +160,7 @@ class HcmContractController extends Controller
             'start_year' => ['nullable', 'integer'],
             'end_year' => ['nullable', 'integer'],
             'start_date' => ['required', 'date'],
-            'end_date' => ['nullable', 'date'],
+            'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
             'review_status' => ['required', 'string', 'max:100'],
             'file_contract' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp,doc,docx', 'max:10240'], // Max 10MB
             'notes' => ['nullable', 'string'],
@@ -209,7 +203,7 @@ class HcmContractController extends Controller
 
         // Perbarui employment_status & legal_entity di master employee jika merupakan kontrak terbaru
         // PERHATIAN: original_join_date harus permanen dan TIDAK BOLEH ditimpa saat renewal kontrak!
-        if ($employee) {
+        if ($employee && $contract->isNewest()) {
             $updatePayload = [
                 'employment_status' => $validated['employment_status'],
                 'legal_entity' => $validated['legal_entity'],
@@ -248,7 +242,7 @@ class HcmContractController extends Controller
             'start_year' => ['nullable', 'integer'],
             'end_year' => ['nullable', 'integer'],
             'start_date' => ['required', 'date'],
-            'end_date' => ['nullable', 'date'],
+            'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
             'review_status' => ['required', 'string', 'max:100'],
             'file_contract' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp,doc,docx', 'max:10240'],
             'notes' => ['nullable', 'string'],

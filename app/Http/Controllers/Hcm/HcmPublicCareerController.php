@@ -7,7 +7,6 @@ use App\Models\Hcm\HcmJobApplicant;
 use App\Models\Hcm\HcmJobPosting;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -95,9 +94,9 @@ class HcmPublicCareerController extends Controller
     {
         $job = HcmJobPosting::where('slug', $slug)->firstOrFail();
 
-        if (!$job->is_active || $job->status !== 'Aktif') {
+        if (! $job->is_open) {
             return redirect()->back()->withErrors([
-                'general' => 'Mohon maaf, pendaftaran untuk posisi ini telah ditutup atau kuota pemenuhan telah terpenuhi.'
+                'general' => 'Mohon maaf, pendaftaran untuk posisi ini telah ditutup, lewat batas waktu, atau kuotanya sudah terpenuhi.'
             ]);
         }
 

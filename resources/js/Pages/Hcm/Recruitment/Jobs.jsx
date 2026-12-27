@@ -3,26 +3,20 @@ import { useState, useMemo } from 'react';
 import {
     Briefcase,
     Plus,
-    Search,
     Copy,
     Check,
     Edit2,
     Trash2,
     Users,
-    MapPin,
-    Calendar,
     QrCode,
     X,
     CheckCircle2,
     Building2,
-    Globe2,
-    DollarSign,
-    Layers,
-    Share2,
     ExternalLink,
 } from 'lucide-react';
 import AppLayout from '@/Layouts/AppLayout';
-import { Card, CardContent } from '@/Components/ui/card';
+import { toDateInput } from '@/lib/utils';
+import { Card } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
@@ -74,7 +68,7 @@ export default function JobsIndex({
         legal_entity: legalEntities[0] || '',
         salary_range_min: '',
         salary_range_max: '',
-        start_date: new Date().toISOString().split('T')[0],
+        start_date: toDateInput(),
         end_date: '',
         recruitment_channel: channels[0] || 'Instagram',
         status: 'Aktif',
@@ -132,7 +126,7 @@ export default function JobsIndex({
             legal_entity: legalEntities[0] || '',
             salary_range_min: '',
             salary_range_max: '',
-            start_date: new Date().toISOString().split('T')[0],
+            start_date: toDateInput(),
             end_date: '',
             recruitment_channel: channels[0] || 'Instagram',
             status: 'Aktif',
@@ -542,7 +536,7 @@ export default function JobsIndex({
                     }}
                     searchValue={search}
                     searchPlaceholder="Cari posisi, judul loker, divisi..."
-                    exportFileName={`Daftar_Loker_${new Date().toISOString().slice(0, 10)}`}
+                    exportFileName={`Daftar_Loker_${toDateInput()}`}
                     filterSlot={
                         <div className="flex flex-wrap items-center gap-2">
                             <div className="min-w-[150px] w-auto">

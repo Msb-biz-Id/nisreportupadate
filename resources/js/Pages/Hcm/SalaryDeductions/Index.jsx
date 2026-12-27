@@ -1,5 +1,5 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { formatDateTime } from '@/lib/utils';
+import { formatDateTime, toDateInput } from '@/lib/utils';
 import { useState, useMemo } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
 import { useCan } from '@/lib/permissions';
@@ -21,7 +21,6 @@ import {
 import { Label } from '@/Components/ui/label';
 import {
     Scissors,
-    Search,
     PlusCircle,
     Calendar,
     Users,
@@ -30,7 +29,6 @@ import {
     Trash2,
     Edit3,
     ArrowLeft,
-    CheckCircle2,
     AlertTriangle,
     Calculator,
     Percent,
@@ -52,7 +50,7 @@ export default function SalaryDeductionIndex({
     employees = [],
 }) {
     const canManage = useCan('hcm.manage-compensation');
-    const [month, setMonth] = useState(filters.month || new Date().toISOString().slice(0, 7));
+    const [month, setMonth] = useState(filters.month || toDateInput().slice(0, 7));
     const [search, setSearch] = useState(filters.search || '');
     const [category, setCategory] = useState(filters.category || 'all');
 
@@ -150,7 +148,7 @@ export default function SalaryDeductionIndex({
     };
 
     const handleReset = () => {
-        const defaultMonth = new Date().toISOString().slice(0, 7);
+        const defaultMonth = toDateInput().slice(0, 7);
         setMonth(defaultMonth);
         setSearch('');
         setCategory('all');
@@ -419,8 +417,6 @@ export default function SalaryDeductionIndex({
         },
     ], []);
 
-    const rows = deductions?.data || [];
-
     return (
         <AppLayout
             title="Potongan Gaji Bulanan"
@@ -532,7 +528,7 @@ export default function SalaryDeductionIndex({
                     }}
                     searchValue={search}
                     searchPlaceholder="Cari nama karyawan, NIK, departemen..."
-                    exportFileName={`Potongan_Gaji_${month}_${new Date().toISOString().slice(0, 10)}`}
+                    exportFileName={`Potongan_Gaji_${month}_${toDateInput()}`}
                     filterSlot={
                         <div className="flex flex-wrap items-center gap-2">
                             <div className="flex items-center gap-1.5">

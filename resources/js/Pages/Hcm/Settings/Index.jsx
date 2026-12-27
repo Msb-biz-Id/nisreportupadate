@@ -18,19 +18,12 @@ import {
     Eye,
     Save,
     Calculator,
-    CheckCircle2,
     Info,
     Mail,
-    Phone,
-    Globe,
-    Share2,
     FileText,
     Calendar,
-    ArrowRight,
-    Key,
     PenTool,
     Stamp,
-    CheckSquare,
 } from 'lucide-react';
 
 export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_allowance = {}, payroll = {}, companies = [] }) {

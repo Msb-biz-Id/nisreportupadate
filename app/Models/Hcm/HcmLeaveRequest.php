@@ -83,6 +83,17 @@ class HcmLeaveRequest extends Model
             ->firstOrFail();
     }
 
+    /** Kategori presensi untuk jenis pengajuan ini (nama jenis mengikuti Master Data). */
+    public function attendanceCategory(): string
+    {
+        return match (true) {
+            str_contains($this->leave_type, 'Bersama') || str_contains($this->leave_type, 'Libur') => 'Libur/Cuti Bersama',
+            str_contains($this->leave_type, 'Cuti') => 'Cuti',
+            in_array($this->leave_type, ['Sakit', 'Dinas Luar'], true) => $this->leave_type,
+            default => 'Izin',
+        };
+    }
+
     /**
      * Relasi ke data Master Karyawan.
      */
@@ -121,15 +132,5 @@ class HcmLeaveRequest extends Model
     public function scopeApproved(Builder $query): Builder
     {
         return $query->where('status', 'APPROVED');
-    }
-
-    /**
-     * Scope pengajuan aktif pada tanggal tertentu (Hari H Trigger).
-     */
-    public function scopeActiveOnDate(Builder $query, string $date): Builder
-    {
-        return $query->where('status', 'APPROVED')
-                     ->where('start_date', '<=', $date)
-                     ->where('end_date', '>=', $date);
     }
 }

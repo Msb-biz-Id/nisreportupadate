@@ -1,20 +1,13 @@
 import React, { useState, useMemo } from 'react';
 import { Head, router } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
+import { toDateInput } from '@/lib/utils';
 import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Badge } from '@/Components/ui/badge';
 import { SearchableSelect } from '@/Components/ui/searchable-select';
 import { DataTable } from '@/Components/DataTable/DataTable';
 import { DataTableColumnHeader } from '@/Components/DataTable/DataTableColumnHeader';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@/Components/ui/table';
 import {
     BarChart3,
     Printer,
@@ -557,7 +550,7 @@ export default function RecruitmentReports({
                         filterSlot={filterSlot}
                         enableColumnVisibility={true}
                         enableExport={true}
-                        exportFilename={`laporan_rekrutmen_${new Date().toISOString().slice(0, 10)}`}
+                        exportFilename={`laporan_rekrutmen_${toDateInput()}`}
                         exportTitle="Laporan Performa Rekrutmen"
                     />
                 </div>
@@ -578,7 +571,7 @@ export default function RecruitmentReports({
                             searchPlaceholder="Cari nama atau kode pelamar..."
                             enableColumnVisibility={true}
                             enableExport={true}
-                            exportFilename={`pelamar_${selectedJob.job_code || selectedJob.slug}_${new Date().toISOString().slice(0, 10)}`}
+                            exportFilename={`pelamar_${selectedJob.job_code || selectedJob.slug}_${toDateInput()}`}
                             exportTitle={`Daftar Pelamar - ${selectedJob.title}`}
                         />
                     </div>
@@ -589,7 +582,7 @@ export default function RecruitmentReports({
                     columns={channelColumns}
                     data={channels}
                     searchPlaceholder="Cari saluran / sumber kandidat..."
-                    exportFileName={`ROI_Saluran_Rekrutmen_${new Date().toISOString().slice(0, 10)}`}
+                    exportFileName={`ROI_Saluran_Rekrutmen_${toDateInput()}`}
                     emptyMessage="Belum ada data saluran rekrutmen."
                 />
             </div>

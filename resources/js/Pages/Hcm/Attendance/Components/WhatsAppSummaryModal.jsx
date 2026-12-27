@@ -1,3 +1,4 @@
+import { toDateInput } from '@/lib/utils';
 import { useState, useEffect } from 'react';
 import {
     Dialog,
@@ -10,25 +11,14 @@ import {
 import { Button } from '@/Components/ui/button';
 import { Label } from '@/Components/ui/label';
 import { Input } from '@/Components/ui/input';
-import {
-    Copy,
-    Check,
-    ExternalLink,
-    MessageSquare,
-    Calendar,
-    Users,
-    AlertCircle,
-    CheckCircle2,
-    Clock,
-    RefreshCw,
-} from 'lucide-react';
+import { Copy, Check, ExternalLink, MessageSquare, RefreshCw } from 'lucide-react';
 
 export default function WhatsAppSummaryModal({
     isOpen,
     onClose,
     defaultType = 'daily',
-    initialDate = new Date().toISOString().split('T')[0],
-    initialMonth = new Date().toISOString().substring(0, 7),
+    initialDate = toDateInput(),
+    initialMonth = toDateInput().slice(0, 7),
     initialCategory = 'all',
     initialDepartment = 'all',
 }) {

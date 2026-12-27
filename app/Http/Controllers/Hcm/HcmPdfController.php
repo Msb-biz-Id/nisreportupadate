@@ -14,6 +14,7 @@ use App\Models\Hcm\HcmOvertimeBatch;
 use App\Models\Hcm\HcmPayroll;
 use App\Models\Hcm\HcmPayrollItem;
 use App\Services\ActivityLogger;
+use App\Services\HcmAttendanceYearService;
 use App\Services\HcmPdfHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -25,7 +26,7 @@ class HcmPdfController extends Controller
 {
     /**
      * PDF 1: Buku Profil Karyawan Lengkap (Employee Dossier)
-     * Berisi: biodata lengkap, riwayat kontrak, kompensasi, presensi 3 bulan terakhir.
+     * Berisi: biodata lengkap, riwayat kontrak, kompensasi, presensi 12 bulan terakhir.
      */
     public function employeeDossier(Request $request, HcmEmployee $employee): Response
     {
@@ -40,7 +41,6 @@ class HcmPdfController extends Controller
                 'compensationHistories' => fn($q) => $q->orderByDesc('effective_date')->limit(10),
                 'salaryDeductions' => fn($q) => $q->orderByDesc('effective_payroll_month')->limit(20),
             ] : []),
-            'attendances' => fn($q) => $q->orderByDesc('attendance_date')->limit(93), // 3 bulan
             'intern',
             'onboarding',
             'offboarding',
@@ -54,8 +54,9 @@ class HcmPdfController extends Controller
         }
 
         $profile = HcmPdfHelper::getProfileData($employee);
+        $attendance = app(HcmAttendanceYearService::class)->summarize($employee);
 
-        $pdf = Pdf::loadView('pdf.hcm.employee_dossier', compact('employee', 'profile'))
+        $pdf = Pdf::loadView('pdf.hcm.employee_dossier', compact('employee', 'profile', 'attendance'))
             ->setPaper('a4', 'portrait')
             ->setOptions([
                 'isHtml5ParserEnabled' => true,

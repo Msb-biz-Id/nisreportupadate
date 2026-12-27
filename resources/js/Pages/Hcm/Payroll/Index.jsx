@@ -1,6 +1,7 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { useState, useMemo } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
+import { toDateInput } from '@/lib/utils';
 import { useCan } from '@/lib/permissions';
 import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
@@ -8,14 +9,6 @@ import { Input } from '@/Components/ui/input';
 import { Badge } from '@/Components/ui/badge';
 import { SearchableSelect } from '@/Components/ui/searchable-select';
 import { DataTable, DataTableColumnHeader } from '@/Components/DataTable';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@/Components/ui/table';
 import {
     Dialog,
     DialogContent,
@@ -27,10 +20,7 @@ import {
 import { Label } from '@/Components/ui/label';
 import {
     Landmark,
-    Search,
     PlusCircle,
-    Calendar,
-    Users,
     Banknote,
     FileText,
     Trash2,
@@ -42,8 +32,6 @@ import {
     AlertCircle,
     ArrowRight,
     FileSpreadsheet,
-    Copy,
-    Check,
 } from 'lucide-react';
 
 const rp = (v) => {
@@ -60,27 +48,6 @@ export default function PayrollIndex({
     const canManage = useCan('hcm.manage-compensation');
     const [search, setSearch] = useState(filters.search || '');
     const [status, setStatus] = useState(filters.status || 'all');
-    const [copied, setCopied] = useState(false);
-
-    const handleCopyPayrollTable = () => {
-        if (rows.length === 0) return;
-        const headers = ['Kode Periode', 'Bulan Kinerja', 'Bulan Pencairan', 'Headcount', 'Gaji Pokok', 'Uang Makan', 'Upah Lembur', 'Potongan', 'Net Kas', 'Status'];
-        const body = rows.map((p) => [
-            p.period_code || '',
-            p.work_period_month || '',
-            p.payout_period_month || '',
-            `${p.total_employees} org`,
-            rp(p.total_base_salary),
-            rp(p.total_meal_allowance),
-            rp(p.total_overtime),
-            rp(p.total_deductions),
-            rp(p.total_net_payout),
-            p.status || '',
-        ].join('\t')).join('\n');
-        navigator.clipboard.writeText(`${headers.join('\t')}\n${body}`);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-    };
 
     // Modals
     const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -93,16 +60,9 @@ export default function PayrollIndex({
         payout_period_month: suggestions.payout_period_month || '',
         payout_date: suggestions.payout_date || '',
         notes: '',
+        include_overtime: true,
+        include_meal: true,
     });
-
-    const handleFilterSubmit = (e) => {
-        if (e) e.preventDefault();
-        router.get(
-            route('hcm.payroll.index'),
-            { search, status },
-            { preserveState: true, replace: true }
-        );
-    };
 
     const applyPayrollFilter = (s = search, st = status, page = 1, perPage = payrolls?.per_page || 15) => {
         router.get(
@@ -134,6 +94,8 @@ export default function PayrollIndex({
             payout_period_month: suggestions.payout_period_month || '',
             payout_date: suggestions.payout_date || '',
             notes: '',
+            include_overtime: true,
+            include_meal: true,
         });
         setCreateModalOpen(true);
     };
@@ -430,7 +392,6 @@ export default function PayrollIndex({
                     </Card>
                 </div>
 
-
                 {/* Tabel Batch Payroll - DataTable (sticky filter, sticky footer, kolom aksi pin kanan) */}
                 <DataTable
                     columns={payrollColumns}
@@ -444,7 +405,7 @@ export default function PayrollIndex({
                     }}
                     searchValue={search}
                     searchPlaceholder="Cari kode periode (PAY-...), bulan, atau catatan..."
-                    exportFileName={`Payroll_Batch_${new Date().toISOString().slice(0, 10)}`}
+                    exportFileName={`Payroll_Batch_${toDateInput()}`}
                     emptyMessage="Belum ada batch penggajian terdata. Klik tombol Generate Batch Penggajian untuk membuat periode baru."
                     filterSlot={
                         <div className="flex flex-wrap items-center gap-2">
@@ -539,6 +500,21 @@ export default function PayrollIndex({
                                 placeholder="Contoh: Penggajian reguler periode Oktober 2026"
                                 className="mt-1 h-9 text-xs"
                             />
+                        </div>
+
+                        <div className="space-y-2">
+                            {[
+                                ['include_overtime', 'Masukkan lembur yang belum dibayar'],
+                                ['include_meal', 'Masukkan uang makan yang belum dibayar'],
+                            ].map(([key, label]) => (
+                                <label key={key} className="flex items-center gap-2 text-xs">
+                                    <input type="checkbox" checked={createForm.data[key]} onChange={(e) => createForm.setData(key, e.target.checked)} className="rounded border-zinc-300" />
+                                    {label}
+                                </label>
+                            ))}
+                            <p className="text-[11px] text-zinc-500">
+                                Hanya batch yang sudah disetujui HCM. Yang sudah dibayar terpisah tidak dihitung lagi. Hapus centang bila dibayar di luar gaji.
+                            </p>
                         </div>
 
                         <div className="p-3 rounded-lg bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900/40 text-[11px] text-blue-700 dark:text-blue-300 space-y-1">

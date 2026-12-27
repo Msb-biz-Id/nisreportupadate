@@ -1,24 +1,15 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
     Users,
     UserPlus,
-    Search,
-    Filter,
     Eye,
     Pencil,
     Trash2,
     GraduationCap,
     Briefcase,
     Building2,
-    Phone,
-    CreditCard,
     CheckCircle2,
-    XCircle,
-    SlidersHorizontal,
-    Sparkles,
-    Calendar,
-    ChevronRight,
     UserCheck,
     User,
     Clock,
@@ -27,21 +18,13 @@ import {
     FileSpreadsheet,
 } from 'lucide-react';
 import AppLayout from '@/Layouts/AppLayout';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/Components/ui/card';
+import { toDateInput } from '@/lib/utils';
+import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
-import { Textarea } from '@/Components/ui/textarea';
 import { Switch } from '@/Components/ui/switch';
 import { Badge } from '@/Components/ui/badge';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@/Components/ui/table';
 import {
     Dialog,
     DialogContent,
@@ -50,15 +33,9 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/Components/ui/dialog';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/Components/ui/select';
 import { SearchableSelect } from '@/Components/ui/searchable-select';
-import RegionPicker from '@/Components/RegionPicker';
+import FormErrorSummary from '@/Components/FormErrorSummary';
+import AddressFields from '@/Components/Hcm/AddressFields';
 import OffboardEmployeeDialog from '@/Components/Hcm/OffboardEmployeeDialog';
 import ImportEmployeesDialog from '@/Components/Hcm/ImportEmployeesDialog';
 import { DataTable, DataTableColumnHeader } from '@/Components/DataTable';
@@ -148,8 +125,8 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
         bank_account_no: '',
         bank_name: 'Bank BRI',
         email: '',
-        join_date: new Date().toISOString().split('T')[0],
-        original_join_date: new Date().toISOString().split('T')[0],
+        join_date: toDateInput(),
+        original_join_date: toDateInput(),
         notes: '',
         photo: null,
         // Field Magang
@@ -268,11 +245,6 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
         applyFilters(selectedDepartment, selectedDivision, selectedTenureBucket, selectedJobLevel, selectedStatus, searchTerm, cat, selectedSchool);
     };
 
-    const handleSearchSubmit = (e) => {
-        e.preventDefault();
-        applyFilters();
-    };
-
     // Toggle status aktif karyawan
     const handleToggleStatus = (employee) => {
         // Off -> nonaktif: buka dialog offboarding agar data keluar tercatat lengkap.
@@ -294,8 +266,10 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
     // Buka Modal Edit
     const openEditModal = (emp) => {
         setTargetEmployee(emp);
+        editForm.clearErrors();
         editForm.setData({
-            employee_category: emp.employee_category || (emp.job_level === 'Magang' ? 'INTERN' : 'REGULAR'),
+            // Data lama bisa berisi kategori lain (mis. Kantor); form hanya mengenal dua model ini.
+            employee_category: emp.is_intern ? 'INTERN' : 'REGULAR',
             name: emp.name || '',
             nickname: emp.nickname || '',
             department: emp.department || '',
@@ -391,6 +365,23 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
     };
 
     // Styling badge jenjang
+    // Kolom tabel harus tetap sama antar render. Bila tidak, setiap ketikan di form memasang ulang semua baris & foto.
+    const rowActions = useRef({});
+    rowActions.current = { edit: openEditModal, toggle: handleToggleStatus };
+
+    // Satu pratinjau per foto terpilih, dilepas saat foto diganti atau halaman ditutup.
+    const [photoPreview, setPhotoPreview] = useState(null);
+    const chosenPhoto = editForm.data.photo;
+    useEffect(() => {
+        if (!chosenPhoto) return undefined;
+        const url = URL.createObjectURL(chosenPhoto);
+        setPhotoPreview(url);
+        return () => {
+            URL.revokeObjectURL(url);
+            setPhotoPreview(null);
+        };
+    }, [chosenPhoto]);
+
     const getJobLevelBadge = (level) => {
         switch (level) {
             case 'Managerial':
@@ -404,14 +395,6 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
             default:
                 return 'bg-zinc-500/10 text-zinc-700 dark:text-zinc-300 border-zinc-200 dark:border-zinc-800';
         }
-    };
-
-    const getInternDaysRemaining = (endDateStr) => {
-        if (!endDateStr) return null;
-        const end = new Date(endDateStr);
-        const now = new Date();
-        const diffTime = end.setHours(0, 0, 0, 0) - now.setHours(0, 0, 0, 0);
-        return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
     };
 
     // Definisi Kolom TanStack Table v9 untuk Karyawan Regular
@@ -429,6 +412,8 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                         {emp.photo_url ? (
                             <img
                                 src={emp.photo_url}
+                                loading="lazy"
+                                decoding="async"
                                 alt={emp.name}
                                 className="h-9 w-9 shrink-0 rounded-full object-cover border border-zinc-200 dark:border-zinc-700 shadow-xs"
                             />
@@ -585,7 +570,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                     <div className="flex items-center justify-center gap-1.5">
                         <Switch
                             checked={emp.is_active}
-                            onCheckedChange={() => handleToggleStatus(emp)}
+                            onCheckedChange={() => rowActions.current.toggle(emp)}
                         />
                         <span className={`text-[11px] font-medium ${emp.is_active ? 'text-emerald-600 dark:text-emerald-400' : 'text-zinc-400'}`}>
                             {emp.is_active ? 'Aktif' : 'Off'}
@@ -617,7 +602,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                             size="icon"
                             variant="ghost"
                             className="h-7 w-7 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
-                            onClick={() => openEditModal(emp)}
+                            onClick={() => rowActions.current.edit(emp)}
                             title="Edit Data"
                         >
                             <Pencil className="h-3 w-3" />
@@ -638,7 +623,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                 );
             },
         },
-    ], [handleToggleStatus, openEditModal]);
+    ], []);
 
     // Definisi Kolom TanStack Table v9 untuk Peserta Magang SMK
     const internColumns = useMemo(() => [
@@ -655,6 +640,8 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                         {emp.photo_url ? (
                             <img
                                 src={emp.photo_url}
+                                loading="lazy"
+                                decoding="async"
                                 alt={emp.name}
                                 className="h-8 w-8 shrink-0 rounded-full object-cover border border-zinc-200 dark:border-zinc-700 shadow-xs"
                             />
@@ -795,9 +782,14 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
             meta: { title: 'Alamat' },
             cell: ({ row }) => {
                 const emp = row.original;
+                const address = [
+                    emp.address,
+                    (emp.rt || emp.rw) && `RT ${emp.rt || '-'}/RW ${emp.rw || '-'}`,
+                    emp.desa_nama, emp.kecamatan_nama, emp.kabupaten_nama, emp.provinsi_nama, emp.kodepos,
+                ].filter(Boolean).join(', ') || emp.intern?.student_address || '';
                 return (
-                    <div className="text-zinc-600 dark:text-zinc-400 max-w-[200px] truncate" title={emp.intern?.student_address || emp.address || ''}>
-                        {emp.intern?.student_address || emp.address || '-'}
+                    <div className="text-zinc-600 dark:text-zinc-400 max-w-[200px] truncate" title={address}>
+                        {address || '-'}
                     </div>
                 );
             },
@@ -825,7 +817,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                             size="icon"
                             variant="ghost"
                             className="h-7 w-7 text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
-                            onClick={() => openEditModal(emp)}
+                            onClick={() => rowActions.current.edit(emp)}
                             title="Edit Data Siswa"
                         >
                             <Pencil className="h-3 w-3" />
@@ -846,7 +838,184 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                 );
             },
         },
-    ], [openEditModal]);
+    ], []);
+
+    // Tabel hanya digambar ulang saat data atau filternya berubah, bukan saat mengisi form.
+    const employeeTable = useMemo(() => (
+        <DataTable
+            columns={activeCategory === 'regular' ? regularColumns : internColumns}
+            data={employees.data || []}
+            serverPagination={employees}
+            onServerPageChange={(page) => applyFilters(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, page)}
+            onServerPerPageChange={(per_page) => applyFilters(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 1, per_page)}
+            onServerSearchChange={(val) => {
+                setSearchTerm(val);
+                applyFilters(undefined, undefined, undefined, undefined, undefined, val, undefined, undefined, 1);
+            }}
+            searchValue={searchTerm}
+            searchPlaceholder={activeCategory === 'regular' ? 'Cari nama, NIK, kode, panggilan...' : 'Cari nama siswa, NIS, sekolah, jurusan...'}
+            exportFileName={`hcm_karyawan_${activeCategory}`}
+            filterSlot={
+                <div className="flex flex-wrap items-center gap-2">
+                    {activeCategory === 'regular' ? (
+                        <>
+                            {/* Filter Departemen */}
+                            <div className="min-w-[170px] w-auto">
+                                <SearchableSelect
+                                    value={selectedDepartment}
+                                    onValueChange={(val) => {
+                                        const finalVal = val || 'all';
+                                        setSelectedDepartment(finalVal);
+                                        setSelectedDivision('all');
+                                        applyFilters(finalVal, 'all', selectedTenureBucket, selectedJobLevel, selectedStatus, searchTerm, activeCategory, selectedSchool, 1);
+                                    }}
+                                    options={[
+                                        { value: 'all', label: 'Semua Departemen' },
+                                        ...toOptions(dropdowns.departments),
+                                    ]}
+                                    placeholder="Departemen"
+                                    clearable={false}
+                                    className="text-xs h-8"
+                                />
+                            </div>
+
+                            {/* Filter Divisi */}
+                            <div className="min-w-[150px] w-auto">
+                                <SearchableSelect
+                                    value={selectedDivision}
+                                    onValueChange={(val) => {
+                                        const finalVal = val || 'all';
+                                        setSelectedDivision(finalVal);
+                                        applyFilters(selectedDepartment, finalVal, selectedTenureBucket, selectedJobLevel, selectedStatus, searchTerm, activeCategory, selectedSchool, 1);
+                                    }}
+                                    options={[
+                                        { value: 'all', label: 'Semua Divisi' },
+                                        ...toOptions(availableDivisions),
+                                    ]}
+                                    placeholder="Divisi"
+                                    clearable={false}
+                                    className="text-xs h-8"
+                                />
+                            </div>
+
+                            {/* Filter Masa Kerja */}
+                            <div className="min-w-[170px] w-auto">
+                                <SearchableSelect
+                                    value={selectedTenureBucket}
+                                    onValueChange={(val) => {
+                                        const finalVal = val || 'all';
+                                        setSelectedTenureBucket(finalVal);
+                                        applyFilters(selectedDepartment, selectedDivision, finalVal, selectedJobLevel, selectedStatus, searchTerm, activeCategory, selectedSchool, 1);
+                                    }}
+                                    options={[
+                                        { value: 'all', label: 'Semua Masa Kerja' },
+                                        ...(dropdowns.tenure_buckets || [
+                                            { value: '<1_year', label: '< 1 Tahun' },
+                                            { value: '1_year', label: '1 Tahun' },
+                                            { value: '2_years', label: '2 Tahun' },
+                                            { value: '3_years', label: '3+ Tahun' },
+                                        ]),
+                                    ]}
+                                    placeholder="Masa Kerja"
+                                    clearable={false}
+                                    className="text-xs h-8"
+                                />
+                            </div>
+
+                            {/* Filter Jenjang */}
+                            <div className="min-w-[145px] w-auto">
+                                <SearchableSelect
+                                    value={selectedJobLevel}
+                                    onValueChange={(val) => {
+                                        const finalVal = val || 'all';
+                                        setSelectedJobLevel(finalVal);
+                                        applyFilters(selectedDepartment, selectedDivision, selectedTenureBucket, finalVal, selectedStatus, searchTerm, activeCategory, selectedSchool, 1);
+                                    }}
+                                    options={[
+                                        { value: 'all', label: 'Semua Level' },
+                                        ...toOptions(dropdowns.job_levels?.filter((l) => l !== 'Magang')),
+                                    ]}
+                                    placeholder="Jenjang"
+                                    clearable={false}
+                                    className="text-xs h-8"
+                                />
+                            </div>
+                        </>
+                    ) : (
+                        /* Filter Sekolah SMK */
+                        <div className="min-w-[185px] w-auto">
+                            <SearchableSelect
+                                value={selectedSchool}
+                                onValueChange={(val) => {
+                                    const finalVal = val || 'all';
+                                    setSelectedSchool(finalVal);
+                                    applyFilters(selectedDepartment, selectedDivision, selectedTenureBucket, selectedJobLevel, selectedStatus, searchTerm, activeCategory, finalVal, 1);
+                                }}
+                                options={[
+                                    { value: 'all', label: 'Semua Sekolah SMK' },
+                                    ...schools.map((sch) => ({ value: sch, label: sch })),
+                                ]}
+                                placeholder="Sekolah SMK"
+                                clearable={false}
+                                className="text-xs h-8"
+                            />
+                        </div>
+                    )}
+
+                    {/* Filter Status Aktif */}
+                    <div className="min-w-[145px] w-auto">
+                        <SearchableSelect
+                            value={selectedStatus}
+                            onValueChange={(val) => {
+                                const finalVal = val || 'all';
+                                setSelectedStatus(finalVal);
+                                applyFilters(selectedDepartment, selectedDivision, selectedTenureBucket, selectedJobLevel, finalVal, searchTerm, activeCategory, selectedSchool, 1);
+                            }}
+                            options={[
+                                { value: 'all', label: 'Semua Status' },
+                                { value: 'active', label: 'Aktif Saja' },
+                                { value: 'inactive', label: 'Non-Aktif' },
+                            ]}
+                            placeholder="Status"
+                            clearable={false}
+                            className="text-xs h-8"
+                        />
+                    </div>
+
+                    {/* Tombol Reset Jika Ada Filter Aktif */}
+                    {(selectedDepartment !== 'all' ||
+                        selectedDivision !== 'all' ||
+                        selectedTenureBucket !== 'all' ||
+                        selectedJobLevel !== 'all' ||
+                        selectedStatus !== 'all' ||
+                        selectedSchool !== 'all' ||
+                        Boolean(searchTerm)) && (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                                setSelectedDepartment('all');
+                                setSelectedDivision('all');
+                                setSelectedTenureBucket('all');
+                                setSelectedJobLevel('all');
+                                setSelectedStatus('all');
+                                setSelectedSchool('all');
+                                setSearchTerm('');
+                                applyFilters('all', 'all', 'all', 'all', 'all', '', activeCategory, 'all', 1);
+                            }}
+                            className="h-8 px-2 text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 gap-1"
+                            title="Reset Semua Filter"
+                        >
+                            <RotateCcw className="h-3 w-3" />
+                            <span>Reset</span>
+                        </Button>
+                    )}
+                </div>
+            }
+        />
+    ), [employees, dropdowns, schools, activeCategory, searchTerm, selectedDepartment, selectedDivision, availableDivisions,
+        selectedTenureBucket, selectedJobLevel, selectedStatus, selectedSchool, regularColumns, internColumns]);
 
     return (
         <AppLayout
@@ -1107,178 +1276,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                 )}
 
                 {/* 2. TanStack Table v9 - Master Data Karyawan dengan Sticky Filter & Pagination */}
-                <DataTable
-                    columns={activeCategory === 'regular' ? regularColumns : internColumns}
-                    data={employees.data || []}
-                    serverPagination={employees}
-                    onServerPageChange={(page) => applyFilters(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, page)}
-                    onServerPerPageChange={(per_page) => applyFilters(undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 1, per_page)}
-                    onServerSearchChange={(val) => {
-                        setSearchTerm(val);
-                        applyFilters(undefined, undefined, undefined, undefined, undefined, val, undefined, undefined, 1);
-                    }}
-                    searchValue={searchTerm}
-                    searchPlaceholder={activeCategory === 'regular' ? 'Cari nama, NIK, kode, panggilan...' : 'Cari nama siswa, NIS, sekolah, jurusan...'}
-                    exportFileName={`hcm_karyawan_${activeCategory}`}
-                    filterSlot={
-                        <div className="flex flex-wrap items-center gap-2">
-                            {activeCategory === 'regular' ? (
-                                <>
-                                    {/* Filter Departemen */}
-                                    <div className="min-w-[170px] w-auto">
-                                        <SearchableSelect
-                                            value={selectedDepartment}
-                                            onValueChange={(val) => {
-                                                const finalVal = val || 'all';
-                                                setSelectedDepartment(finalVal);
-                                                setSelectedDivision('all');
-                                                applyFilters(finalVal, 'all', selectedTenureBucket, selectedJobLevel, selectedStatus, searchTerm, activeCategory, selectedSchool, 1);
-                                            }}
-                                            options={[
-                                                { value: 'all', label: 'Semua Departemen' },
-                                                ...toOptions(dropdowns.departments),
-                                            ]}
-                                            placeholder="Departemen"
-                                            clearable={false}
-                                            className="text-xs h-8"
-                                        />
-                                    </div>
-
-                                    {/* Filter Divisi */}
-                                    <div className="min-w-[150px] w-auto">
-                                        <SearchableSelect
-                                            value={selectedDivision}
-                                            onValueChange={(val) => {
-                                                const finalVal = val || 'all';
-                                                setSelectedDivision(finalVal);
-                                                applyFilters(selectedDepartment, finalVal, selectedTenureBucket, selectedJobLevel, selectedStatus, searchTerm, activeCategory, selectedSchool, 1);
-                                            }}
-                                            options={[
-                                                { value: 'all', label: 'Semua Divisi' },
-                                                ...toOptions(availableDivisions),
-                                            ]}
-                                            placeholder="Divisi"
-                                            clearable={false}
-                                            className="text-xs h-8"
-                                        />
-                                    </div>
-
-                                    {/* Filter Masa Kerja */}
-                                    <div className="min-w-[170px] w-auto">
-                                        <SearchableSelect
-                                            value={selectedTenureBucket}
-                                            onValueChange={(val) => {
-                                                const finalVal = val || 'all';
-                                                setSelectedTenureBucket(finalVal);
-                                                applyFilters(selectedDepartment, selectedDivision, finalVal, selectedJobLevel, selectedStatus, searchTerm, activeCategory, selectedSchool, 1);
-                                            }}
-                                            options={[
-                                                { value: 'all', label: 'Semua Masa Kerja' },
-                                                ...(dropdowns.tenure_buckets || [
-                                                    { value: '<1_year', label: '< 1 Tahun' },
-                                                    { value: '1_year', label: '1 Tahun' },
-                                                    { value: '2_years', label: '2 Tahun' },
-                                                    { value: '3_years', label: '3+ Tahun' },
-                                                ]),
-                                            ]}
-                                            placeholder="Masa Kerja"
-                                            clearable={false}
-                                            className="text-xs h-8"
-                                        />
-                                    </div>
-
-                                    {/* Filter Jenjang */}
-                                    <div className="min-w-[145px] w-auto">
-                                        <SearchableSelect
-                                            value={selectedJobLevel}
-                                            onValueChange={(val) => {
-                                                const finalVal = val || 'all';
-                                                setSelectedJobLevel(finalVal);
-                                                applyFilters(selectedDepartment, selectedDivision, selectedTenureBucket, finalVal, selectedStatus, searchTerm, activeCategory, selectedSchool, 1);
-                                            }}
-                                            options={[
-                                                { value: 'all', label: 'Semua Level' },
-                                                ...toOptions(dropdowns.job_levels?.filter((l) => l !== 'Magang')),
-                                            ]}
-                                            placeholder="Jenjang"
-                                            clearable={false}
-                                            className="text-xs h-8"
-                                        />
-                                    </div>
-                                </>
-                            ) : (
-                                /* Filter Sekolah SMK */
-                                <div className="min-w-[185px] w-auto">
-                                    <SearchableSelect
-                                        value={selectedSchool}
-                                        onValueChange={(val) => {
-                                            const finalVal = val || 'all';
-                                            setSelectedSchool(finalVal);
-                                            applyFilters(selectedDepartment, selectedDivision, selectedTenureBucket, selectedJobLevel, selectedStatus, searchTerm, activeCategory, finalVal, 1);
-                                        }}
-                                        options={[
-                                            { value: 'all', label: 'Semua Sekolah SMK' },
-                                            ...schools.map((sch) => ({ value: sch, label: sch })),
-                                        ]}
-                                        placeholder="Sekolah SMK"
-                                        clearable={false}
-                                        className="text-xs h-8"
-                                    />
-                                </div>
-                            )}
-
-                            {/* Filter Status Aktif */}
-                            <div className="min-w-[145px] w-auto">
-                                <SearchableSelect
-                                    value={selectedStatus}
-                                    onValueChange={(val) => {
-                                        const finalVal = val || 'all';
-                                        setSelectedStatus(finalVal);
-                                        applyFilters(selectedDepartment, selectedDivision, selectedTenureBucket, selectedJobLevel, finalVal, searchTerm, activeCategory, selectedSchool, 1);
-                                    }}
-                                    options={[
-                                        { value: 'all', label: 'Semua Status' },
-                                        { value: 'active', label: 'Aktif Saja' },
-                                        { value: 'inactive', label: 'Non-Aktif' },
-                                    ]}
-                                    placeholder="Status"
-                                    clearable={false}
-                                    className="text-xs h-8"
-                                />
-                            </div>
-
-                            {/* Tombol Reset Jika Ada Filter Aktif */}
-                            {(selectedDepartment !== 'all' ||
-                                selectedDivision !== 'all' ||
-                                selectedTenureBucket !== 'all' ||
-                                selectedJobLevel !== 'all' ||
-                                selectedStatus !== 'all' ||
-                                selectedSchool !== 'all' ||
-                                Boolean(searchTerm)) && (
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => {
-                                        setSelectedDepartment('all');
-                                        setSelectedDivision('all');
-                                        setSelectedTenureBucket('all');
-                                        setSelectedJobLevel('all');
-                                        setSelectedStatus('all');
-                                        setSelectedSchool('all');
-                                        setSearchTerm('');
-                                        applyFilters('all', 'all', 'all', 'all', 'all', '', activeCategory, 'all', 1);
-                                    }}
-                                    className="h-8 px-2 text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 gap-1"
-                                    title="Reset Semua Filter"
-                                >
-                                    <RotateCcw className="h-3 w-3" />
-                                    <span>Reset</span>
-                                </Button>
-                            )}
-                        </div>
-                    }
-                />
+                {employeeTable}
             </div>
 
             {/* MODAL 1: Tambah Tenaga Kerja Baru */}
@@ -1295,6 +1293,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                     </DialogHeader>
 
                     <form onSubmit={handleCreateSubmit} className="space-y-6 pt-2">
+                        <FormErrorSummary errors={createForm.errors} />
                         {/* Pilihan Model Tenaga Kerja */}
                         <div className="flex items-center gap-2 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg">
                             <button
@@ -1494,61 +1493,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                                 <p className="text-[10px] text-zinc-400">Diperlukan untuk portal karyawan.</p>
                             </div>
 
-                            <div className="space-y-1">
-                                <Label className="text-xs font-medium">Alamat Domisili</Label>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    <div className="sm:col-span-2">
-                                        <Input
-                                            value={createForm.data.address}
-                                            onChange={(e) => createForm.setData('address', e.target.value)}
-                                            placeholder="Nama Jalan & No. Rumah / Kompleks (contoh: Jl. Raya Kenjeran No. 100)"
-                                            className="text-xs"
-                                        />
-                                    </div>
-                                    <div className="space-y-1">
-                                        <Label className="text-xs font-medium">RT</Label>
-                                        <Input
-                                            value={createForm.data.rt}
-                                            onChange={(e) => createForm.setData('rt', e.target.value)}
-                                            placeholder="001"
-                                            className="text-xs"
-                                        />
-                                    </div>
-                                    <div className="space-y-1">
-                                        <Label className="text-xs font-medium">RW</Label>
-                                        <Input
-                                            value={createForm.data.rw}
-                                            onChange={(e) => createForm.setData('rw', e.target.value)}
-                                            placeholder="002"
-                                            className="text-xs"
-                                        />
-                                    </div>
-                                    <div className="sm:col-span-2">
-                                        <RegionPicker
-                                            value={{
-                                                provinsi_code: createForm.data.provinsi_code,
-                                                provinsi_nama: createForm.data.provinsi_nama,
-                                                kabupaten_code: createForm.data.kabupaten_code,
-                                                kabupaten_nama: createForm.data.kabupaten_nama,
-                                                kecamatan_code: createForm.data.kecamatan_code,
-                                                kecamatan_nama: createForm.data.kecamatan_nama,
-                                                desa_code: createForm.data.desa_code,
-                                                desa_nama: createForm.data.desa_nama,
-                                            }}
-                                            onChange={(patch) => Object.keys(patch).forEach((k) => createForm.setData(k, patch[k]))}
-                                        />
-                                    </div>
-                                    <div className="sm:col-span-2">
-                                        <Label className="text-xs font-medium">Kode Pos</Label>
-                                        <Input
-                                            value={createForm.data.kodepos}
-                                            onChange={(e) => createForm.setData('kodepos', e.target.value)}
-                                            placeholder="60128"
-                                            className="text-xs"
-                                        />
-                                    </div>
-                                </div>
-                            </div>
+                            <AddressFields form={createForm} />
 
                             <div className="space-y-1">
                                 <Label className="text-xs font-medium">Pasfoto Karyawan (Opsional)</Label>
@@ -1921,6 +1866,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                     </DialogHeader>
 
                     <form onSubmit={handleEditSubmit} className="space-y-6 pt-2">
+                        <FormErrorSummary errors={editForm.errors} />
                         {/* Model Switcher di Edit */}
                         <div className="flex items-center gap-2 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-lg">
                             <button
@@ -1973,9 +1919,9 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                             <div className="flex flex-col sm:flex-row items-center gap-4 p-3 bg-zinc-50 dark:bg-zinc-900/50 rounded-lg border border-zinc-200 dark:border-zinc-800">
                                 <div className="relative">
                                     <div className="w-16 h-16 rounded-full overflow-hidden bg-indigo-100 dark:bg-indigo-950 flex items-center justify-center border-2 border-indigo-500 shadow-sm">
-                                        {editForm.data.photo ? (
+                                        {photoPreview ? (
                                             <img
-                                                src={URL.createObjectURL(editForm.data.photo)}
+                                                src={photoPreview}
                                                 alt="Preview"
                                                 className="w-full h-full object-cover"
                                             />
@@ -2175,61 +2121,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                                 </div>
                             </div>
 
-                            <div className="space-y-1">
-                                <Label className="text-xs font-medium">Alamat Domisili</Label>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    <div className="sm:col-span-2">
-                                        <Input
-                                            value={editForm.data.address}
-                                            onChange={(e) => editForm.setData('address', e.target.value)}
-                                            placeholder="Nama Jalan & No. Rumah / Kompleks (contoh: Jl. Raya Kenjeran No. 100)"
-                                            className="text-xs"
-                                        />
-                                    </div>
-                                    <div className="space-y-1">
-                                        <Label className="text-xs font-medium">RT</Label>
-                                        <Input
-                                            value={editForm.data.rt}
-                                            onChange={(e) => editForm.setData('rt', e.target.value)}
-                                            placeholder="001"
-                                            className="text-xs"
-                                        />
-                                    </div>
-                                    <div className="space-y-1">
-                                        <Label className="text-xs font-medium">RW</Label>
-                                        <Input
-                                            value={editForm.data.rw}
-                                            onChange={(e) => editForm.setData('rw', e.target.value)}
-                                            placeholder="002"
-                                            className="text-xs"
-                                        />
-                                    </div>
-                                    <div className="sm:col-span-2">
-                                        <RegionPicker
-                                            value={{
-                                                provinsi_code: editForm.data.provinsi_code,
-                                                provinsi_nama: editForm.data.provinsi_nama,
-                                                kabupaten_code: editForm.data.kabupaten_code,
-                                                kabupaten_nama: editForm.data.kabupaten_nama,
-                                                kecamatan_code: editForm.data.kecamatan_code,
-                                                kecamatan_nama: editForm.data.kecamatan_nama,
-                                                desa_code: editForm.data.desa_code,
-                                                desa_nama: editForm.data.desa_nama,
-                                            }}
-                                            onChange={(patch) => Object.keys(patch).forEach((k) => editForm.setData(k, patch[k]))}
-                                        />
-                                    </div>
-                                    <div className="sm:col-span-2">
-                                        <Label className="text-xs font-medium">Kode Pos</Label>
-                                        <Input
-                                            value={editForm.data.kodepos}
-                                            onChange={(e) => editForm.setData('kodepos', e.target.value)}
-                                            placeholder="60128"
-                                            className="text-xs"
-                                        />
-                                    </div>
-                                </div>
-                            </div>
+                            <AddressFields form={editForm} />
                         </div>
 
                         {/* Seksi 2: Departemen & Divisi Kerja */}

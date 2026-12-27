@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Models\Hcm\HcmCompanyProfile;
 use App\Models\Hcm\HcmEmployee;
 use App\Models\Settings\SystemSetting;
-use Illuminate\Support\Facades\Storage;
 
 class HcmPdfHelper
 {

@@ -1,30 +1,22 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { formatDate } from '@/lib/utils';
+import { formatDate, toDateInput } from '@/lib/utils';
 import { useState, useMemo } from 'react';
 import {
     Clock,
-    Calendar,
-    Settings,
     Plus,
-    Search,
-    CheckCircle2,
     ShieldCheck,
     Coins,
-    DollarSign,
-    FileText,
-    ArrowRight,
     Lock,
     Unlock,
     SlidersHorizontal,
     Eye,
     Pencil,
     Trash2,
-    Filter,
     RotateCcw,
 } from 'lucide-react';
 import { useCan } from '@/lib/permissions';
 import AppLayout from '@/Layouts/AppLayout';
-import { Card, CardContent } from '@/Components/ui/card';
+import { Card } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
@@ -63,9 +55,9 @@ export default function OvertimeIndex({
     // Form Buat Batch Mingguan Baru
     const today = new Date();
     const batchForm = useForm({
-        period_start: new Date(today.setDate(today.getDate() - today.getDay() - 1)).toISOString().split('T')[0], // Sabtu lalu
-        period_end: new Date(today.setDate(today.getDate() + 6)).toISOString().split('T')[0], // Jumat ini
-        payout_date: new Date(today.setDate(today.getDate() + 1)).toISOString().split('T')[0], // Sabtu payout
+        period_start: toDateInput(new Date(today.setDate(today.getDate() - today.getDay() - 1))), // Sabtu lalu
+        period_end: toDateInput(new Date(today.setDate(today.getDate() + 6))), // Jumat ini
+        payout_date: toDateInput(new Date(today.setDate(today.getDate() + 1))), // Sabtu payout
     });
 
     // Form Edit Batch
@@ -454,7 +446,7 @@ export default function OvertimeIndex({
                     }}
                     searchValue={search}
                     searchPlaceholder="Cari kode batch..."
-                    exportFileName={`Batch_Lembur_${new Date().toISOString().slice(0, 10)}`}
+                    exportFileName={`Batch_Lembur_${toDateInput()}`}
                     filterSlot={
                         <div className="flex flex-wrap items-center gap-2">
                             <SearchableSelect

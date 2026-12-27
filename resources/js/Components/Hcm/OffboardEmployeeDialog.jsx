@@ -1,3 +1,4 @@
+import { toDateInput } from '@/lib/utils';
 import { useForm } from '@inertiajs/react';
 import { LogOut } from 'lucide-react';
 import { Button } from '@/Components/ui/button';
@@ -23,7 +24,7 @@ const toOptions = (arr) => (arr || []).map((v) => (typeof v === 'string' ? { val
 export default function OffboardEmployeeDialog({ isOpen, onClose, employee, dropdowns = {} }) {
     const form = useForm({
         position: employee?.position || '',
-        exit_date: new Date().toISOString().slice(0, 10),
+        exit_date: toDateInput(),
         exit_reason: '',
         notice_compliance: '',
         rights_status: '',

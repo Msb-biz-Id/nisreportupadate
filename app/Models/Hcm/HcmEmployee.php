@@ -318,21 +318,44 @@ class HcmEmployee extends Model
     }
 
     /**
-     * Alamat domisili lengkap sampai provinsi & kode pos.
+     * Rincian alamat domisili per kolom (urutan sama dengan form), untuk halaman profil & Buku Profil.
+     *
+     * @return list<array{0: string, 1: ?string}>
+     */
+    public function getAddressDetailsAttribute(): array
+    {
+        return [
+            ['Provinsi', self::regionName($this->provinsi_nama)],
+            ['Kabupaten / Kota', self::regionName($this->kabupaten_nama)],
+            ['Kecamatan', self::regionName($this->kecamatan_nama)],
+            ['Desa / Kelurahan', self::regionName($this->desa_nama)],
+            ['RT', $this->rt],
+            ['RW', $this->rw],
+            ['Jalan / Dusun', $this->address],
+            ['Kode Pos', $this->kodepos],
+        ];
+    }
+
+    /**
+     * Alamat domisili lengkap dalam satu baris sampai provinsi & kode pos.
      */
     public function getFullAddressAttribute(): string
     {
-        $regions = array_map(
-            fn ($v) => $v ? mb_convert_case($v, MB_CASE_TITLE) : null,
-            [$this->desa_nama, $this->kecamatan_nama, $this->kabupaten_nama, $this->provinsi_nama]
-        );
-
         return implode(', ', array_filter([
             $this->address,
             $this->rt || $this->rw ? 'RT ' . ($this->rt ?: '-') . '/RW ' . ($this->rw ?: '-') : null,
-            ...$regions,
+            self::regionName($this->desa_nama),
+            self::regionName($this->kecamatan_nama),
+            self::regionName($this->kabupaten_nama),
+            self::regionName($this->provinsi_nama),
             $this->kodepos,
         ]));
+    }
+
+    /** Nama wilayah tersimpan huruf besar semua; singkatan DKI & DI dipertahankan. */
+    private static function regionName(?string $name): ?string
+    {
+        return $name ? preg_replace_callback('/^(Dki|Di)\b/u', fn ($m) => strtoupper($m[1]), mb_convert_case($name, MB_CASE_TITLE)) : null;
     }
 
     /**

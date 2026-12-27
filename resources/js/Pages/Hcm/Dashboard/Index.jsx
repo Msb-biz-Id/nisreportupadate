@@ -18,25 +18,18 @@ import {
     ArrowRight,
     ArrowUpRight,
     CheckCircle2,
-    DollarSign,
     PartyPopper,
     Building2,
     ChevronRight,
-    Bell,
     MapPin,
-    AlertCircle,
     UserX,
     FileText,
-    Send,
     PlusCircle,
-    Info,
     TrendingUp,
-    Banknote,
 } from 'lucide-react';
 import AppLayout from '@/Layouts/AppLayout';
 import CanLink from '@/Components/CanLink';
 import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
-import { Button } from '@/Components/ui/button';
 import { Badge } from '@/Components/ui/badge';
 
 export default function HcmDashboardIndex({
@@ -753,7 +746,7 @@ export default function HcmDashboardIndex({
                                                 <UserX className="w-3.5 h-3.5" />
                                             </div>
                                             <CardTitle className="text-xs font-bold text-rose-900 dark:text-rose-200">
-                                                Peringatan Absensi (Unexcused Absence / Mangkir Hari Ini)
+                                                Ketidakhadiran Hari Ini yang Perlu Ditindaklanjuti
                                             </CardTitle>
                                         </div>
                                         <Link
@@ -765,7 +758,7 @@ export default function HcmDashboardIndex({
                                     </CardHeader>
                                     <CardContent className="p-3.5">
                                         <div className="text-xs text-rose-800 dark:text-rose-300 mb-2 font-medium">
-                                            {unexcusedAbsenceAlerts.length} Karyawan belum melakukan konfirmasi ketidakhadiran hari ini tanpa keterangan:
+                                            {unexcusedAbsenceAlerts.length} karyawan tercatat Alpha atau izinnya ditolak. Catat Alpha di Presensi bila memang tidak masuk.
                                         </div>
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                             {unexcusedAbsenceAlerts.slice(0, 6).map((u) => (

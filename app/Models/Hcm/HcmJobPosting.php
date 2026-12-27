@@ -59,7 +59,17 @@ class HcmJobPosting extends Model
         'salary_range_max' => 'decimal:2',
     ];
 
-    protected $appends = ['shareable_url'];
+    protected $appends = ['shareable_url', 'is_open'];
+
+    /** Masih menerima lamaran: aktif dan belum lewat batas waktu (hari terakhir masih dihitung buka). */
+    protected function isOpen(): Attribute
+    {
+        return Attribute::make(get: function () {
+            $closing = $this->deadline ?? $this->end_date;
+
+            return $this->is_active && $this->status === 'Aktif' && (! $closing || $closing->endOfDay()->isFuture());
+        });
+    }
 
     /**
      * URL publik mandiri yang bisa disebarkan ke publik / pelamar.

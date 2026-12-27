@@ -8,9 +8,15 @@ export default function RegionPicker({ value, onChange }) {
     const [cities, setCities] = useState([]);
     const [districts, setDistricts] = useState([]);
     const [villages, setVillages] = useState([]);
+    const [failed, setFailed] = useState(false);
 
     useEffect(() => {
-        axios.get(route('regions.provinces')).then((r) => setProvinces(r.data));
+        axios.get(route('regions.provinces'))
+            .then((r) => {
+                setProvinces(r.data);
+                setFailed(r.data.length === 0);
+            })
+            .catch(() => setFailed(true));
     }, []);
 
     useEffect(() => {
@@ -41,7 +47,7 @@ export default function RegionPicker({ value, onChange }) {
     }, [value.kecamatan_code]);
 
     function pickProvince(code) {
-        const p = provinces.find((x) => x.code === code);
+        const p = provinces.find((x) => String(x.code) === code);
         onChange({
             ...value,
             provinsi_code: code || '',
@@ -52,7 +58,7 @@ export default function RegionPicker({ value, onChange }) {
         });
     }
     function pickCity(code) {
-        const c = cities.find((x) => x.code === code);
+        const c = cities.find((x) => String(x.code) === code);
         onChange({
             ...value,
             kabupaten_code: code || '',
@@ -62,7 +68,7 @@ export default function RegionPicker({ value, onChange }) {
         });
     }
     function pickDistrict(code) {
-        const d = districts.find((x) => x.code === code);
+        const d = districts.find((x) => String(x.code) === code);
         onChange({
             ...value,
             kecamatan_code: code || '',
@@ -71,7 +77,7 @@ export default function RegionPicker({ value, onChange }) {
         });
     }
     function pickVillage(code) {
-        const v = villages.find((x) => x.code === code);
+        const v = villages.find((x) => String(x.code) === code);
         onChange({
             ...value,
             desa_code: code || '',
@@ -79,13 +85,26 @@ export default function RegionPicker({ value, onChange }) {
         });
     }
 
-    const provinceOptions = provinces.map((p) => ({ value: p.code, label: p.name }));
-    const cityOptions = cities.map((c) => ({ value: c.code, label: c.name }));
-    const districtOptions = districts.map((d) => ({ value: d.code, label: d.name }));
-    const villageOptions = villages.map((v) => ({ value: v.code, label: v.name }));
+    // Nama yang tersimpan tetap tampil walau daftar wilayahnya belum/tidak termuat.
+    const toOptions = (rows, level) => {
+        const options = rows.map((row) => ({ value: String(row.code), label: row.name }));
+        const [code, name] = [value[`${level}_code`], value[`${level}_nama`]];
+        if (code && name && !options.some((o) => o.value === String(code))) options.unshift({ value: String(code), label: name });
+        return options;
+    };
+
+    const provinceOptions = toOptions(provinces, 'provinsi');
+    const cityOptions = toOptions(cities, 'kabupaten');
+    const districtOptions = toOptions(districts, 'kecamatan');
+    const villageOptions = toOptions(villages, 'desa');
 
     return (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {failed && (
+                <p className="text-xs text-amber-700 sm:col-span-2">
+                    Daftar wilayah belum tersedia. Jalankan <code>php artisan laravolt:indonesia:seed</code> sekali di server, lalu muat ulang halaman.
+                </p>
+            )}
             <div>
                 <Label>Provinsi</Label>
                 <SearchableSelect

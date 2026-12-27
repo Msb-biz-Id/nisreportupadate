@@ -6,7 +6,6 @@ use App\Exports\HcmEmployeeImportTemplate;
 use App\Http\Controllers\Controller;
 use App\Models\Hcm\HcmAttendance;
 use App\Models\Hcm\HcmCompensation;
-use App\Models\Hcm\HcmCompensationHistory;
 use App\Models\Hcm\HcmContract;
 use App\Models\Hcm\HcmEmployee;
 use App\Models\Hcm\HcmEmployeeFieldHistory;
@@ -18,13 +17,13 @@ use App\Services\ActivityLogger;
 use App\Services\HcmEmployeeImportService;
 use App\Services\HcmFileStorageService;
 use App\Services\HcmLetterNumberService;
+use App\Services\HcmSalaryService;
 use App\Support\HcmAccess;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
@@ -214,7 +213,7 @@ class HcmEmployeeController extends Controller
             'contract_number' => ['nullable', 'string', 'max:100', 'unique:hcm_contracts,contract_number'],
             'contract_duration_text' => ['nullable', 'string', 'max:50'],
             'contract_start_date' => ['nullable', 'date'],
-            'contract_end_date' => ['nullable', 'date'],
+            'contract_end_date' => ['nullable', 'date', ...($request->filled('contract_start_date') ? ['after_or_equal:contract_start_date'] : [])],
 
             // Data Kompensasi Awal (Opsional)
             'initial_salary' => Gate::allows('hcm.manage-compensation') ? ['nullable', 'numeric', 'min:0'] : ['prohibited'],
@@ -224,7 +223,7 @@ class HcmEmployeeController extends Controller
         ], $this->photoValidationMessages() + [
             'contract_number.unique' => 'Nomor kontrak ini sudah dipakai karyawan lain.',
             'initial_salary.prohibited' => 'Anda tidak memiliki izin mengisi gaji.',
-        ]);
+        ], $this->fieldLabels());
 
         $photoPath = null;
         $photoUrl = null;
@@ -609,7 +608,7 @@ class HcmEmployeeController extends Controller
         ]);
 
         return Inertia::render('Hcm/Employees/Show', [
-            'employee' => $employee->append(['full_address', 'tenure_text']),
+            'employee' => $employee->append(['address_details', 'tenure_text']),
             'dropdowns' => HcmMasterOption::getAllDropdowns(),
             'attendanceYear' => $selectedYear,
             'attendanceMonth' => $monthNum ? (string) $monthNum : 'all',
@@ -626,6 +625,11 @@ class HcmEmployeeController extends Controller
     public function update(Request $request, HcmEmployee $employee): RedirectResponse
     {
         Gate::authorize('hcm.manage-employees');
+
+        // Data lama memakai kategori lain (mis. "Kantor", "Pabrik / Lapangan"): samakan ke model yang berlaku.
+        if ($request->filled('employee_category') && ! in_array($request->input('employee_category'), ['REGULAR', 'INTERN'], true)) {
+            $request->merge(['employee_category' => $employee->is_intern ? 'INTERN' : 'REGULAR']);
+        }
 
         $validated = $request->validate([
             'employee_category' => ['nullable', 'string', 'in:REGULAR,INTERN'],
@@ -684,7 +688,7 @@ class HcmEmployeeController extends Controller
             // Foto Profil Karyawan
             'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             'remove_photo' => ['nullable', 'boolean'],
-        ], $this->photoValidationMessages());
+        ], $this->photoValidationMessages(), $this->fieldLabels());
 
         $oldDiskPath = $employee->photo ?: str_replace('/storage/', '', (string) $employee->photo_url);
         $removePhoto = $request->boolean('remove_photo');
@@ -823,7 +827,7 @@ class HcmEmployeeController extends Controller
             'legal_entity' => ['required', 'string', 'max:100'],
             'duration_text' => ['required', 'string', 'max:50'],
             'start_date' => ['required', 'date'],
-            'end_date' => ['nullable', 'date'],
+            'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
             'review_status' => ['required', 'string', 'max:100'],
             'file_contract' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp,doc,docx', 'max:10240'],
             'file_contract_url' => ['nullable', 'string', 'max:255'],
@@ -865,12 +869,14 @@ class HcmEmployeeController extends Controller
             'division' => $employee->division,
             'position' => $employee->position,
         ];
-        $employee->update([
-            'employment_status' => $validated['employment_status'],
-            'division' => $division,
-            'position' => $position,
-            'legal_entity' => $validated['legal_entity'],
-        ]);
+        if ($contract->isNewest()) {
+            $employee->update([
+                'employment_status' => $validated['employment_status'],
+                'division' => $division,
+                'position' => $position,
+                'legal_entity' => $validated['legal_entity'],
+            ]);
+        }
         HcmEmployeeFieldHistory::recordChanges($employee, $oldPositional);
 
         // Modul 12: kontrak baru menuntaskan checklist onboarding "Tanda Tangan Kontrak".
@@ -884,7 +890,7 @@ class HcmEmployeeController extends Controller
     /**
      * Tambah riwayat kenaikan gaji / kompensasi karyawan.
      */
-    public function storeCompensationHistory(Request $request, HcmEmployee $employee): RedirectResponse
+    public function storeCompensationHistory(Request $request, HcmEmployee $employee, HcmSalaryService $salaries): RedirectResponse
     {
         Gate::authorize('hcm.manage-compensation');
 
@@ -902,44 +908,15 @@ class HcmEmployeeController extends Controller
             [
                 'employment_status' => $employee->employment_status,
                 'legal_entity' => $employee->legal_entity ?? $defaultLegalEntity,
-                'initial_salary' => $validated['new_salary'] - $validated['increment_amount'],
-                'current_salary' => $validated['new_salary'],
+                'initial_salary' => max(0, $validated['new_salary'] - $validated['increment_amount']),
+                'current_salary' => max(0, $validated['new_salary'] - $validated['increment_amount']),
                 'evaluation_cycle_months' => 6,
                 'salary_status' => 'Telah Berlaku',
             ]
         );
 
-        $previousSalary = $compensation->current_salary;
-
-        DB::transaction(function () use ($compensation, $employee, $validated, $previousSalary) {
-            $incrementCount = $compensation->salary_increment_count + 1;
-
-            $updatePayload = [
-                'current_salary' => $validated['new_salary'],
-                'salary_increment_count' => $incrementCount,
-            ];
-
-            if ($incrementCount === 1) {
-                $updatePayload['increment_1_amount'] = $validated['increment_amount'];
-            } elseif ($incrementCount === 2) {
-                $updatePayload['increment_2_amount'] = $validated['increment_amount'];
-            } elseif ($incrementCount === 3) {
-                $updatePayload['increment_3_amount'] = $validated['increment_amount'];
-            }
-
-            $compensation->update($updatePayload);
-
-            HcmCompensationHistory::create([
-                'compensation_id' => $compensation->id,
-                'employee_id' => $employee->id,
-                'previous_salary' => $previousSalary,
-                'new_salary' => $validated['new_salary'],
-                'increment_amount' => $validated['increment_amount'],
-                'effective_date' => $validated['effective_date'],
-                'reason' => $validated['reason'],
-                'approved_by' => Auth::id(),
-            ]);
-        });
+        // Kompensasi baru dibuat dengan gaji sebelum kenaikan, lalu kenaikannya dicatat seperti biasa.
+        $salaries->applyIncrement($compensation, (float) $validated['new_salary'], $validated['effective_date'], $validated['reason']);
 
         ActivityLogger::log('update', 'hcm', $employee, "Kenaikan honor/gaji karyawan {$employee->name} menjadi Rp " . number_format($validated['new_salary'], 0, ',', '.'));
 
@@ -1091,6 +1068,15 @@ class HcmEmployeeController extends Controller
 
         $name = $employee->name;
         $code = $employee->employee_code;
+
+        // Riwayat pembayaran wajib tersimpan: karyawan seperti ini dinonaktifkan, bukan dihapus.
+        $hasPayHistory = $employee->payrollItems()->whereHas('payroll', fn ($q) => $q->where('status', '!=', 'DRAFT_HCM'))->exists()
+            || $employee->mealAllowanceItems()->whereHas('batch', fn ($q) => $q->where('status', '!=', 'DRAFT'))->exists()
+            || $employee->overtimes()->whereHas('batch', fn ($q) => $q->where('status', '!=', 'DRAFT'))->exists();
+        if ($hasPayHistory) {
+            return redirect()->back()->with('error', "{$name} tidak bisa dihapus karena punya riwayat gaji, lembur, atau uang makan. Gunakan Proses Keluar agar riwayatnya tetap tersimpan.");
+        }
+
         $employee->delete();
         ActivityLogger::log('delete', 'hcm', null, "Menghapus data karyawan: {$name} ({$code})");
 
@@ -1147,6 +1133,21 @@ class HcmEmployeeController extends Controller
         return redirect()->back();
     }
 
+    /** Nama kolom di pesan error, sama dengan label di form. */
+    private function fieldLabels(): array
+    {
+        return [
+            'name' => 'Nama Lengkap', 'nickname' => 'Nama Panggilan', 'nik_ktp' => 'NIK KTP', 'email' => 'Email Pribadi',
+            'phone_number' => 'No. HP / WhatsApp', 'gender' => 'Jenis Kelamin', 'birth_place' => 'Tempat Lahir', 'birth_date' => 'Tanggal Lahir',
+            'religion' => 'Agama', 'education' => 'Pendidikan Terakhir', 'marital_status' => 'Status Pernikahan', 'shirt_size' => 'Ukuran Baju Seragam',
+            'department' => 'Departemen', 'division' => 'Divisi Kerja', 'position' => 'Jabatan', 'job_level' => 'Job Level',
+            'employment_status' => 'Status Ketenagakerjaan', 'legal_entity' => 'Badan Usaha', 'join_date' => 'Tanggal Masuk',
+            'address' => 'Jalan / Dusun', 'rt' => 'RT', 'rw' => 'RW', 'kodepos' => 'Kode Pos', 'provinsi_nama' => 'Provinsi',
+            'kabupaten_nama' => 'Kabupaten / Kota', 'kecamatan_nama' => 'Kecamatan', 'desa_nama' => 'Desa / Kelurahan',
+            'bank_name' => 'Bank', 'bank_account_no' => 'No. Rekening', 'intern_school_name' => 'Asal Sekolah', 'contract_start_date' => 'Mulai Kontrak', 'contract_end_date' => 'Akhir Kontrak',
+        ];
+    }
+
     /**
      * Pesan validasi foto profil dalam Bahasa Indonesia.
      */
@@ -1180,7 +1181,7 @@ class HcmEmployeeController extends Controller
     }
 
     /**
-     * Konversi & perkecil gambar unggahan menjadi JPEG (maks 1200px, kualitas 85%).
+     * Konversi & perkecil gambar unggahan menjadi JPEG (maks 800px, kualitas 85%).
      */
     private function resizeImageToJpeg(UploadedFile $file): ?string
     {
@@ -1214,7 +1215,7 @@ class HcmEmployeeController extends Controller
         }
 
         try {
-            $maxDimension = 1200;
+            $maxDimension = 800;
             $scale = min(1, $maxDimension / max($width, $height));
             $targetWidth = max(1, (int) round($width * $scale));
             $targetHeight = max(1, (int) round($height * $scale));

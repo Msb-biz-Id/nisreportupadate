@@ -1,9 +1,9 @@
 import React, { useState, useMemo } from 'react';
-import { formatDate } from '@/lib/utils';
+import { formatDate, toDateInput } from '@/lib/utils';
 import { Head, router, useForm } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
 import UniversalDocumentViewer from '@/Components/Hcm/UniversalDocumentViewer';
-import { Card, CardContent } from '@/Components/ui/card';
+import { Card } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
@@ -26,19 +26,13 @@ import {
     Plus,
     Edit2,
     Trash2,
-    Search,
-    Calendar,
-    CheckCircle,
     ExternalLink,
-    X,
     FileCheck,
     BookOpen,
     Layers,
     Upload,
     Eye,
-    FolderKanban,
     Building2,
-    Coins,
     RotateCcw,
 } from 'lucide-react';
 
@@ -73,8 +67,8 @@ export default function DocumentIndex({
         revision_number: 'Rev 00',
         proposed_budget: '',
         actual_budget: '',
-        effective_date: new Date().toISOString().split('T')[0],
-        submission_date: new Date().toISOString().split('T')[0],
+        effective_date: toDateInput(),
+        submission_date: toDateInput(),
         approval_date: '',
         status: 'Berlaku',
         file_upload: null,
@@ -104,11 +98,6 @@ export default function DocumentIndex({
             },
             { preserveState: true }
         );
-    };
-
-    const handleSearchSubmit = (e) => {
-        if (e) e.preventDefault();
-        handleFilter(selectedCategory, selectedStatus, selectedStage, selectedDepartment, search, 1);
     };
 
     const handleResetFilters = () => {
@@ -144,8 +133,8 @@ export default function DocumentIndex({
             revision_number: 'Rev 00',
             proposed_budget: '',
             actual_budget: '',
-            effective_date: new Date().toISOString().split('T')[0],
-            submission_date: new Date().toISOString().split('T')[0],
+            effective_date: toDateInput(),
+            submission_date: toDateInput(),
             approval_date: '',
             status: 'Berlaku',
             file_upload: null,
@@ -585,7 +574,7 @@ export default function DocumentIndex({
                     }}
                     searchValue={search}
                     searchPlaceholder="Cari kode, judul, atau departemen..."
-                    exportFileName={`Dokumen_Internal_${new Date().toISOString().slice(0, 10)}`}
+                    exportFileName={`Dokumen_Internal_${toDateInput()}`}
                     filterSlot={
                         <div className="flex flex-wrap items-center gap-2">
                             <SearchableSelect

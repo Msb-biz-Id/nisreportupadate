@@ -2,34 +2,25 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import { useState, useMemo } from 'react';
 import {
     Users,
-    Search,
-    Phone,
-    Mail,
     FileText,
-    ExternalLink,
     CheckCircle2,
     Clock,
     XCircle,
-    UserCheck,
     Briefcase,
     Eye,
     Rocket,
-    Building2,
     Trash2,
     Printer,
     FileSpreadsheet,
     Edit2,
-    AlertTriangle,
     ShieldAlert,
     MessageCircle,
-    UserX,
-    Calendar,
-    Award,
     RotateCcw,
 } from 'lucide-react';
 import AppLayout from '@/Layouts/AppLayout';
+import { toDateInput } from '@/lib/utils';
 import UniversalDocumentViewer from '@/Components/Hcm/UniversalDocumentViewer';
-import { Card, CardContent } from '@/Components/ui/card';
+import { Card } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
@@ -85,14 +76,14 @@ export default function ApplicantsIndex({
         job_level: 'Staff',
         department: '',
         position: '',
-        join_date: new Date().toISOString().split('T')[0],
+        join_date: toDateInput(),
     });
 
     // Form Rekap Wawancara
     const interviewForm = useForm({
         interview_round: '',
         interviewer_name: '',
-        interview_date: new Date().toISOString().split('T')[0],
+        interview_date: toDateInput(),
         interview_result: '',
         offering_status: 'Pending',
         interview_decision: 'Pending',
@@ -161,7 +152,7 @@ export default function ApplicantsIndex({
             job_level: dropdowns.job_levels?.[0] || 'Staff',
             department: app.job_posting?.department || dropdowns.departments?.[0] || 'Produksi',
             position: app.job_posting?.position || dropdowns.positions?.[0] || 'Operator',
-            join_date: new Date().toISOString().split('T')[0],
+            join_date: toDateInput(),
         });
         setIsConvertModalOpen(true);
     };
@@ -196,7 +187,7 @@ export default function ApplicantsIndex({
         interviewForm.setData({
             interview_round: '',
             interviewer_name: '',
-            interview_date: new Date().toISOString().split('T')[0],
+            interview_date: toDateInput(),
             interview_result: '',
             offering_status: 'Pending',
             interview_decision: 'Pending',
@@ -887,7 +878,7 @@ export default function ApplicantsIndex({
                     }}
                     searchValue={search}
                     searchPlaceholder="Cari nama, kode registrasi, no. WhatsApp..."
-                    exportFileName={`Pelamar_${activeTab === 'pipeline' ? 'Pipeline' : 'Wawancara'}_${new Date().toISOString().slice(0, 10)}`}
+                    exportFileName={`Pelamar_${activeTab === 'pipeline' ? 'Pipeline' : 'Wawancara'}_${toDateInput()}`}
                     filterSlot={
                         <div className="flex flex-wrap items-center gap-2">
                             <div className="min-w-[190px] w-auto">

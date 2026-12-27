@@ -76,6 +76,9 @@ Schedule::command('invoice:audit-sync --fix --clean-orphans')
 // Modul Purchasing: tagihan RO jatuh tempo & lewat tempo (notifikasi di aplikasi saja)
 Schedule::command('purchasing:check-due-payments')->dailyAt('08:00');
 
+// Modul HCM: kenaikan gaji yang di-ACC berlaku otomatis pada tanggal berlakunya
+Schedule::command('hcm:terapkan-kenaikan-gaji')->dailyAt('00:15');
+
 // Modul HCM: alert harian (probation H-7, kontrak H-60/H-30, mangkir 08:30 WIB)
 Schedule::command('hcm:daily-alerts')->dailyAt('08:30');
 

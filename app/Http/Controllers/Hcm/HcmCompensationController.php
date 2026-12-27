@@ -5,16 +5,16 @@ namespace App\Http\Controllers\Hcm;
 use App\Support\HcmAccess;
 use App\Http\Controllers\Controller;
 use App\Models\Hcm\HcmCompensation;
-use App\Models\Hcm\HcmCompensationHistory;
 use App\Models\Hcm\HcmEmployee;
 use App\Models\Hcm\HcmMasterOption;
 use App\Services\ActivityLogger;
+use App\Services\HcmSalaryService;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -87,12 +87,6 @@ class HcmCompensationController extends Controller
             'evaluations_approved' => (clone $all)->where('decision_status', 'Sudah Disetujui / ACC')->count(),
         ];
 
-        // Ambil potongan gaji bulan aktif berjalan
-        $currentMonth = \Carbon\Carbon::now()->format('Y-m');
-        $currentMonthDeductions = \App\Models\Hcm\HcmSalaryDeduction::with(['employee:id,name,employee_code,department,division'])
-            ->where('effective_payroll_month', $currentMonth)
-            ->get();
-
         $dropdowns = [
             'employees' => HcmEmployee::where('is_active', true)
                 ->select('id', 'name', 'nickname', 'employee_code', 'department', 'division', 'legal_entity', 'employment_status')
@@ -123,8 +117,6 @@ class HcmCompensationController extends Controller
 
         return Inertia::render('Hcm/Compensations/Index', [
             'compensations' => $compensations,
-            'currentMonthDeductions' => $currentMonthDeductions,
-            'currentMonth' => $currentMonth,
             'filters' => [
                 'search' => $search,
                 'status' => $statusFilter,
@@ -203,7 +195,7 @@ class HcmCompensationController extends Controller
     /**
      * Catat kenaikan honor / penyesuaian gaji berkala (Increment Audit Trail).
      */
-    public function storeIncrement(Request $request, HcmCompensation $compensation): RedirectResponse
+    public function storeIncrement(Request $request, HcmCompensation $compensation, HcmSalaryService $salaries): RedirectResponse
     {
         Gate::authorize('hcm.manage-compensation');
 
@@ -215,38 +207,8 @@ class HcmCompensationController extends Controller
 
         $previousSalary = (float) $compensation->current_salary;
         $newSalary = (float) $validated['new_salary'];
-        $incrementAmount = $newSalary - $previousSalary;
 
-        DB::transaction(function () use ($compensation, $previousSalary, $newSalary, $incrementAmount, $validated) {
-            $newCount = ($compensation->salary_increment_count ?? 0) + 1;
-
-            $updateData = [
-                'current_salary' => $newSalary,
-                'salary_increment_count' => $newCount,
-                'salary_status' => 'Penyesuaian honor telah berlaku dan diterima',
-            ];
-
-            if ($newCount === 1) {
-                $updateData['increment_1_amount'] = $incrementAmount;
-            } elseif ($newCount === 2) {
-                $updateData['increment_2_amount'] = $incrementAmount;
-            } else {
-                $updateData['increment_3_amount'] = $incrementAmount;
-            }
-
-            $compensation->update($updateData);
-
-            HcmCompensationHistory::create([
-                'compensation_id' => $compensation->id,
-                'employee_id' => $compensation->employee_id,
-                'previous_salary' => $previousSalary,
-                'new_salary' => $newSalary,
-                'increment_amount' => $incrementAmount,
-                'effective_date' => $validated['effective_date'],
-                'reason' => $validated['reason'] ?? 'Kenaikan Berkala / Evaluasi Performa',
-                'approved_by' => Auth::id(),
-            ]);
-        });
+        $salaries->applyIncrement($compensation, $newSalary, $validated['effective_date'], $validated['reason'] ?? 'Kenaikan Berkala / Evaluasi Performa');
 
         ActivityLogger::log(
             'update',
@@ -261,7 +223,7 @@ class HcmCompensationController extends Controller
     /**
      * Keputusan Evaluasi Gaji / Siklus Kenaikan (ACC, Ditunda, Tidak Naik, Sedang Diajukan).
      */
-    public function updateDecision(Request $request, HcmCompensation $compensation): RedirectResponse
+    public function updateDecision(Request $request, HcmCompensation $compensation, HcmSalaryService $salaries): RedirectResponse
     {
         Gate::authorize('hcm.manage-compensation');
 
@@ -274,7 +236,13 @@ class HcmCompensationController extends Controller
             'apply_immediately' => ['nullable', 'boolean'],
         ]);
 
-        DB::transaction(function () use ($compensation, $validated) {
+        $increment = (float) ($validated['planned_increment'] ?? 0);
+        $approved = $validated['decision_status'] === 'Sudah Disetujui / ACC' && $increment > 0;
+        if ($approved && empty($validated['effective_date']) && empty($validated['apply_immediately'])) {
+            throw ValidationException::withMessages(['effective_date' => 'Isi tanggal berlaku agar kenaikan diterapkan otomatis, atau centang langsung terapkan.']);
+        }
+
+        DB::transaction(function () use ($compensation, $validated, $salaries, $increment, $approved) {
             $effectiveDate = !empty($validated['effective_date']) ? Carbon::parse($validated['effective_date']) : null;
             $currentMonth = Carbon::now()->format('Y-m');
             $effectiveMonth = $effectiveDate ? $effectiveDate->format('Y-m') : null;
@@ -304,36 +272,19 @@ class HcmCompensationController extends Controller
                 'salary_status' => $salaryStatus,
             ];
 
-            // Jika status ACC dan opsi langsung terapkan dipilih
-            if ($validated['decision_status'] === 'Sudah Disetujui / ACC' && !empty($validated['apply_immediately']) && !empty($validated['planned_increment']) && (float) $validated['planned_increment'] > 0) {
-                $previousSalary = (float) $compensation->current_salary;
-                $incrementAmount = (float) $validated['planned_increment'];
-                $newSalary = $previousSalary + $incrementAmount;
-                $newCount = ($compensation->salary_increment_count ?? 0) + 1;
+            // Diterapkan sekarang bila diminta atau tanggal berlakunya sudah tiba; selain itu
+            // hcm:terapkan-kenaikan-gaji menerapkannya otomatis pada tanggal berlaku.
+            if ($approved && (! empty($validated['apply_immediately']) || $effectiveDate?->lte(today()))) {
+                unset($updateData['salary_status'], $updateData['planned_increment']);
+                $salaries->applyIncrement(
+                    $compensation,
+                    (float) $compensation->current_salary + $increment,
+                    $validated['effective_date'] ?? now()->toDateString(),
+                    $validated['decision_notes'] ?? 'Kenaikan Gaji dari Keputusan Evaluasi Siklus Berkala',
+                    $updateData
+                );
 
-                $updateData['current_salary'] = $newSalary;
-                $updateData['salary_increment_count'] = $newCount;
-                $updateData['salary_status'] = 'Penyesuaian honor telah berlaku dan diterima';
-                $updateData['planned_increment'] = 0; // Terealisasi penuh
-
-                if ($newCount === 1) {
-                    $updateData['increment_1_amount'] = $incrementAmount;
-                } elseif ($newCount === 2) {
-                    $updateData['increment_2_amount'] = $incrementAmount;
-                } else {
-                    $updateData['increment_3_amount'] = $incrementAmount;
-                }
-
-                HcmCompensationHistory::create([
-                    'compensation_id' => $compensation->id,
-                    'employee_id' => $compensation->employee_id,
-                    'previous_salary' => $previousSalary,
-                    'new_salary' => $newSalary,
-                    'increment_amount' => $incrementAmount,
-                    'effective_date' => $validated['effective_date'] ?? now()->toDateString(),
-                    'reason' => $validated['decision_notes'] ?? 'Kenaikan Gaji dari Keputusan Evaluasi Siklus Berkala',
-                    'approved_by' => Auth::id(),
-                ]);
+                return;
             }
 
             $compensation->update($updateData);

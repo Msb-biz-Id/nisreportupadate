@@ -16,6 +16,8 @@ use App\Models\Hcm\HcmOvertime;
 use App\Models\Hcm\HcmOvertimeBatch;
 use App\Models\Settings\SystemSetting;
 use App\Support\HcmAccess;
+use App\Services\HcmAttendanceYearService;
+use Illuminate\Support\Str;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -41,7 +43,7 @@ class HcmDashboardController extends Controller
         // 1. Ambil seluruh data karyawan aktif untuk kalkulasi alert dinamis & total
         $allEmployees = HcmEmployee::select(
             'id', 'employee_code', 'name', 'nickname', 'department', 'division', 'job_level',
-            'birth_date', 'join_date', 'employment_status', 'is_active'
+            'birth_date', 'join_date', 'original_join_date', 'employment_status', 'employee_category', 'weekly_off_day', 'is_active'
         )->get();
 
         $activeEmployees = $allEmployees->where('is_active', true);
@@ -49,12 +51,12 @@ class HcmDashboardController extends Controller
         // 2. Metrik modul dan alert
         $moduleTotals = $this->getModuleTotals($allEmployees, $activeEmployees, $today, $todayStr, $startOfMonth, $endOfMonth, $startOfYear);
         $probationAlerts = $this->getProbationAlerts($activeEmployees, $today);
-        $contractAlerts = $this->getContractAlerts($today, $todayStr);
+        $contractAlerts = $this->getContractAlerts($today);
         $salaryEvaluationAlerts = HcmAccess::canView($request->user(), 'compensation')
             ? $this->getSalaryEvaluationAlerts($today)
             : collect();
         $activeLeavesToday = $this->getActiveLeavesToday($todayStr);
-        [$unexcusedAbsenceAlerts, $absenceAlertActive] = $this->getUnexcusedAbsenceAlerts($activeEmployees, $todayStr);
+        $unexcusedAbsenceAlerts = $this->getUnexcusedAbsenceAlerts($activeEmployees, $todayStr);
         $overtimeReminder = $this->getOvertimeReminder($today);
         [$payrollCutoffReminder, $daysToCutoff] = $this->getPayrollCutoffReminder($today);
         $pendingLeaves = $this->getPendingLeaves();
@@ -76,7 +78,6 @@ class HcmDashboardController extends Controller
             'contractAlerts' => $contractAlerts,
             'salaryEvaluationAlerts' => $salaryEvaluationAlerts,
             'unexcusedAbsenceAlerts' => $unexcusedAbsenceAlerts,
-            'absenceAlertActive' => $absenceAlertActive,
             'overtimeReminder' => $overtimeReminder,
             'payrollCutoffReminder' => $payrollCutoffReminder,
             'pendingLeaves' => $pendingLeaves,
@@ -100,6 +101,10 @@ class HcmDashboardController extends Controller
         string $endOfMonth,
         string $startOfYear
     ): array {
+        // Hari kerja tanpa catatan dihitung hadir, sama seperti di halaman Presensi.
+        $labels = app(HcmAttendanceYearService::class)->dayLabels($activeEmployees->values(), $today->copy(), $today->copy());
+        $todayTally = HcmAttendanceYearService::tally(array_merge(...array_map('array_values', array_values($labels)) ?: [[]]), true);
+
         return [
             // 1. Modul Karyawan & Magang
             'employees' => [
@@ -108,28 +113,25 @@ class HcmDashboardController extends Controller
                 'total_inactive' => $allEmployees->where('is_active', false)->count(),
                 'pkwtt' => $activeEmployees->filter(fn ($e) => str_contains($e->employment_status ?? '', 'Tetap'))->count(),
                 'pkwt' => $activeEmployees->filter(fn ($e) => str_contains($e->employment_status ?? '', 'PKWT') || str_contains($e->employment_status ?? '', 'Kontrak'))->count(),
-                'magang' => $activeEmployees->filter(fn ($e) => str_contains($e->employment_status ?? '', 'Magang') || $e->job_level === 'Magang' || $e->employee_category === 'Magang')->count(),
+                'magang' => $activeEmployees->filter(fn ($e) => str_contains($e->employment_status ?? '', 'Magang') || $e->is_intern)->count(),
                 'probation' => $activeEmployees->filter(fn ($e) => str_contains($e->employment_status ?? '', 'Probation') || str_contains($e->employment_status ?? '', 'Trainee') || $e->job_level === 'Trainee')->count(),
             ],
 
             // 2. Modul Kontrak Kerja PKWT
             'contracts' => [
                 'total_contracts' => HcmContract::count(),
-                'active' => HcmContract::where('review_status', 'like', '%Aktif%')->count(),
-                'expiring_h30' => HcmContract::where('review_status', 'like', '%Aktif%')
-                    ->whereDate('end_date', '>=', $todayStr)
-                    ->whereDate('end_date', '<=', $today->copy()->addDays(30)->toDateString())
-                    ->count(),
+                'active' => HcmContract::running()->count(),
+                'expiring_h30' => HcmContract::expiringWithin(30)->count(),
                 'expired' => HcmContract::whereDate('end_date', '<', $todayStr)->count(),
             ],
 
             // 3. Modul Presensi Harian
             'attendance' => [
-                'today_present' => HcmAttendance::whereDate('attendance_date', $todayStr)->where('attendance_category', 'Hadir')->count(),
-                'today_late' => HcmAttendance::whereDate('attendance_date', $todayStr)->where('attendance_category', 'Terlambat')->count(),
-                'today_half_day' => HcmAttendance::whereDate('attendance_date', $todayStr)->where('attendance_category', 'Pulang Cepat')->count(),
-                'today_leave_permit' => HcmAttendance::whereDate('attendance_date', $todayStr)->whereIn('attendance_category', ['Cuti', 'Izin', 'Sakit', 'Dinas Luar'])->count(),
-                'today_alpha' => HcmAttendance::whereDate('attendance_date', $todayStr)->where('attendance_category', 'Alpha/Mangkir')->count(),
+                'today_present' => $todayTally['Hadir'],
+                'today_late' => $todayTally['Telat'],
+                'today_half_day' => $todayTally['P. Cepat'],
+                'today_leave_permit' => $todayTally['Cuti'] + $todayTally['Izin'] + $todayTally['Sakit'],
+                'today_alpha' => $todayTally['Alpha'],
                 'month_total_logs' => HcmAttendance::whereBetween('attendance_date', [$startOfMonth, $endOfMonth])->count(),
             ],
 
@@ -184,7 +186,7 @@ class HcmDashboardController extends Controller
     {
         return $activeEmployees->filter(function ($emp) use ($today) {
             if (!$emp->join_date) return false;
-            if ($emp->employment_status === 'Probation' || $emp->job_level === 'Trainee') {
+            if (Str::contains((string) $emp->employment_status, ['Probation', 'Trainee']) || $emp->job_level === 'Trainee') {
                 $probEnd = Carbon::parse($emp->join_date)->addMonths(3);
                 $diff = $today->diffInDays($probEnd, false);
                 return $diff >= -7 && $diff <= 7;
@@ -208,11 +210,9 @@ class HcmDashboardController extends Controller
     /**
      * Peringatan Habis Kontrak PKWT H-30.
      */
-    private function getContractAlerts(Carbon $today, string $todayStr): Collection
+    private function getContractAlerts(Carbon $today): Collection
     {
-        return HcmContract::where('review_status', 'Aktif')
-            ->whereDate('end_date', '>=', $todayStr)
-            ->whereDate('end_date', '<=', $today->copy()->addDays(30)->toDateString())
+        return HcmContract::expiringWithin(30)
             ->with('employee:id,employee_code,name,department,division')
             ->orderBy('end_date', 'asc')
             ->get()
@@ -263,7 +263,7 @@ class HcmDashboardController extends Controller
     /**
      * Peringatan Absensi (Unexcused Absence / Mangkir Hari Ini).
      */
-    private function getUnexcusedAbsenceAlerts(Collection $activeEmployees, string $todayStr): array
+    private function getUnexcusedAbsenceAlerts(Collection $activeEmployees, string $todayStr): Collection
     {
         $todayAttendances = HcmAttendance::whereDate('attendance_date', $todayStr)->get()->keyBy('employee_id');
         $activeLeavesEmpIds = HcmLeaveRequest::where('status', 'APPROVED')
@@ -278,10 +278,7 @@ class HcmDashboardController extends Controller
             ->pluck('employee_id')
             ->all();
 
-        $absenceAlertActive = now()->greaterThanOrEqualTo(Carbon::parse($todayStr)->setTime(8, 30));
-
-        $unexcusedAbsenceAlerts = $absenceAlertActive
-            ? $activeEmployees->filter(function ($emp) use ($todayAttendances, $activeLeavesEmpIds, $todayStr) {
+        return $activeEmployees->filter(function ($emp) use ($todayAttendances, $activeLeavesEmpIds, $rejectedLeaveEmpIds, $todayStr) {
                 if (in_array($emp->id, $activeLeavesEmpIds)) {
                     return false;
                 }
@@ -290,15 +287,14 @@ class HcmDashboardController extends Controller
                 }
                 $att = $todayAttendances->get($emp->id);
                 if (!$att) {
-                    return true;
+                    // Tanpa catatan berarti hadir; yang perlu dipastikan hanya yang izinnya ditolak.
+                    return in_array($emp->id, $rejectedLeaveEmpIds);
                 }
                 return $att->attendance_category === 'Alpha/Mangkir';
             })->map(function ($emp) use ($todayAttendances, $rejectedLeaveEmpIds) {
                 $att = $todayAttendances->get($emp->id);
-                $status = $att ? $att->attendance_category : 'Belum Absen';
-                if (in_array($emp->id, $rejectedLeaveEmpIds)) {
-                    $status = 'Mangkir (Izin Ditolak)';
-                }
+                $rejected = in_array($emp->id, $rejectedLeaveEmpIds);
+                $status = $att ? 'Alpha' . ($rejected ? ' (izin ditolak)' : '') : 'Izin ditolak, pastikan hadir';
                 return [
                     'employee_id' => $emp->id,
                     'name' => $emp->name,
@@ -308,10 +304,7 @@ class HcmDashboardController extends Controller
                     'division' => $emp->division,
                     'status' => $status,
                 ];
-            })->values()
-            : collect();
-
-        return [$unexcusedAbsenceAlerts, $absenceAlertActive];
+            })->values();
     }
 
     /**
@@ -476,6 +469,17 @@ class HcmDashboardController extends Controller
         })->values();
     }
 
+    /** Keputusan ACC hanya menutup siklus yang bersangkutan; siklus berikutnya tetap diingatkan. */
+    private function isDecidedFor(HcmCompensation $comp, Carbon $milestone): bool
+    {
+        if ($comp->decision_status !== 'Sudah Disetujui / ACC') {
+            return false;
+        }
+        $months = max(1, (int) ($comp->evaluation_cycle_months ?: 6));
+
+        return ! $comp->effective_date || $comp->effective_date->gt($milestone->copy()->subMonths($months)->addDays(30));
+    }
+
     /**
      * Alert Jadwal Evaluasi Kenaikan Gaji Berkala (Milestone Siklus Kontrak / 6 Bulan).
      */
@@ -497,7 +501,7 @@ class HcmDashboardController extends Controller
                 if ($comp->custom_milestone_date) {
                     $customDate = Carbon::parse($comp->custom_milestone_date)->startOfDay();
                     $diff = $today->diffInDays($customDate, false);
-                    return $diff <= 30 && $comp->decision_status !== 'Sudah Disetujui / ACC';
+                    return $diff <= 30 && ! $this->isDecidedFor($comp, $customDate);
                 }
 
                 // 3. Hitung milestone siklus reguler (default 6 bulan)
@@ -527,7 +531,7 @@ class HcmDashboardController extends Controller
                 // Munculkan jika dalam window evaluasi (H-30 hari menuju milestone s.d. 30 hari sesudah milestone)
                 // dan belum berstatus ACC pada periode ini
                 if ($diffDays <= 30 && $diffDays >= -30) {
-                    return $comp->decision_status !== 'Sudah Disetujui / ACC';
+                    return ! $this->isDecidedFor($comp, $milestoneDate);
                 }
 
                 return false;

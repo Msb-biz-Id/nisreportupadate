@@ -58,6 +58,7 @@ class HcmOvertime extends Model
         'hourly_rate' => 'decimal:2',
         'first_half_rate' => 'decimal:2',
         'total_amount' => 'decimal:2',
+        'settled_at' => 'datetime',
     ];
 
     /**
@@ -71,6 +72,12 @@ class HcmOvertime extends Model
     /**
      * Karyawan yang melaksanakan lembur.
      */
+    /** Payroll yang sudah memuat entri ini (lihat HcmPayoutService). */
+    public function payroll(): BelongsTo
+    {
+        return $this->belongsTo(HcmPayroll::class, 'payroll_id');
+    }
+
     public function employee(): BelongsTo
     {
         return $this->belongsTo(HcmEmployee::class, 'employee_id');

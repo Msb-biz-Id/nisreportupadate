@@ -391,7 +391,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::delete('/batches/{batch}/items/{overtime}', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'destroyOvertimeItem'])->name('items.destroy');
             Route::post('/batches/{batch}/sign-hcm', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'signHcm'])->name('sign-hcm');
             Route::post('/batches/{batch}/mark-paid', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'markPaid'])->name('mark-paid');
-            Route::post('/settings', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'updateSettings'])->name('settings.update');
             // PDF
             Route::get('/batches/{batch}/pdf', [\App\Http\Controllers\Hcm\HcmPdfController::class, 'overtimeVoucher'])->name('pdf');
             Route::get('/batches/{batch}/employees/{employee}/pdf', [\App\Http\Controllers\Hcm\HcmPdfController::class, 'overtimeSlip'])->name('employee-slip');
@@ -403,9 +402,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/', [\App\Http\Controllers\Hcm\HcmMealAllowanceController::class, 'index'])->name('index');
             Route::post('/generate', [\App\Http\Controllers\Hcm\HcmMealAllowanceController::class, 'generateBatch'])->name('generate');
             Route::get('/batches/{batch}', [\App\Http\Controllers\Hcm\HcmMealAllowanceController::class, 'show'])->name('show');
+            Route::delete('/batches/{batch}', [\App\Http\Controllers\Hcm\HcmMealAllowanceController::class, 'destroyBatch'])->name('batches.destroy');
             Route::post('/batches/{batch}/sign-hcm', [\App\Http\Controllers\Hcm\HcmMealAllowanceController::class, 'signHcm'])->name('sign-hcm');
             Route::post('/batches/{batch}/mark-paid', [\App\Http\Controllers\Hcm\HcmMealAllowanceController::class, 'markPaid'])->name('mark-paid');
-            Route::post('/settings', [\App\Http\Controllers\Hcm\HcmMealAllowanceController::class, 'updateSettings'])->name('settings.update');
             // PDF
             Route::get('/batches/{batch}/pdf', [\App\Http\Controllers\Hcm\HcmPdfController::class, 'mealAllowanceReport'])->name('pdf');
             Route::get('/items/{item}/pdf', [\App\Http\Controllers\Hcm\HcmPdfController::class, 'mealAllowanceSlip'])->name('items.pdf');
@@ -534,7 +533,22 @@ require __DIR__ . '/auth.php';
 // Fallback route untuk melayani file dari disk public jika symlink cPanel rusak atau tidak tersedia
 Route::get('/storage/{path}', function (string $path) {
     $cleanPath = str_replace(['..', "\0"], '', $path);
-    $cleanPath = ltrim($cleanPath, '/');
+    $cleanPath = implode('/', array_filter(explode('/', str_replace('\\', '/', $cleanPath)), fn ($part) => $part !== '' && $part !== '.'));
+
+    // KTP, kontrak, surat dokter, dan berkas pribadi HCM lain: wajib login dan punya izin.
+    $abilities = \App\Services\HcmFileStorageService::requiredAbilities($cleanPath);
+    if ($abilities) {
+        if (! auth()->check()) {
+            return redirect()->guest(route('login'));
+        }
+        abort_unless(\Illuminate\Support\Facades\Gate::any($abilities), 403);
+        $diskName = \App\Services\HcmFileStorageService::diskFor($cleanPath) ?? abort(404);
+
+        return response()->file(\Illuminate\Support\Facades\Storage::disk($diskName)->path($cleanPath), [
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
 
     /** @var \Illuminate\Filesystem\FilesystemAdapter $disk */
     $disk = \Illuminate\Support\Facades\Storage::disk('public');

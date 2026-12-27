@@ -3,13 +3,13 @@
 namespace App\Http\Controllers\Hcm;
 
 use App\Support\HcmAccess;
+use App\Support\HcmDateHelper;
 use App\Http\Controllers\Controller;
 use App\Models\Hcm\HcmCompensation;
 use App\Models\Hcm\HcmEmployee;
 use App\Models\Hcm\HcmMasterOption;
 use App\Models\Hcm\HcmSalaryDeduction;
 use App\Services\ActivityLogger;
-use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -26,7 +26,7 @@ class HcmSalaryDeductionController extends Controller
     {
         HcmAccess::authorizeView('compensation');
 
-        $selectedMonth = $request->input('month', Carbon::now()->format('Y-m'));
+        $selectedMonth = HcmDateHelper::monthInput($request->input('month'));
         $search = $request->input('search', '');
         $category = $request->input('category', 'all');
 
@@ -38,12 +38,12 @@ class HcmSalaryDeductionController extends Controller
         ])
             ->where('effective_payroll_month', $selectedMonth)
             ->when($escapedSearch, function ($q, $term) {
-                $q->whereHas('employee', function ($eq) use ($term) {
+                $q->where(fn ($sub) => $sub->whereHas('employee', function ($eq) use ($term) {
                     $eq->where('name', 'like', "%{$term}%")
                         ->orWhere('employee_code', 'like', "%{$term}%")
                         ->orWhere('department', 'like', "%{$term}%")
                         ->orWhere('division', 'like', "%{$term}%");
-                })->orWhere('notes', 'like', "%{$term}%");
+                })->orWhere('notes', 'like', "%{$term}%"));
             })
             ->when($category !== 'all', fn($q) => $q->where('deduction_category', $category))
             ->orderBy('id', 'desc');

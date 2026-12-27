@@ -1,4 +1,4 @@
-import { Link, router, usePage, Head } from '@inertiajs/react';
+import { router, usePage, Head } from '@inertiajs/react';
 import { useEffect, useState, useRef, createContext, lazy, Suspense } from 'react';
 import { Toaster, toast } from 'sonner';
 
@@ -26,7 +26,8 @@ const PartialSkeleton = () => <div className="h-full w-full animate-pulse bg-sla
 
 
 export default function AppLayout({ title, header, children }) {
-    const { auth, brandContext, flash, app } = usePage().props;
+    const { component, props: pageProps } = usePage();
+    const { auth, brandContext, flash, app } = pageProps;
     const user = auth?.user;
     const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -585,7 +586,19 @@ export default function AppLayout({ title, header, children }) {
         if (flash?.success) toast.success(flash.success);
         if (flash?.error) toast.error(flash.error);
         if (flash?.info) toast.message(flash.info);
-    }, [flash?.success, flash?.error, flash?.info]);
+        if (flash?.warning) toast.warning(flash.warning, { duration: 12000 });
+    }, [flash?.success, flash?.error, flash?.info, flash?.warning]);
+
+    // Banyak form HCM tidak punya tempat pesan error; tanpa ini penolakan server tidak terlihat.
+    const formErrors = pageProps.errors;
+    useEffect(() => {
+        const messages = [...new Set(Object.values(formErrors || {}))];
+        if (!component.startsWith('Hcm/') || !messages.length) return;
+        toast.error('Belum tersimpan', {
+            description: messages.slice(0, 3).join(' ') + (messages.length > 3 ? ` (+${messages.length - 3} lagi)` : ''),
+            duration: 8000,
+        });
+    }, [formErrors]);
 
     return (
         <div className="min-h-screen bg-background">

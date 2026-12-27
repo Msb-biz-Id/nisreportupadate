@@ -1,29 +1,11 @@
-import { Head, Link, router, useForm } from '@inertiajs/react';
-import { formatDate } from '@/lib/utils';
+import { Head, router, useForm } from '@inertiajs/react';
+import { formatDate, toDateInput } from '@/lib/utils';
 import { useState, useMemo } from 'react';
-import {
-    CalendarDays,
-    Calendar,
-    Users,
-    CheckCircle2,
-    Clock,
-    XCircle,
-    Plus,
-    Search,
-    Filter,
-    FileText,
-    ExternalLink,
-    AlertCircle,
-    Check,
-    X,
-    Trash2,
-    Upload,
-    Eye,
-} from 'lucide-react';
+import { CalendarDays, CheckCircle2, Clock, XCircle, Plus, AlertCircle, Check, X, Trash2, Upload, Eye } from 'lucide-react';
 import { useCan } from '@/lib/permissions';
 import AppLayout from '@/Layouts/AppLayout';
 import UniversalDocumentViewer from '@/Components/Hcm/UniversalDocumentViewer';
-import { Card, CardContent } from '@/Components/ui/card';
+import { Card } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
@@ -63,8 +45,8 @@ export default function LeavesIndex({
     const createForm = useForm({
         employee_id: employees?.[0]?.id || '',
         leave_type: 'Cuti Tahunan',
-        start_date: new Date().toISOString().split('T')[0],
-        end_date: new Date().toISOString().split('T')[0],
+        start_date: toDateInput(),
+        end_date: toDateInput(),
         reason: '',
         attachment_file: null,
         attachment_url: '',
@@ -443,7 +425,7 @@ export default function LeavesIndex({
                     }}
                     searchValue={search}
                     searchPlaceholder="Cari nama karyawan / alasan..."
-                    exportFileName={`Riwayat_Cuti_Izin_${new Date().toISOString().slice(0, 10)}`}
+                    exportFileName={`Riwayat_Cuti_Izin_${toDateInput()}`}
                     filterSlot={
                         <div className="flex flex-wrap items-center gap-2">
                             <div className="min-w-[170px] w-auto">

@@ -1,5 +1,5 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { formatDate } from '@/lib/utils';
+import { formatDate, toDateInput } from '@/lib/utils';
 import { useState, useMemo } from 'react';
 import {
     ArrowLeft,
@@ -10,14 +10,10 @@ import {
     CheckCircle2,
     DollarSign,
     Lock,
-    Unlock,
     Trash2,
     Plus,
-    Landmark,
     Coins,
     Sparkles,
-    AlertCircle,
-    Check,
     Printer,
     FileSpreadsheet,
     FileText,
@@ -25,13 +21,10 @@ import {
     Pencil,
     Search,
     X,
-    UserCheck,
-    Briefcase,
-    Building2,
 } from 'lucide-react';
 import { useCan } from '@/lib/permissions';
 import AppLayout from '@/Layouts/AppLayout';
-import { Card, CardContent } from '@/Components/ui/card';
+import { Card } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
@@ -79,7 +72,7 @@ export default function OvertimeShow({
 
     // Form Tambah Item Lembur Massal
     const itemForm = useForm({
-        overtime_date: batch.period_start || new Date().toISOString().split('T')[0],
+        overtime_date: batch.period_start || toDateInput(),
         day_type: 'Lembur Hari Kerja',
         duration_hours: 1.0,
         task_description: '',

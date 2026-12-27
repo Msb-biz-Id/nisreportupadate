@@ -1,10 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import {
-    Dialog,
-    DialogContent,
-    DialogHeader,
-    DialogTitle,
-} from '@/Components/ui/dialog';
+import { Dialog, DialogContent } from '@/Components/ui/dialog';
 import { Button } from '@/Components/ui/button';
 import { Badge } from '@/Components/ui/badge';
 import {
@@ -189,9 +184,14 @@ export default function UniversalDocumentViewer({
                                 >
                                     <ZoomOut className="h-3.5 w-3.5" />
                                 </Button>
-                                <span className="px-1.5 text-[11px] font-mono text-zinc-300 min-w-11 text-center">
+                                <button
+                                    type="button"
+                                    onClick={handleResetView}
+                                    title="Kembalikan ke ukuran awal"
+                                    className="px-1.5 text-[11px] font-mono text-zinc-300 hover:text-white min-w-11 text-center"
+                                >
                                     {Math.round(zoom * 100)}%
-                                </span>
+                                </button>
                                 <Button
                                     type="button"
                                     variant="ghost"

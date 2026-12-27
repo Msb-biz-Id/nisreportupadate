@@ -1,9 +1,9 @@
 import React, { useState, useMemo } from 'react';
-import { formatDate } from '@/lib/utils';
+import { formatDate, toDateInput } from '@/lib/utils';
 import { Head, router, useForm } from '@inertiajs/react';
 import AppLayout from '@/Layouts/AppLayout';
 import UniversalDocumentViewer from '@/Components/Hcm/UniversalDocumentViewer';
-import { Card, CardContent } from '@/Components/ui/card';
+import { Card } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
@@ -25,15 +25,11 @@ import {
     Send,
     Inbox,
     FileText,
-    Search,
     Plus,
     Edit2,
     Trash2,
-    Calendar,
     MapPin,
     ExternalLink,
-    X,
-    Check,
     Archive,
     BookOpen,
     Upload,
@@ -54,8 +50,8 @@ export default function LetterIndex({ auth, letters, filters, metrics, letterTyp
     const form = useForm({
         letter_type: 'SURAT_MASUK',
         letter_number: '',
-        letter_date: new Date().toISOString().split('T')[0],
-        received_or_sent_date: new Date().toISOString().split('T')[0],
+        letter_date: toDateInput(),
+        received_or_sent_date: toDateInput(),
         sender: '',
         recipient: '',
         subject: '',
@@ -97,8 +93,8 @@ export default function LetterIndex({ auth, letters, filters, metrics, letterTyp
         form.setData({
             letter_type: 'SURAT_MASUK',
             letter_number: '',
-            letter_date: new Date().toISOString().split('T')[0],
-            received_or_sent_date: new Date().toISOString().split('T')[0],
+            letter_date: toDateInput(),
+            received_or_sent_date: toDateInput(),
             sender: '',
             recipient: '',
             subject: '',
@@ -451,7 +447,7 @@ export default function LetterIndex({ auth, letters, filters, metrics, letterTyp
                     }}
                     searchValue={search}
                     searchPlaceholder="Cari perihal, nomor surat, instansi..."
-                    exportFileName={`Agenda_Persuratan_${new Date().toISOString().slice(0, 10)}`}
+                    exportFileName={`Agenda_Persuratan_${toDateInput()}`}
                     filterSlot={
                         <div className="flex flex-wrap items-center gap-2">
                             <SearchableSelect

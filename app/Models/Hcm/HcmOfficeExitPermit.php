@@ -77,14 +77,6 @@ class HcmOfficeExitPermit extends Model
     }
 
     /**
-     * Scope untuk menyaring berdasarkan tanggal izin.
-     */
-    public function scopeForDate(Builder $query, string $date): Builder
-    {
-        return $query->where('permit_date', $date);
-    }
-
-    /**
      * Scope untuk menyaring yang masih berada di luar kantor.
      */
     public function scopeOutside(Builder $query): Builder
