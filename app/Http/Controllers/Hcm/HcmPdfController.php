@@ -31,16 +31,27 @@ class HcmPdfController extends Controller
     {
         Gate::authorize('hcm.manage-employees');
 
+        $canViewSalary = HcmAccess::canView($request->user(), 'compensation');
+
         $employee->load([
             'contracts' => fn($q) => $q->orderByDesc('start_date')->limit(5),
-            'compensation',
-            'compensationHistories' => fn($q) => $q->orderByDesc('effective_date')->limit(10),
+            ...($canViewSalary ? [
+                'compensation',
+                'compensationHistories' => fn($q) => $q->orderByDesc('effective_date')->limit(10),
+                'salaryDeductions' => fn($q) => $q->orderByDesc('effective_payroll_month')->limit(20),
+            ] : []),
             'attendances' => fn($q) => $q->orderByDesc('attendance_date')->limit(93), // 3 bulan
-            'salaryDeductions' => fn($q) => $q->orderByDesc('effective_payroll_month')->limit(20),
             'intern',
             'onboarding',
             'offboarding',
         ]);
+
+        if (! $canViewSalary) {
+            // Diisi kosong agar template tidak memuat relasi ini secara otomatis (lazy load).
+            $employee->setRelation('compensation', null)
+                ->setRelation('compensationHistories', collect())
+                ->setRelation('salaryDeductions', collect());
+        }
 
         $profile = HcmPdfHelper::getProfileData($employee);
 
@@ -74,7 +85,7 @@ class HcmPdfController extends Controller
         HcmAccess::authorizeExport('overtime');
 
         $batch->load([
-            'overtimes.employee:id,name,department,division,employee_code',
+            'overtimes.employee:id,name,department,division,position,employee_code',
             'hcmSigner:id,name',
             'financeSigner:id,name',
         ]);
@@ -110,7 +121,7 @@ class HcmPdfController extends Controller
         HcmAccess::authorizeExport('meal-allowance');
 
         $batch->load([
-            'items.employee:id,name,department,division,employee_code',
+            'items.employee:id,name,department,division,position,employee_code',
             'hcmSigner:id,name',
             'financeSigner:id,name',
         ]);
@@ -129,38 +140,6 @@ class HcmPdfController extends Controller
         $filename = 'Rekapitulasi-Uang-Makan-' . $batch->batch_code . '-' . now()->format('Ymd') . '.pdf';
 
         ActivityLogger::log('export', 'hcm', $batch, "Download/Preview PDF Rekapitulasi Uang Makan: {$batch->batch_code}");
-
-        if ($request->query('action') === 'stream' || $request->boolean('preview')) {
-            return $pdf->stream($filename);
-        }
-
-        return $pdf->download($filename);
-    }
-
-    /**
-     * PDF 4: Surat Keterangan Pengalaman Kerja / Paklaring Resmi
-     * Berisi: kop surat perusahaan & divisi HCM, detail karyawan, masa kerja, tanda tangan otomatis.
-     */
-    public function paklaring(Request $request, HcmEmployee $employee): Response
-    {
-        Gate::authorize('hcm.manage-employees');
-
-        $employee->load(['contracts' => fn($q) => $q->orderBy('start_date')->limit(1)]);
-
-        $profile = HcmPdfHelper::getProfileData($employee);
-
-        $pdf = Pdf::loadView('pdf.hcm.paklaring', compact('employee', 'profile'))
-            ->setPaper('a4', 'portrait')
-            ->setOptions([
-                'isHtml5ParserEnabled' => true,
-                'isRemoteEnabled' => false,
-                'defaultFont' => 'sans-serif',
-                'dpi' => 96,
-            ], true);
-
-        $filename = 'Surat-Keterangan-Pengalaman-Kerja-' . str($employee->name)->slug() . '-' . now()->format('Ymd') . '.pdf';
-
-        ActivityLogger::log('export', 'hcm', $employee, "Download/Preview PDF Surat Keterangan Pengalaman Kerja: {$employee->name} ({$employee->employee_code})");
 
         if ($request->query('action') === 'stream' || $request->boolean('preview')) {
             return $pdf->stream($filename);
@@ -443,7 +422,7 @@ class HcmPdfController extends Controller
         $item = HcmMealAllowanceItem::with([
             'batch.hcmSigner:id,name',
             'batch.financeSigner:id,name',
-            'employee:id,name,employee_code,department,division,employment_status,bank_name,bank_account_no',
+            'employee:id,name,employee_code,department,division,employment_status,job_level,nickname,legal_entity,bank_name,bank_account_no',
         ])->where('uuid', $uuid)->firstOrFail();
 
         $pdf = self::generateMealSlipPdf($item);
@@ -493,7 +472,7 @@ class HcmPdfController extends Controller
         $item->loadMissing([
             'batch.hcmSigner:id,name',
             'batch.financeSigner:id,name',
-            'employee:id,name,employee_code,department,division,employment_status,bank_name,bank_account_no',
+            'employee:id,name,employee_code,department,division,employment_status,job_level,nickname,legal_entity,bank_name,bank_account_no',
         ]);
 
         $batch = $item->batch;

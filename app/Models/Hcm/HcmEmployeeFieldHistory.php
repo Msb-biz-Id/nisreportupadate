@@ -35,4 +35,26 @@ class HcmEmployeeFieldHistory extends Model
     {
         return $this->belongsTo(User::class, 'changed_by');
     }
+
+    /**
+     * Catat perubahan departemen/divisi/posisi karyawan dibanding nilai lamanya (Modul 12).
+     */
+    public static function recordChanges(HcmEmployee $employee, array $old): void
+    {
+        foreach (['department', 'division', 'position'] as $field) {
+            $oldValue = $old[$field] ?? null;
+            if ($oldValue === $employee->{$field}) {
+                continue;
+            }
+
+            self::create([
+                'employee_id' => $employee->id,
+                'field_name' => $field,
+                'old_value' => $oldValue ?: null,
+                'new_value' => $employee->{$field} ?: null,
+                'changed_by' => \Illuminate\Support\Facades\Auth::id(),
+                'changed_at' => now(),
+            ]);
+        }
+    }
 }

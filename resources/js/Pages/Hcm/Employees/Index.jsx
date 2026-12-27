@@ -24,6 +24,7 @@ import {
     Clock,
     FileText,
     RotateCcw,
+    FileSpreadsheet,
 } from 'lucide-react';
 import AppLayout from '@/Layouts/AppLayout';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/Components/ui/card';
@@ -59,8 +60,10 @@ import {
 import { SearchableSelect } from '@/Components/ui/searchable-select';
 import RegionPicker from '@/Components/RegionPicker';
 import OffboardEmployeeDialog from '@/Components/Hcm/OffboardEmployeeDialog';
+import ImportEmployeesDialog from '@/Components/Hcm/ImportEmployeesDialog';
 import { DataTable, DataTableColumnHeader } from '@/Components/DataTable';
 import { compressImageForUpload } from '@/lib/imageCompression';
+import { useCan } from '@/lib/permissions';
 
 export default function EmployeeIndex({ employees, filters, metrics, dropdowns, schools = [] }) {
     const [activeCategory, setActiveCategory] = useState(filters.category || 'regular');
@@ -76,6 +79,8 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
     const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+    const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+    const canManageSalary = useCan('hcm.manage-compensation');
     const [targetEmployee, setTargetEmployee] = useState(null);
     const [offboardTarget, setOffboardTarget] = useState(null);
     const [isCompressingPhoto, setIsCompressingPhoto] = useState(false);
@@ -488,7 +493,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                             {emp.tenure_bucket || 'Kurang dari 1 Tahun'}
                         </Badge>
                         <span className="text-[11px] text-zinc-400 font-mono">
-                            {emp.tenure_months ?? 0} bln (sejak {emp.original_join_date ? new Date(emp.original_join_date).toLocaleDateString('id-ID', { month: 'short', year: 'numeric' }) : '-'})
+                            {emp.tenure_months ?? 0} bln (sejak {(emp.original_join_date || emp.join_date) ? new Date(emp.original_join_date || emp.join_date).toLocaleDateString('id-ID', { month: 'short', year: 'numeric' }) : '-'})
                         </span>
                     </div>
                 );
@@ -871,6 +876,16 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                     </p>
 
                     <div className="flex items-center gap-2 w-full sm:w-auto">
+                        {activeCategory !== 'intern' && (
+                            <Button
+                                variant="outline"
+                                onClick={() => setIsImportModalOpen(true)}
+                                className="w-full sm:w-auto flex items-center justify-center gap-2 text-xs sm:text-sm h-9"
+                            >
+                                <FileSpreadsheet className="h-4 w-4" />
+                                <span>Import Excel</span>
+                            </Button>
+                        )}
                         <Button
                             onClick={() => {
                                 createForm.setData((prev) => ({
@@ -1814,17 +1829,19 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                                     />
                                 </div>
 
-                                <div className="space-y-1">
-                                    <Label className="text-xs font-medium">
-                                        {createForm.data.employee_category === 'INTERN' ? 'Uang Saku / Honor (Rp)' : 'Gaji Pokok Awal (Rp)'}
-                                    </Label>
-                                    <Input
-                                        type="number"
-                                        value={createForm.data.initial_salary}
-                                        onChange={(e) => createForm.setData('initial_salary', e.target.value)}
-                                        placeholder={createForm.data.employee_category === 'INTERN' ? 'e.g. 500000' : 'e.g. 2500000'}
-                                    />
-                                </div>
+                                {canManageSalary && (
+                                    <div className="space-y-1">
+                                        <Label className="text-xs font-medium">
+                                            {createForm.data.employee_category === 'INTERN' ? 'Uang Saku / Honor (Rp)' : 'Gaji Pokok Awal (Rp)'}
+                                        </Label>
+                                        <Input
+                                            type="number"
+                                            value={createForm.data.initial_salary}
+                                            onChange={(e) => createForm.setData('initial_salary', e.target.value)}
+                                            placeholder={createForm.data.employee_category === 'INTERN' ? 'e.g. 500000' : 'e.g. 2500000'}
+                                        />
+                                    </div>
+                                )}
 
                                 {createForm.data.employee_category !== 'INTERN' && (
                                     <>
@@ -1853,6 +1870,9 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                                                 onChange={(e) => createForm.setData('contract_number', e.target.value)}
                                                 placeholder="XXX/OWR/PKWT/X/XXXX"
                                             />
+                                            {createForm.errors.contract_number && (
+                                                <p className="text-[11px] text-rose-500">{createForm.errors.contract_number}</p>
+                                            )}
                                         </div>
                                     </>
                                 )}
@@ -2550,6 +2570,8 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
+
+            <ImportEmployeesDialog isOpen={isImportModalOpen} onClose={() => setIsImportModalOpen(false)} departments={dropdowns.departments} />
 
             {/* MODAL PROSES KARYAWAN KELUAR (Modul 12) */}
             {offboardTarget && (

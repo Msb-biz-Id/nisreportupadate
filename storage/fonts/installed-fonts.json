@@ -14,9 +14,12 @@
     "noto sans kr": {
         "normal": "noto_sans_kr_normal_67b9116d8b65e14c15e9d25df4d33340"
     },
-
     "noto sans sc": {
         "normal": "noto_sans_sc_normal_74fd5c575ea4074076448d274f9ced44",
         "bold": "noto_sans_sc_bold_e3402003541c1b926c13d55cb24cb1ae"
+    },
+    "inter": {
+        "normal": "D:\\AI\\Nisreport\\nisreportupadate\\storage\\fonts\/inter_normal_a461faff0e467572ed934e911be20fd5",
+        "bold": "inter_bold_3021c08ac039f5e4374817a28774a5d2"
     }
 }

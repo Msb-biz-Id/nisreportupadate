@@ -63,7 +63,6 @@ export default function MealAllowanceShow({ batch, settings }) {
     // Form catat pembayaran
     const paymentForm = useForm({
         payment_method: 'Kas Tunai',
-        coa_code: batch.coa_code || settings.coa_code || '5-50110',
         finance_notes: '',
     });
 
@@ -365,8 +364,6 @@ export default function MealAllowanceShow({ batch, settings }) {
                                 <span>Periode: <strong>{monthNames[batch.period_month]} {batch.period_year}</strong></span>
                                 <span>-</span>
                                 <span>Rencana Bayar: <strong>{formatDate(batch.payout_date)}</strong></span>
-                                <span>-</span>
-                                <span>COA: <strong className="font-mono">{batch.coa_code || settings.coa_code}</strong></span>
                             </p>
                         </div>
                     </div>
@@ -385,7 +382,7 @@ export default function MealAllowanceShow({ batch, settings }) {
                 </div>
 
                 {/* 2. KPI Metrics Grid */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-sm">
                         <CardContent className="p-4 flex items-center gap-3">
                             <div className="p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-blue-600">
@@ -423,20 +420,6 @@ export default function MealAllowanceShow({ batch, settings }) {
                                 <div className="text-xs text-zinc-500">Dana Ditahan (Hold)</div>
                                 <div className="text-xl font-bold text-amber-600 dark:text-amber-400 font-mono">
                                     {formatRp(batch.total_held_amount)}
-                                </div>
-                            </div>
-                        </CardContent>
-                    </Card>
-
-                    <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-sm">
-                        <CardContent className="p-4 flex items-center gap-3">
-                            <div className="p-2.5 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-600">
-                                <Landmark className="w-5 h-5" />
-                            </div>
-                            <div>
-                                <div className="text-xs text-zinc-500">Akun Biaya (COA)</div>
-                                <div className="text-sm font-bold text-zinc-900 dark:text-zinc-100 font-mono">
-                                    {batch.coa_code || settings.coa_code}
                                 </div>
                             </div>
                         </CardContent>
@@ -505,13 +488,13 @@ export default function MealAllowanceShow({ batch, settings }) {
                                                 Dibayar, dicatat oleh {batch.finance_signer?.name || 'HCM'} ({batch.payment_method})
                                             </span>
                                         ) : (
-                                            'Pencairan Dana & Integrasi COA'
+                                            'Pembayaran Uang Makan'
                                         )}
                                     </div>
                                     <div className="text-[11px] text-zinc-500">
                                         {batch.finance_signed_at
                                             ? `Dicatat pada: ${formatDateTime(batch.finance_signed_at)}`
-                                            : 'Penetapan metode pembayaran (Kas/Transfer) dan jurnal kas keluar.'}
+                                            : 'Pilih metode pembayaran, kas atau transfer.'}
                                     </div>
                                 </div>
                             </div>
@@ -651,19 +634,6 @@ export default function MealAllowanceShow({ batch, settings }) {
                                 {paymentForm.errors.payment_method && (
                                     <p className="text-[11px] text-rose-500">{paymentForm.errors.payment_method}</p>
                                 )}
-                            </div>
-
-                            <div className="space-y-1.5">
-                                <Label className="text-xs font-semibold">Kode Akun COA Akuntansi</Label>
-                                <Input
-                                    value={paymentForm.data.coa_code}
-                                    onChange={(e) => paymentForm.setData('coa_code', e.target.value)}
-                                    placeholder="5-50110"
-                                    className="font-mono text-xs"
-                                />
-                                <p className="text-[11px] text-zinc-400">
-                                    Default: {settings.coa_code} ({settings.coa_name || 'Beban Uang Makan'})
-                                </p>
                             </div>
 
                             <div className="space-y-1.5">

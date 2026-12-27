@@ -4,34 +4,14 @@
     <meta charset="UTF-8">
     <title>Slip Uang Makan – {{ $batch->batch_code }} – {{ $employee?->name ?? 'Karyawan' }}</title>
     <style>
-        @font-face {
-            font-family: 'Inter';
-            font-weight: 400;
-            src: url('{{ public_path("fonts/Inter-Regular.ttf") }}') format('truetype');
-        }
-        @font-face {
-            font-family: 'Inter';
-            font-weight: 700;
-            src: url('{{ public_path("fonts/Inter-Bold.ttf") }}') format('truetype');
-        }
-
-        @page {
-            size: A4 portrait;
-            margin: 22px 28px 20px 28px;
-        }
-
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
+    @include('pdf.hcm.partials.base', ['profile' => $profile, 'orientation' => 'portrait'])
 
         body {
             font-family: 'Inter', Arial, sans-serif;
             font-size: 8.5pt;
             color: #1e293b;
             background: #ffffff;
-            line-height: 1.4;
+            line-height: 1.2;
             width: 100%;
             position: relative;
         }
@@ -75,7 +55,7 @@
             border-collapse: collapse;
             background: #f8fafc;
             border: 1px solid #e2e8f0;
-            border-top: 3px solid #16a34a;
+            border-top: 3px solid {{ $profile['theme_color'] }};
             border-radius: 6px;
             margin-bottom: 12px;
             position: relative;
@@ -182,7 +162,7 @@
         .take-home-card {
             width: 100%;
             border-collapse: collapse;
-            background: #0f172a;
+            background: {{ $profile['theme_color'] }};
             color: #ffffff;
             border-radius: 6px;
             margin-bottom: 14px;
@@ -198,14 +178,14 @@
             font-size: 8pt;
             text-transform: uppercase;
             letter-spacing: 0.8px;
-            color: #94a3b8;
+            color: #ffffff;
             font-weight: 700;
         }
         .th-amount {
             font-size: 15pt;
             font-weight: 800;
             font-family: 'Inter', monospace;
-            color: #4ade80;
+            color: #ffffff;
             letter-spacing: 0.5px;
             text-align: right;
         }
@@ -305,6 +285,7 @@
     </style>
 </head>
 <body>
+@include('pdf.hcm.partials.footer', ['profile' => $profile])
 
     {{-- WATERMARK STATUS --}}
     <div class="watermark-stamp {{ $batch->status === 'PAID_COMPLETED' ? 'paid' : 'draft' }}">
@@ -467,11 +448,11 @@
         <tr>
             <td style="width: 55%;">
                 <div class="th-label">Total Uang Makan Bersih Diterima</div>
-                <div class="th-terbilang">Terbilang: # {{ $terbilang }} rupiah #</div>
+                <div class="th-terbilang">Terbilang: # {{ $terbilang }} #</div>
             </td>
             <td style="width: 45%; text-align: right;">
                 <div class="th-amount">Rp {{ number_format((float) $item->payable_amount, 0, ',', '.') }}</div>
-                <div style="font-size: 7.2pt; color: #94a3b8; margin-top: 2px;">
+                <div style="font-size: 7.2pt; color: #ffffff; margin-top: 2px;">
                     Metode: {{ $batch->payment_method ?: ('Transfer Rekening ' . ($employee?->bank_name ?: 'Bank')) }}
                 </div>
             </td>
@@ -514,11 +495,11 @@
             <td>
                 <div class="sig-role">Disetujui & Diverifikasi HCM</div>
                 <div class="sig-box">
-                    @if(!empty($profile['show_stamp_on_pdf']) && !empty($profile['stamp_path']) && file_exists($profile['stamp_path']))
-                        <img src="{{ $profile['stamp_path'] }}" class="stamp-overlay" alt="Stempel">
+                    @if(!empty($profile['show_stamp_on_pdf']) && !empty($profile['stamp_base64']))
+                        <img src="{{ $profile['stamp_base64'] }}" class="stamp-overlay" alt="Stempel">
                     @endif
-                    @if(!empty($profile['show_signature_on_pdf']) && !empty($profile['signature_path']) && file_exists($profile['signature_path']))
-                        <img src="{{ $profile['signature_path'] }}" class="sig-img" alt="TTD HCM">
+                    @if(!empty($profile['show_signature_on_pdf']) && !empty($profile['signature_base64']))
+                        <img src="{{ $profile['signature_base64'] }}" class="sig-img" alt="TTD HCM">
                     @endif
                 </div>
                 <div class="sig-name">{{ $batch->hcmSigner?->name ?? ($profile['signer_name'] ?? 'Head of HCM') }}</div>
@@ -556,11 +537,6 @@
             </td>
         </tr>
     </table>
-
-    {{-- CATATAN KAKI DOKUMEN --}}
-    <div style="position: absolute; bottom: 0; left: 0; width: 100%; border-top: 1px solid #e2e8f0; padding-top: 4px; font-size: 6.8pt; color: #94a3b8; text-align: center;">
-        {{ $profile['document_footer_text'] ?? 'Dokumen resmi diterbitkan otomatis oleh Sistem Kepegawaian terintegrasi.' }} — {{ $profile['document_footer_disclaimer'] ?? 'Keabsahan dokumen dapat diverifikasi langsung melalui portal HCM atau QR code tertera.' }}
-    </div>
 
 </body>
 </html>

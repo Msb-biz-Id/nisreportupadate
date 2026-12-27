@@ -8,20 +8,16 @@
 <meta charset="UTF-8">
 <title>Profil Pelamar – {{ $applicant->name }}</title>
 <style>
-  @font-face { font-family: 'Inter'; font-weight: 400; src: url('{{ public_path("fonts/Inter-Regular.ttf") }}') format('truetype'); }
-  @font-face { font-family: 'Inter'; font-weight: 700; src: url('{{ public_path("fonts/Inter-Bold.ttf") }}') format('truetype'); }
+    @include('pdf.hcm.partials.base', ['profile' => $profile, 'orientation' => 'portrait'])
+  body { font-family: 'Inter', Helvetica, Arial, sans-serif; font-size: 8.5pt; color: #1e293b; line-height: 1.2; background: #fff; width: 100%; }
 
-  @page { size: A4 portrait; margin: 24px 28px 22px 28px; }
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { font-family: 'Inter', Helvetica, Arial, sans-serif; font-size: 8.5pt; color: #1e293b; line-height: 1.4; background: #fff; width: 100%; }
-
-  .applicant-hero { background: #ffffff; border: 1px solid #e2e8f0; border-top: 2.5px solid #a8001c; border-radius: 6px; padding: 10px 14px; margin-bottom: 12px; }
+  .applicant-hero { background: #ffffff; border: 1px solid #e2e8f0; border-top: 2.5px solid {{ $profile['theme_color'] }}; border-radius: 6px; padding: 10px 14px; margin-bottom: 12px; }
   .ah-name { font-size: 13pt; font-weight: 700; color: #0f172a; }
-  .ah-code { font-size: 8pt; color: #a8001c; font-weight: 700; margin-top: 1px; }
+  .ah-code { font-size: 8pt; color: {{ $profile['theme_color'] }}; font-weight: 700; margin-top: 1px; }
 
   .section-heading { 
     background: #f8fafc; 
-    border-left: 3.5px solid #a8001c; 
+    border-left: 3.5px solid {{ $profile['theme_color'] }}; 
     border-top: 1px solid #e2e8f0;
     border-right: 1px solid #e2e8f0;
     border-bottom: 1px solid #e2e8f0;
@@ -56,6 +52,7 @@
 </style>
 </head>
 <body>
+@include('pdf.hcm.partials.footer', ['profile' => $profile])
 
 {{-- 1. KOP SURAT BAKU RESMI INDONESIA --}}
 @include('pdf.hcm.partials.kop', [
@@ -177,9 +174,6 @@
         </td>
     </tr>
 </table>
-
-{{-- 6. CATATAN KAKI DOKUMEN --}}
-@include('pdf.hcm.partials.footer', ['profile' => $p])
 
 </body>
 </html>

@@ -11,7 +11,6 @@ import {
     DollarSign,
     Lock,
     Unlock,
-    Landmark,
     AlertCircle,
     ArrowRight,
     Sparkles,
@@ -332,10 +331,6 @@ export default function MealAllowanceIndex({
                             </span>
                         </div>
                         <div className="flex items-center gap-2 text-zinc-500">
-                            <div className="flex items-center gap-1.5">
-                                <Landmark className="h-3.5 w-3.5" />
-                                <span>COA: <strong className="font-mono text-zinc-700 dark:text-zinc-300">{settings.coa_code}</strong></span>
-                            </div>
                             {canSettings && (
                             <Link href={route('hcm.settings.index')} className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-medium ml-1">
                                 Kelola Aturan &rarr;

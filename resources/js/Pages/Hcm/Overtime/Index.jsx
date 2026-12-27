@@ -15,7 +15,6 @@ import {
     ArrowRight,
     Lock,
     Unlock,
-    Landmark,
     SlidersHorizontal,
     Eye,
     Pencil,
@@ -74,7 +73,6 @@ export default function OvertimeIndex({
         period_start: '',
         period_end: '',
         payout_date: '',
-        coa_code: '',
     });
 
     // Format Rupiah
@@ -102,7 +100,6 @@ export default function OvertimeIndex({
             period_start: b.period_start,
             period_end: b.period_end,
             payout_date: b.payout_date,
-            coa_code: b.coa_code || rates.coa_code || '',
         });
     };
 
@@ -435,10 +432,6 @@ export default function OvertimeIndex({
                             </span>
                         </div>
                         <div className="flex items-center gap-2 text-zinc-500">
-                            <div className="flex items-center gap-1.5">
-                                <Landmark className="h-3.5 w-3.5" />
-                                <span>COA Akuntansi: <strong className="font-mono text-zinc-700 dark:text-zinc-300">{rates.coa_code}</strong></span>
-                            </div>
                             {canSettings && (
                             <Link href={route('hcm.settings.index')} className="text-xs text-indigo-600 dark:text-indigo-400 hover:underline font-medium ml-1">
                                 Kelola Tarif &rarr;
@@ -630,16 +623,6 @@ export default function OvertimeIndex({
                                 value={editForm.data.payout_date}
                                 onChange={(e) => editForm.setData('payout_date', e.target.value)}
                                 className="text-xs"
-                            />
-                        </div>
-
-                        <div className="space-y-1">
-                            <Label className="text-xs font-medium">Akun COA Akuntansi</Label>
-                            <Input
-                                value={editForm.data.coa_code}
-                                onChange={(e) => editForm.setData('coa_code', e.target.value)}
-                                placeholder="5-50100"
-                                className="text-xs font-mono"
                             />
                         </div>
 

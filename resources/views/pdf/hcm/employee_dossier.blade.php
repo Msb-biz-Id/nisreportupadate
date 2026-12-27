@@ -13,7 +13,7 @@
         'line'        => '#e2e8f0',
         'line2'       => '#f1f5f9',
         'surface'     => '#f8fafc',
-        'accent'      => '#2563eb',
+        'accent'      => '#475569',
         'accentDeep'  => '#1d4ed8',
         'accentSoft'  => '#eff6ff',
         'accentLine'  => '#dbeafe',
@@ -45,8 +45,8 @@
     $logoBase64 = $p['logo_base64'];
 
     // ----- Derived values -----
-    $joinDate     = $employee->join_date ? \Carbon\Carbon::parse($employee->join_date) : null;
-    $masaKerja    = $joinDate ? $joinDate->diffForHumans(now(), true) : '-';
+    $joinDate     = ($employee->original_join_date ?: $employee->join_date) ? \Carbon\Carbon::parse($employee->original_join_date ?: $employee->join_date) : null;
+    $masaKerja    = $employee->tenure_text ?: '-';
     $tanggalMasuk = $joinDate ? $joinDate->isoFormat('D MMMM Y') : '-';
     $birthObj     = $employee->birth_date ? \Carbon\Carbon::parse($employee->birth_date) : null;
     $birthDate    = $birthObj ? $birthObj->isoFormat('D MMM Y') : '-';
@@ -125,7 +125,7 @@
     $secHead = function ($title) use (&$sNum, $svgIcon, $c) {
         $num = str_pad($sNum++, 2, '0', STR_PAD_LEFT);
         return '<table class="sec-head"><tr>'
-            . '<td style="width:22px;"><span class="sec-num">' . $num . '</span></td>'
+            . '<td class="sec-num">' . $num . '</td>'
             . '<td class="sec-title">' . e($title) . '</td>'
             . '<td class="sec-rule">&nbsp;</td>'
             . '</tr></table>';
@@ -167,52 +167,20 @@
 <meta charset="UTF-8">
 <title>{{ $docTitle }} - {{ $employee->name }}</title>
 <style>
-  @font-face { font-family: 'Inter'; font-weight: 400; src: url('{{ public_path("fonts/Inter-Regular.ttf") }}') format('truetype'); }
-  @font-face { font-family: 'Inter'; font-weight: 700; src: url('{{ public_path("fonts/Inter-Bold.ttf") }}') format('truetype'); }
-
-  @page {
-    size: A4 portrait;
-    margin: 24px 28px 34px 28px;
-  }
-  @page :first {
-    margin-top: 0;
-  }
-  body, span, p, a, table, thead, tbody, tfoot, tr, th, td, img { margin: 0; padding: 0; box-sizing: border-box; }
+    @include('pdf.hcm.partials.base', ['profile' => $profile, 'orientation' => 'portrait'])
   body {
     font-family: 'Inter', 'Helvetica Neue', Helvetica, Arial, sans-serif;
     background: #ffffff;
     color: #0f172a;
     font-size: 10px;
-    line-height: 1.35;
+    line-height: 1.2;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
   table { border-collapse: collapse; }
 
-  /* ================= HEADER ================= */
-  .header-strip { height: 5px; background-color: #a8001c; }
-  .page-header { background-color: #0f172a; border-bottom: 3px solid #a8001c; }
-  .ph-table { width: 100%; border-collapse: collapse; }
-  .ph-table > tbody > tr > td { padding: 15px 0; vertical-align: middle; }
-  .brand-logo-box {
-    width: 42px; height: 42px; background-color: #ffffff; color: #a8001c;
-    font-size: 18px; font-weight: 700; text-align: center; line-height: 42px;
-    border-radius: 9px; overflow: hidden;
-  }
-  .brand-logo-box img { width: 100%; height: 100%; object-fit: contain; padding: 5px; }
-  .brand-title { font-size: 14.5px; font-weight: 700; color: #ffffff; letter-spacing: .5px; text-transform: uppercase; }
-  .brand-tagline { font-size: 8.5px; color: #eff6ff; margin-top: 2px; }
-  .brand-contact { font-size: 8px; color: #94a3b8; margin-top: 6px; }
-  .doc-kicker { font-size: 8px; color: #7dd3fc; letter-spacing: 2px; text-transform: uppercase; text-align: right; }
-  .doc-title { font-size: 13px; font-weight: 700; color: #ffffff; letter-spacing: 1.5px; text-transform: uppercase; text-align: right; margin-top: 1px; }
-  .doc-chip {
-    display: inline-block; background-color: #1e293b; border: 1px solid #38bdf8;
-    color: #7dd3fc; font-family: 'Courier New', monospace; font-size: 8px; font-weight: 700;
-    padding: 3px 10px; border-radius: 12px; margin-top: 6px; letter-spacing: .5px;
-  }
-
   /* ================= LAYOUT ================= */
-  .container { padding: 20px 0 8px 0; }
+  .container { padding: 4px 0 8px 0; }
 
   /* ================= PROFILE HERO ================= */
   .profile { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
@@ -225,7 +193,7 @@
   .photo-empty { color: #94a3b8; font-size: 8.5px; font-weight: 700; letter-spacing: 1.5px; }
   .emp-name { font-size: 23px; font-weight: 700; color: #0f172a; line-height: 1.1; letter-spacing: -.4px; }
   .emp-nick { font-size: 10px; color: #64748b; margin-top: 2px; }
-  .emp-role { font-size: 11px; font-weight: 600; color: #a8001c; margin-top: 4px; }
+  .emp-role { font-size: 11px; font-weight: 600; color: {{ $profile['theme_color'] }}; margin-top: 4px; }
 
   /* BADGES */
   .tags { margin: 9px 0 11px 0; }
@@ -233,7 +201,7 @@
     display: inline-block; font-size: 8.5px; font-weight: 600; padding: 3px 9px;
     border-radius: 12px; margin-right: 5px; letter-spacing: .3px;
   }
-  .tag-blue  { background-color: #eff6ff; color: #1d4ed8; }
+  .tag-blue  { background-color: #f1f5f9; color: #334155; }
   .tag-slate { background-color: #f1f5f9; color: #334155; }
   .tag-green { background-color: #dcfce7; color: #15803d; }
   .tag-red   { background-color: #fee2e2; color: #b91c1c; }
@@ -252,8 +220,8 @@
   .section { margin-bottom: 15px; page-break-inside: avoid; }
   .sec-head { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
   .sec-num {
-    display: inline-block; width: 20px; height: 20px; background-color: #a8001c; color: #ffffff;
-    font-size: 9px; font-weight: 700; text-align: center; line-height: 20px; border-radius: 6px;
+    width: 22px; background-color: {{ $profile['theme_color'] }}; color: #ffffff;
+    font-size: 9px; font-weight: 700; text-align: center; padding: 4px 0; vertical-align: middle;
   }
   .sec-title { font-size: 10.5px; font-weight: 700; color: #0f172a; letter-spacing: 1.2px; text-transform: uppercase; padding-left: 9px; white-space: nowrap; }
   .sec-rule { border-bottom: 1px solid #e2e8f0; width: 100%; }
@@ -268,8 +236,8 @@
   .data-row:last-child td { border-bottom: none; }
   .cell-icon { width: 27px; }
   .icon-chip {
-    display: inline-block; width: 20px; height: 20px; background-color: #eff6ff;
-    border: 1px solid #dbeafe; border-radius: 6px; position: relative;
+    display: inline-block; width: 20px; height: 20px; background-color: #f8fafc;
+    border: 1px solid #e2e8f0; border-radius: 6px; position: relative;
   }
   .icon-chip img { width: 12px; height: 12px; position: absolute; top: 4px; left: 4px; }
   .cell-label { width: 96px; color: #64748b; font-weight: 400; }
@@ -279,7 +247,7 @@
 
   /* ================= STAT CARDS ================= */
   .stat-table { width: 100%; border-collapse: separate; border-spacing: 10px 0; margin-top: 2px; }
-  .stat-card { background-color: #ffffff; border: 1px solid #e2e8f0; border-top: 3px solid #a8001c; border-radius: 10px; padding: 10px 12px; width: 50%; }
+  .stat-card { background-color: #ffffff; border: 1px solid #e2e8f0; border-top: 3px solid {{ $profile['theme_color'] }}; border-radius: 10px; padding: 10px 12px; width: 50%; }
   .stat-card.ok { border-top-color: #15803d; }
   .stat-card.warn { border-top-color: #b91c1c; }
   .stat-card.amber { border-top-color: #b45309; }
@@ -303,7 +271,7 @@
   .tbl .r { text-align: right; }
 
   /* NOTES */
-  .notes-box { background-color: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid #a8001c; border-radius: 8px; padding: 9px 12px; font-size: 9.5px; color: #1e293b; }
+  .notes-box { background-color: #f8fafc; border: 1px solid #e2e8f0; border-left: 4px solid {{ $profile['theme_color'] }}; border-radius: 8px; padding: 9px 12px; font-size: 9.5px; color: #1e293b; }
   .notes-box-success { border-left-color: #15803d; }
 
   /* UTILITY STATUS CLASSES */
@@ -320,69 +288,12 @@
   .sign-name { width: 74%; margin: 0 auto; border-top: 1.5px solid #0f172a; padding-top: 5px; font-size: 9.5px; font-weight: 700; color: #0f172a; }
   .sign-role { font-size: 8px; color: #94a3b8; margin-top: 2px; }
 
-  /* ================= RUNNING FOOTER ================= */
-  .footer { position: fixed; bottom: -34px; left: -28px; right: -28px; height: 30px; background-color: #0f172a; border-top: 2px solid #a8001c; }
-  .footer-table { width: 100%; border-collapse: collapse; }
-  .footer-table td { padding: 8px 28px; font-size: 7.5px; color: #94a3b8; vertical-align: middle; }
-  .fuel { color: #7dd3fc; }
-  .page-no::before { content: "HAL " counter(page); }
 </style>
 </head>
 <body>
+@include('pdf.hcm.partials.footer', ['profile' => $p, 'docRef' => 'Ref ' . $verifyCode])
 
-  {{-- ===== RUNNING FOOTER ===== --}}
-  <div class="footer">
-    <table class="footer-table">
-      <tr>
-        <td style="text-align:left;">
-          {{ $footerText }} - {{ strtoupper($employee->name) }} - {{ $employee->employee_code }}
-        </td>
-        <td style="text-align:center;">
-          <span class="fuel">Ref: {{ $verifyCode }}</span>
-        </td>
-        <td style="text-align:right;">
-          <span class="page-no"></span> - {{ now()->isoFormat('D MMM Y, HH:mm') }} WIB
-        </td>
-      </tr>
-    </table>
-  </div>
-
-  <div class="header-strip"></div>
-
-  {{-- ===== HEADER ===== --}}
-  <div class="page-header">
-    <table class="ph-table">
-      <tr>
-        <td style="width: 58%;">
-          <table style="width:100%; border-collapse:collapse;">
-            <tr>
-              <td style="width: 44px; vertical-align: middle;">
-                <div class="brand-logo-box">
-                  @if($logoBase64)
-                    <img src="{{ $logoBase64 }}" alt="Logo">
-                  @else
-                    {{ strtoupper(substr($companyName, 0, 1)) }}
-                  @endif
-                </div>
-              </td>
-              <td style="vertical-align: middle; padding-left: 10px;">
-                <div class="brand-title">{{ strtoupper($companyName) }}</div>
-                <div class="brand-tagline">{{ $companyTag }}</div>
-              </td>
-            </tr>
-          </table>
-          @if(count($contacts))
-            <div class="brand-contact">{{ $companyAddr }}@if(count($contacts)) - {{ implode(' - ', $contacts) }}@endif</div>
-          @endif
-        </td>
-        <td style="width: 42%; text-align: right;">
-          <div class="doc-kicker">{{ $docSub }}</div>
-          <div class="doc-title">{{ $docTitle }}</div>
-          <span class="doc-chip">{{ $docCode }}</span>
-        </td>
-      </tr>
-    </table>
-  </div>
+@include('pdf.hcm.partials.kop', ['profile' => $p, 'badgeText' => $docTitle, 'badgeSub' => $docCode])
 
   {{-- ===== MAIN CONTENT ===== --}}
   <div class="container">
@@ -481,7 +392,7 @@
         </tr>
       </table>
       <table class="rows" style="margin-top:2px;">
-        {!! $row('map', 'Alamat Domisili', $employee->address, ['style' => 'font-weight:400;']) !!}
+        {!! $row('map', 'Alamat Domisili', $employee->full_address, ['style' => 'font-weight:400;']) !!}
       </table>
     </div>
 
@@ -493,18 +404,18 @@
           <td class="col">
             <table class="rows">
               {!! $row('building', 'Departemen', $employee->department) !!}
+              {!! $row('layers', 'Divisi', $employee->division) !!}
               {!! $row('briefcase', 'Jabatan', $employee->position) !!}
-              {!! $row('layers', 'Jenjang / Level', $employee->job_level) !!}
-              {!! $row('building', 'Entitas Legal', $employee->legal_entity ?: $companyName) !!}
+              {!! $row('layers', 'Job Level', $employee->job_level) !!}
+              {!! $row('building', 'Badan Usaha', $employee->legal_entity ?: $companyName) !!}
             </table>
           </td>
           <td class="col">
             <table class="rows">
-              {!! $row('file', 'Ikatan Kerja', $employee->employment_status ?: ($isIntern ? 'Magang' : 'PKWT'), ['class' => 'cell-strong']) !!}
+              {!! $row('file', 'Status Kerja', $employee->employment_status ?: ($isIntern ? 'Magang' : 'PKWT'), ['class' => 'cell-strong']) !!}
               {!! $row('calendar', 'Tanggal Masuk', $tanggalMasuk) !!}
               {!! $row('clock', 'Masa Kerja', $masaKerja) !!}
-              {!! $row('info', 'Kategori', ucfirst(strtolower($employee->employee_category ?? 'REGULAR')), ['class' => 'cell-strong']) !!}
-              {!! $row('check', 'Status Keaktifan', '<span class="tag ' . ($isActive ? 'tag-green' : 'tag-red') . '">' . ($isActive ? 'AKTIF' : 'NON-AKTIF') . '</span>', ['raw' => true]) !!}
+              {!! $row('check', 'Keaktifan', '<span class="tag ' . ($isActive ? 'tag-green' : 'tag-red') . '">' . ($isActive ? 'AKTIF' : 'NON-AKTIF') . '</span>', ['raw' => true]) !!}
             </table>
           </td>
         </tr>
@@ -913,11 +824,6 @@
       </tr>
     </table>
 
-    @if($footerDisc)
-      <div class="footer-disc-box">
-        {{ $footerDisc }}
-      </div>
-    @endif
 
   </div>
 

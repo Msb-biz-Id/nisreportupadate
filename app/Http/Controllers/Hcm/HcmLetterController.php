@@ -45,9 +45,9 @@ class HcmLetterController extends Controller
 
         $metrics = [
             'total_letters' => HcmAgendaLetter::count(),
-            'incoming' => HcmAgendaLetter::where('letter_type', 'SURAT_MASUK')->count(),
-            'outgoing' => HcmAgendaLetter::where('letter_type', 'SURAT_KELUAR')->count(),
-            'internal_memos' => HcmAgendaLetter::whereIn('letter_type', ['INTERNAL_MEMO', 'SK_DIREKSI'])->count(),
+            'incoming_letters' => HcmAgendaLetter::where('letter_type', 'SURAT_MASUK')->count(),
+            'outgoing_letters' => HcmAgendaLetter::where('letter_type', 'SURAT_KELUAR')->count(),
+            'internal_and_sk' => HcmAgendaLetter::whereIn('letter_type', ['INTERNAL_MEMO', 'SK_DIREKSI'])->count(),
         ];
 
         $letterTypes = [

@@ -8,21 +8,17 @@
 <meta charset="UTF-8">
 <title>{{ $title }}</title>
 <style>
-  @font-face { font-family: 'Inter'; font-weight: 400; src: url('{{ public_path("fonts/Inter-Regular.ttf") }}') format('truetype'); }
-  @font-face { font-family: 'Inter'; font-weight: 700; src: url('{{ public_path("fonts/Inter-Bold.ttf") }}') format('truetype'); }
-
-  @page { size: A4 landscape; margin: 24px 28px 22px 28px; }
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { font-family: 'Inter', Helvetica, Arial, sans-serif; font-size: 8pt; color: #1e293b; line-height: 1.35; background: #fff; width: 100%; }
+    @include('pdf.hcm.partials.base', ['profile' => $profile, 'orientation' => 'landscape'])
+  body { font-family: 'Inter', Helvetica, Arial, sans-serif; font-size: 8pt; color: #1e293b; line-height: 1.2; background: #fff; width: 100%; }
 
   .meta-cards-table { width: 100%; border-collapse: separate; border-spacing: 6px 0; margin-bottom: 10px; }
-  .mct-card { background: #f8fafc; border: 1px solid #e2e8f0; border-top: 2.5px solid #a8001c; border-radius: 6px; padding: 6px 10px; width: 25%; text-align: center; }
+  .mct-card { background: #f8fafc; border: 1px solid #e2e8f0; border-top: 2.5px solid {{ $profile['theme_color'] }}; border-radius: 6px; padding: 6px 10px; width: 25%; text-align: center; }
   .mct-card .k { font-size: 6.8pt; color: #64748b; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
   .mct-card .v { font-size: 13pt; font-weight: 700; color: #0f172a; margin-top: 1px; }
 
   .section-heading { 
     background: #f8fafc; 
-    border-left: 3.5px solid #a8001c; 
+    border-left: 3.5px solid {{ $profile['theme_color'] }}; 
     border-top: 1px solid #e2e8f0;
     border-right: 1px solid #e2e8f0;
     border-bottom: 1px solid #e2e8f0;
@@ -56,6 +52,7 @@
 </style>
 </head>
 <body>
+@include('pdf.hcm.partials.footer', ['profile' => $profile])
 
 {{-- 1. KOP SURAT BAKU RESMI INDONESIA --}}
 @include('pdf.hcm.partials.kop', [
@@ -73,7 +70,7 @@
     </td>
     <td class="mct-card">
       <div class="k">Total Berkas Pelamar Masuk</div>
-      <div class="v" style="color: #a8001c;">{{ $summary['total_applicants'] }} Berkas</div>
+      <div class="v" style="color: {{ $profile['theme_color'] }};">{{ $summary['total_applicants'] }} Berkas</div>
     </td>
     <td class="mct-card">
       <div class="k">Total Kandidat Diterima (Hired)</div>
@@ -110,7 +107,7 @@
         <td class="bold">{{ $r['title'] ?? '-' }}</td>
         <td>{{ $r['department'] ?? '-' }}</td>
         <td class="c">{{ $r['quota'] ?? $r['target_hires'] ?? 0 }}</td>
-        <td class="c bold" style="color: #a8001c;">{{ $r['total_applicants'] ?? 0 }}</td>
+        <td class="c bold" style="color: {{ $profile['theme_color'] }};">{{ $r['total_applicants'] ?? 0 }}</td>
         <td class="c">{{ $r['screening'] ?? $r['reviewing'] ?? 0 }}</td>
         <td class="c">{{ $r['interview'] ?? 0 }}</td>
         <td class="c bold" style="color: #15803d;">{{ $r['hired'] ?? 0 }}</td>
@@ -197,9 +194,6 @@
     </td>
   </tr>
 </table>
-
-{{-- 6. CATATAN KAKI DOKUMEN --}}
-@include('pdf.hcm.partials.footer', ['profile' => $p])
 
 </body>
 </html>

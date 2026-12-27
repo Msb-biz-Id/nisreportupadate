@@ -4,22 +4,18 @@
     <meta charset="UTF-8">
     <title>Rekapitulasi Uang Makan – {{ $batch->batch_code }}</title>
     <style>
-        @font-face { font-family: 'Inter'; font-weight: 400; src: url('{{ public_path("fonts/Inter-Regular.ttf") }}') format('truetype'); }
-        @font-face { font-family: 'Inter'; font-weight: 700; src: url('{{ public_path("fonts/Inter-Bold.ttf") }}') format('truetype'); }
-
-        @page { size: A4 landscape; margin: 24px 28px 22px 28px; }
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { font-family: 'Inter', Arial, sans-serif; font-size: 8pt; color: #1e293b; background: #fff; line-height: 1.35; width: 100%; }
+    @include('pdf.hcm.partials.base', ['profile' => $profile, 'orientation' => 'landscape'])
+        body { font-family: 'Inter', Arial, sans-serif; font-size: 8pt; color: #1e293b; background: #fff; line-height: 1.2; width: 100%; }
 
         .meta-summary-bar { width: 100%; border-collapse: separate; border-spacing: 6px 0; margin-bottom: 10px; }
-        .msb-cell { background: #f8fafc; border: 1px solid #e2e8f0; border-top: 2.5px solid #a8001c; border-radius: 6px; padding: 6px 10px; width: 25%; text-align: center; }
+        .msb-cell { background: #f8fafc; border: 1px solid #e2e8f0; border-top: 2.5px solid {{ $profile['theme_color'] }}; border-radius: 6px; padding: 6px 10px; width: 25%; text-align: center; }
         .msb-label { font-size: 6.8pt; color: #64748b; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
         .msb-val { font-size: 11pt; font-weight: 700; color: #0f172a; margin-top: 1px; }
         .msb-sub { font-size: 6.8pt; color: #64748b; }
 
         .section-heading { 
             background: #f8fafc; 
-            border-left: 3.5px solid #a8001c; 
+            border-left: 3.5px solid {{ $profile['theme_color'] }}; 
             border-top: 1px solid #e2e8f0;
             border-right: 1px solid #e2e8f0;
             border-bottom: 1px solid #e2e8f0;
@@ -58,6 +54,7 @@
     </style>
 </head>
 <body>
+@include('pdf.hcm.partials.footer', ['profile' => $profile])
 
 {{-- 1. KOP SURAT BAKU RESMI INDONESIA --}}
 @include('pdf.hcm.partials.kop', [
@@ -80,19 +77,19 @@
         <td class="msb-cell">
             <div class="msb-label">Total Peserta Penerima</div>
             <div class="msb-val">{{ $batch->items->count() }} Orang</div>
-            <div class="msb-sub">Tarif Penuh: Rp {{ number_format($batch->rate_monthly ?? 280000, 0, ',', '.') }}/bln</div>
+            <div class="msb-sub">Tarif Penuh: Rp {{ number_format($batch->items->max('base_allowance') ?? 0, 0, ',', '.') }}/bln</div>
         </td>
         <td class="msb-cell">
             <div class="msb-label">Total Dana Dicairkan</div>
             <div class="msb-val" style="color: #15803d;">
-                Rp {{ number_format($batch->total_disbursed ?? $batch->items->where('status', 'CAIR')->sum('final_amount'), 0, ',', '.') }}
+                Rp {{ number_format($batch->items->where('is_hold', false)->sum('payable_amount'), 0, ',', '.') }}
             </div>
             <div class="msb-sub">Status: Lolos Verifikasi Presensi</div>
         </td>
         <td class="msb-cell">
             <div class="msb-label">Total Dana Ditahan (Hold)</div>
             <div class="msb-val" style="color: #b91c1c;">
-                Rp {{ number_format($batch->total_held ?? $batch->items->where('status', 'HOLD')->sum('final_amount'), 0, ',', '.') }}
+                Rp {{ number_format($batch->items->where('is_hold', true)->sum('payable_amount'), 0, ',', '.') }}
             </div>
             <div class="msb-sub">Alpha / Pelanggaran Aturan</div>
         </td>
@@ -124,16 +121,16 @@
             <td><strong>{{ $item->employee?->employee_code ?? '-' }}</strong></td>
             <td><strong>{{ $item->employee?->name ?? $item->employee_name }}</strong></td>
             <td>{{ $item->employee?->department ?? '-' }} - {{ $item->employee?->position ?? '-' }}</td>
-            <td class="center">{{ $item->attendance_days ?? '-' }} hr</td>
-            <td class="center {{ ($item->alpha_count ?? 0) > 0 ? 'text-alpha-bold' : '' }}">
-                {{ $item->alpha_count ?? 0 }}
+            <td class="center">{{ $item->present_days }} hr</td>
+            <td class="center {{ $item->alpha_days > 0 ? 'text-alpha-bold' : '' }}">
+                {{ $item->alpha_days }}
             </td>
-            <td class="center">{{ $item->half_day_count ?? 0 }}</td>
-            <td class="right">Rp {{ number_format($item->base_amount ?? 280000, 0, ',', '.') }}</td>
+            <td class="center">{{ $item->half_days }}</td>
+            <td class="right">Rp {{ number_format($item->base_allowance, 0, ',', '.') }}</td>
             <td class="right" style="color: #b91c1c;">- Rp {{ number_format($item->deduction_amount ?? 0, 0, ',', '.') }}</td>
-            <td class="right" style="font-weight: 700; color: #0f172a;">Rp {{ number_format($item->final_amount ?? 0, 0, ',', '.') }}</td>
+            <td class="right" style="font-weight: 700; color: #0f172a;">Rp {{ number_format($item->payable_amount, 0, ',', '.') }}</td>
             <td class="center">
-                @if(($item->status ?? 'CAIR') === 'CAIR')
+                @if(! $item->is_hold)
                     <span class="badge-status badge-cair">CAIR</span>
                 @else
                     <span class="badge-status badge-hold">HOLD</span>
@@ -149,9 +146,9 @@
     <tfoot>
         <tr class="total-row">
             <td colspan="7" style="text-align: right; padding-right: 10px;">TOTAL KESELURUHAN HAK UANG MAKAN:</td>
-            <td class="right">Rp {{ number_format($batch->items->sum('base_amount'), 0, ',', '.') }}</td>
+            <td class="right">Rp {{ number_format($batch->items->sum('base_allowance'), 0, ',', '.') }}</td>
             <td class="right" style="color: #b91c1c;">- Rp {{ number_format($batch->items->sum('deduction_amount'), 0, ',', '.') }}</td>
-            <td class="right" style="color: #a8001c; font-size: 8.5pt;">Rp {{ number_format($batch->items->sum('final_amount'), 0, ',', '.') }}</td>
+            <td class="right" style="color: {{ $profile['theme_color'] }}; font-size: 8.5pt;">Rp {{ number_format($batch->items->sum('payable_amount'), 0, ',', '.') }}</td>
             <td></td>
         </tr>
     </tfoot>
@@ -221,9 +218,6 @@
         </td>
     </tr>
 </table>
-
-{{-- 5. CATATAN KAKI DOKUMEN --}}
-@include('pdf.hcm.partials.footer', ['profile' => $profile])
 
 </body>
 </html>

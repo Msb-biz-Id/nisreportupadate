@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import AppLayout from '@/Layouts/AppLayout';
 import UniversalDocumentViewer from '@/Components/Hcm/UniversalDocumentViewer';
+import { useCan } from '@/lib/permissions';
 import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
@@ -69,6 +70,7 @@ export default function ContractIndex({ contracts, filters, metrics, dropdowns }
     const [viewingFileName, setViewingFileName] = useState('');
 
     // State Modal Keputusan Evaluasi Kenaikan Gaji
+    const canManageSalary = useCan('hcm.manage-compensation');
     const [decisionModalOpen, setDecisionModalOpen] = useState(false);
     const [selectedContractForDecision, setSelectedContractForDecision] = useState(null);
     const decisionForm = useForm({
@@ -521,15 +523,17 @@ export default function ContractIndex({ contracts, filters, metrics, dropdowns }
                 const c = row.original;
                 return (
                     <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
-                        <button
-                            type="button"
-                            onClick={() => handleOpenDecision(c)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 transition shrink-0"
-                            title="Evaluasi Kenaikan Gaji Karyawan"
-                        >
-                            <TrendingUp className="h-3 w-3" />
-                            <span>Evaluasi Gaji</span>
-                        </button>
+                        {canManageSalary && (
+                            <button
+                                type="button"
+                                onClick={() => handleOpenDecision(c)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium bg-emerald-50 hover:bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 transition shrink-0"
+                                title="Evaluasi Kenaikan Gaji Karyawan"
+                            >
+                                <TrendingUp className="h-3 w-3" />
+                                <span>Evaluasi Gaji</span>
+                            </button>
+                        )}
                         {c.file_contract_url ? (
                             <button
                                 type="button"
@@ -907,12 +911,12 @@ export default function ContractIndex({ contracts, filters, metrics, dropdowns }
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div className="space-y-1">
-                                <Label className="text-xs font-medium">Nomor Kontrak Resmi *</Label>
+                                <Label className="text-xs font-medium">Nomor Kontrak Resmi{editingContract ? ' *' : ''}</Label>
                                 <Input
                                     value={form.data.contract_number}
                                     onChange={(e) => form.setData('contract_number', e.target.value)}
-                                    placeholder="e.g. 012/OWR/PKWT/IX/2026"
-                                    required
+                                    placeholder={editingContract ? '' : 'Kosongkan untuk nomor otomatis'}
+                                    required={!!editingContract}
                                     className="text-xs font-mono"
                                 />
                             </div>

@@ -7,6 +7,7 @@ import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
 import { Textarea } from '@/Components/ui/textarea';
 import { Badge } from '@/Components/ui/badge';
+import CompanyProfilesTab from '@/Components/Hcm/CompanyProfilesTab';
 import {
     Building2,
     Clock,
@@ -32,7 +33,7 @@ import {
     CheckSquare,
 } from 'lucide-react';
 
-export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_allowance = {}, payroll = {} }) {
+export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_allowance = {}, payroll = {}, companies = [] }) {
     const [activeTab, setActiveTab] = useState('profile');
     const [logoPreview, setLogoPreview] = useState(profile.logo_url || null);
     const [signaturePreview, setSignaturePreview] = useState(profile.signature_url || null);
@@ -75,8 +76,6 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
         weekday_first_half_rate: overtime.weekday_first_half_rate ?? 5000,
         weekend_hourly_rate: overtime.weekend_hourly_rate ?? 15000,
         weekend_first_half_rate: overtime.weekend_first_half_rate ?? 10000,
-        coa_code: overtime.coa_code || '5-50100',
-        coa_name: overtime.coa_name || 'Beban Upah Lembur Karyawan Pabrik',
     });
 
     // Form 3: Uang Makan & Payroll Cut-off
@@ -86,8 +85,6 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
         half_day_deduction_rate: meal_allowance.half_day_deduction_rate ?? 12500,
         max_late_tolerance: meal_allowance.max_late_tolerance ?? 3,
         max_permit_bonus_limit: meal_allowance.max_permit_bonus_limit ?? 2,
-        coa_code: meal_allowance.coa_code || '5-50200',
-        coa_name: meal_allowance.coa_name || 'Beban Uang Makan Karyawan Pabrik',
         cutoff_day: payroll.cutoff_day ?? 25,
     });
 
@@ -262,7 +259,20 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                         }`}
                     >
                         <Building2 className="h-4 w-4" />
-                        Profil Divisi & Kop Surat Resmi
+                        Profil Umum HCM
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => setActiveTab('companies')}
+                        className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition whitespace-nowrap ${
+                            activeTab === 'companies'
+                                ? 'border-red-600 text-red-600 dark:border-red-500 dark:text-red-400'
+                                : 'border-transparent text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
+                        }`}
+                    >
+                        <Stamp className="h-4 w-4" />
+                        Data Perusahaan (CV/PT)
                     </button>
 
                     <button
@@ -304,6 +314,8 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                         Distribusi Slip & Email BRI
                     </button>
                 </div>
+
+                {activeTab === 'companies' && <CompanyProfilesTab companies={companies} />}
 
                 {/* TAB 1: PROFIL DIVISI, INSTANSI, PENANDATANGAN OTOMATIS & KOP SURAT BAKU */}
                 {activeTab === 'profile' && (
@@ -1003,28 +1015,6 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                             </div>
                                         </div>
 
-                                        <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                            <div className="space-y-1.5">
-                                                <Label htmlFor="coa_code">Kode COA Akuntansi Beban Lembur *</Label>
-                                                <Input
-                                                    id="coa_code"
-                                                    value={overtimeForm.data.coa_code}
-                                                    onChange={(e) => overtimeForm.setData('coa_code', e.target.value)}
-                                                    placeholder="Contoh: 5-50100"
-                                                    required
-                                                />
-                                            </div>
-
-                                            <div className="space-y-1.5">
-                                                <Label htmlFor="coa_name">Nama Akun Akuntansi (COA)</Label>
-                                                <Input
-                                                    id="coa_name"
-                                                    value={overtimeForm.data.coa_name}
-                                                    onChange={(e) => overtimeForm.setData('coa_name', e.target.value)}
-                                                    placeholder="Contoh: Beban Upah Lembur Karyawan Pabrik"
-                                                />
-                                            </div>
-                                        </div>
                                     </CardContent>
                                 </Card>
 
@@ -1192,28 +1182,6 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                         </div>
                                     </div>
 
-                                    <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="meal_coa_code">Kode COA Akuntansi Beban Uang Makan *</Label>
-                                            <Input
-                                                id="meal_coa_code"
-                                                value={mealForm.data.coa_code}
-                                                onChange={(e) => mealForm.setData('coa_code', e.target.value)}
-                                                placeholder="Contoh: 5-50200"
-                                                required
-                                            />
-                                        </div>
-
-                                        <div className="space-y-1.5">
-                                            <Label htmlFor="meal_coa_name">Nama Akun Akuntansi (COA)</Label>
-                                            <Input
-                                                id="meal_coa_name"
-                                                value={mealForm.data.coa_name}
-                                                onChange={(e) => mealForm.setData('coa_name', e.target.value)}
-                                                placeholder="Contoh: Beban Uang Makan Karyawan Pabrik"
-                                            />
-                                        </div>
-                                    </div>
                                 </CardContent>
                             </Card>
 

@@ -67,7 +67,7 @@ class AuditController extends Controller
                 'q' => $request->string('q')->toString(),
             ],
             'modules' => ['auth', 'user', 'brand', 'order', 'production', 'invoice', 'refund', 'master_data', 'target', 'report', 'settings', 'hcm'],
-            'activities' => ['create', 'update', 'delete', 'publish', 'complete', 'login', 'logout', 'export', 'toggle', 'unlock', 'relock', 'bypass_dp', 'cancel-validation', 'sign-off', 'approve', 'reject', 'generate'],
+            'activities' => ['create', 'update', 'delete', 'publish', 'complete', 'login', 'logout', 'export', 'import', 'toggle', 'unlock', 'relock', 'bypass_dp', 'cancel-validation', 'sign-off', 'approve', 'reject', 'generate'],
         ]);
     }
 }

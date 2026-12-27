@@ -63,10 +63,7 @@ class HcmJobApplicant extends Model
         'is_blacklisted' => 'boolean',
     ];
 
-    protected $appends = [
-        'photo_path',
-        'photo_base64',
-    ];
+    // photo_path & photo_base64 sengaja tidak di-append: isi foto & path server tidak boleh ikut ke JSON.
 
     /**
      * Dapatkan path fisik file foto di storage disk.

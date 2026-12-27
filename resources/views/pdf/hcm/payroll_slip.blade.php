@@ -4,34 +4,14 @@
     <meta charset="UTF-8">
     <title>Slip Gaji – {{ $payroll->period_code }} – {{ $employee?->name ?? 'Karyawan' }}</title>
     <style>
-        @font-face {
-            font-family: 'Inter';
-            font-weight: 400;
-            src: url('{{ public_path("fonts/Inter-Regular.ttf") }}') format('truetype');
-        }
-        @font-face {
-            font-family: 'Inter';
-            font-weight: 700;
-            src: url('{{ public_path("fonts/Inter-Bold.ttf") }}') format('truetype');
-        }
-
-        @page {
-            size: A4 portrait;
-            margin: 22px 28px 20px 28px;
-        }
-
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
+    @include('pdf.hcm.partials.base', ['profile' => $profile, 'orientation' => 'portrait'])
 
         body {
             font-family: 'Inter', Arial, sans-serif;
             font-size: 8.5pt;
             color: #1e293b;
             background: #ffffff;
-            line-height: 1.4;
+            line-height: 1.2;
             width: 100%;
             position: relative;
         }
@@ -75,7 +55,7 @@
             border-collapse: collapse;
             background: #f8fafc;
             border: 1px solid #e2e8f0;
-            border-top: 3px solid #a8001c;
+            border-top: 3px solid {{ $profile['theme_color'] }};
             border-radius: 6px;
             margin-bottom: 12px;
             position: relative;
@@ -188,7 +168,7 @@
         .take-home-card {
             width: 100%;
             border-collapse: collapse;
-            background: #0f172a;
+            background: {{ $profile['theme_color'] }};
             color: #ffffff;
             border-radius: 6px;
             margin-bottom: 14px;
@@ -204,14 +184,14 @@
             font-size: 8pt;
             text-transform: uppercase;
             letter-spacing: 0.8px;
-            color: #94a3b8;
+            color: #ffffff;
             font-weight: 700;
         }
         .th-amount {
             font-size: 15pt;
             font-weight: 800;
             font-family: 'Inter', monospace;
-            color: #38bdf8;
+            color: #ffffff;
             letter-spacing: 0.5px;
             text-align: right;
         }
@@ -330,6 +310,7 @@
     </style>
 </head>
 <body>
+@include('pdf.hcm.partials.footer', ['profile' => $profile])
 
 {{-- WATERMARK STATUS --}}
 @if($item->is_paid || $payroll->status === 'PAID_COMPLETED')
@@ -540,7 +521,6 @@
 </table>
 
 {{-- 7. FOOTER DOKUMEN RESMI --}}
-@include('pdf.hcm.partials.footer', ['profile' => $profile])
 
 </body>
 </html>

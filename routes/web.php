@@ -57,6 +57,7 @@ Route::middleware('throttle:60,1')->group(function () {
     Route::get('/hcm/payroll/slip/{token}', [\App\Http\Controllers\Hcm\HcmPdfController::class, 'verifySlipToken'])->name('hcm.payroll.verify-slip');
     Route::get('/hcm/meal-allowance/slip/{uuid}', [\App\Http\Controllers\Hcm\HcmPdfController::class, 'verifyMealSlip'])->name('hcm.meal-allowance.verify-slip');
     Route::get('/hcm/overtime/slip/{batch}/{employee}', [\App\Http\Controllers\Hcm\HcmPdfController::class, 'verifyOvertimeSlip'])->name('hcm.overtime.verify-slip');
+    Route::get('/hcm/letters/verify/{uuid}', [\App\Http\Controllers\Hcm\HcmIssuedLetterController::class, 'verify'])->whereUuid('uuid')->middleware('throttle:60,1')->name('hcm.letters.verify');
 });
 
 // Webhook Sidobe — public endpoint, no auth, CSRF excluded via VerifyCsrfToken
@@ -278,6 +279,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::prefix('employees')->name('employees.')->group(function () {
             Route::get('/', [\App\Http\Controllers\Hcm\HcmEmployeeController::class, 'index'])->name('index');
             Route::post('/', [\App\Http\Controllers\Hcm\HcmEmployeeController::class, 'store'])->name('store');
+            Route::get('/import-template', [\App\Http\Controllers\Hcm\HcmEmployeeController::class, 'downloadImportTemplate'])->name('import-template');
+            Route::get('/import-data', [\App\Http\Controllers\Hcm\HcmEmployeeController::class, 'downloadImportData'])->name('import-data');
+            Route::post('/import', [\App\Http\Controllers\Hcm\HcmEmployeeController::class, 'import'])->name('import');
             Route::get('/{employee}', [\App\Http\Controllers\Hcm\HcmEmployeeController::class, 'show'])->name('show');
             Route::put('/{employee}', [\App\Http\Controllers\Hcm\HcmEmployeeController::class, 'update'])->name('update');
             Route::post('/{employee}/toggle', [\App\Http\Controllers\Hcm\HcmEmployeeController::class, 'toggle'])->name('toggle');
@@ -290,7 +294,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('/{employee}/photo', [\App\Http\Controllers\Hcm\HcmEmployeeController::class, 'updatePhoto'])->name('photo.update');
             // PDF
             Route::get('/{employee}/pdf/dossier', [\App\Http\Controllers\Hcm\HcmPdfController::class, 'employeeDossier'])->name('pdf.dossier');
-            Route::get('/{employee}/pdf/paklaring', [\App\Http\Controllers\Hcm\HcmPdfController::class, 'paklaring'])->name('pdf.paklaring');
         });
 
         // Kontrak & PKWT (Modul Khusus)
@@ -460,6 +463,24 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::delete('/{letter}', [\App\Http\Controllers\Hcm\HcmLetterController::class, 'destroy'])->name('destroy');
         });
 
+        // Surat Karyawan: penerbitan dari template, nomor otomatis, tercatat di Buku Agenda
+        Route::prefix('issued-letters')->name('issued-letters.')->controller(\App\Http\Controllers\Hcm\HcmIssuedLetterController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::post('/', 'store')->name('store');
+            Route::post('/preview', 'preview')->name('preview');
+            Route::get('/options/{employee}', 'options')->name('options');
+            Route::get('/{letter}/pdf', 'pdf')->name('pdf');
+            Route::post('/{letter}/void', 'void')->name('void');
+        });
+        Route::prefix('letter-templates')->name('letter-templates.')->controller(\App\Http\Controllers\Hcm\HcmLetterTemplateController::class)->group(function () {
+            Route::post('/', 'store')->name('store');
+            Route::put('/numbering', 'updateNumbering')->name('numbering');
+            Route::put('/{template}', 'update')->name('update');
+            Route::put('/{template}/counter', 'updateCounter')->name('counter');
+            Route::post('/{template}/reset', 'reset')->name('reset');
+            Route::delete('/{template}', 'destroy')->name('destroy');
+        });
+
         // Modul Dokumen Internal & SOP (Modul Khusus Terpisah)
         Route::prefix('documents')->name('documents.')->group(function () {
             Route::get('/', [\App\Http\Controllers\Hcm\HcmDocumentController::class, 'index'])->name('index');
@@ -480,6 +501,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::prefix('settings')->name('settings.')->group(function () {
             Route::get('/', [\App\Http\Controllers\Hcm\HcmSettingController::class, 'index'])->name('index');
             Route::post('/profile', [\App\Http\Controllers\Hcm\HcmSettingController::class, 'updateProfile'])->name('profile.update');
+            Route::post('/companies/{option}', [\App\Http\Controllers\Hcm\HcmCompanyProfileController::class, 'update'])->name('companies.update');
             Route::post('/overtime', [\App\Http\Controllers\Hcm\HcmSettingController::class, 'updateOvertime'])->name('overtime.update');
             Route::post('/meal-allowance', [\App\Http\Controllers\Hcm\HcmSettingController::class, 'updateMealAllowance'])->name('meal-allowance.update');
             Route::post('/payroll', [\App\Http\Controllers\Hcm\HcmSettingController::class, 'updatePayroll'])->name('payroll.update');

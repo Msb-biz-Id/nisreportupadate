@@ -66,14 +66,13 @@ class HcmOvertimeSummarySheet implements FromArray, WithTitle, ShouldAutoSize, W
         ];
         $out[] = [3, 'Tanggal Pencairan / Bayar', $this->batch->payout_date?->format('d/m/Y') ?: '-', 'Payroll'];
         $out[] = [4, 'Departemen / Unit Kerja', $this->batch->department ?: 'Semua Departemen', 'Lingkup'];
-        $out[] = [5, 'Kode COA Akuntansi', $this->batch->coa_code ?: '5-50100 (Beban Lembur)', 'Buku Besar'];
-        $out[] = [6, 'Metode Pembayaran', $this->batch->payment_method ?: 'Transfer Payroll', 'Kas / Bank'];
-        $out[] = [7, 'Status Voucher', $this->batch->status ?: 'APPROVED_BY_HCM', 'Otorisasi'];
-        $out[] = [8, 'Total Karyawan Lembur', $totalEmployees, 'Orang'];
-        $out[] = [9, 'Total Jam Lembur Disetujui', $totalHours, 'Jam Kerja'];
-        $out[] = [10, 'Rata-rata Durasi Lembur per Orang', $avgHours, 'Jam / Orang'];
-        $out[] = [11, 'Total Beban Biaya Lembur', 'Rp ' . number_format($totalAmount, 0, ',', '.'), 'Rupiah Bersih'];
-        $out[] = [12, 'Rata-rata Upah Lembur per Orang', 'Rp ' . number_format($avgPay, 0, ',', '.'), 'Rupiah / Orang'];
+        $out[] = [5, 'Metode Pembayaran', $this->batch->payment_method ?: 'Transfer Payroll', 'Kas / Bank'];
+        $out[] = [6, 'Status Voucher', $this->batch->status ?: 'APPROVED_BY_HCM', 'Otorisasi'];
+        $out[] = [7, 'Total Karyawan Lembur', $totalEmployees, 'Orang'];
+        $out[] = [8, 'Total Jam Lembur Disetujui', $totalHours, 'Jam Kerja'];
+        $out[] = [9, 'Rata-rata Durasi Lembur per Orang', $avgHours, 'Jam / Orang'];
+        $out[] = [10, 'Total Beban Biaya Lembur', 'Rp ' . number_format($totalAmount, 0, ',', '.'), 'Rupiah Bersih'];
+        $out[] = [11, 'Rata-rata Upah Lembur per Orang', 'Rp ' . number_format($avgPay, 0, ',', '.'), 'Rupiah / Orang'];
         $this->metaEndRow = count($out);
         $out[] = [''];
 

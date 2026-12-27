@@ -1,9 +1,12 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { formatDate } from '@/lib/utils';
 import { compressImageForUpload } from '@/lib/imageCompression';
+import { useCan } from '@/lib/permissions';
 import { useState, useMemo } from 'react';
 import {
     ArrowLeft,
+    ChevronDown,
+    FileSignature,
     User,
     FileText,
     DollarSign,
@@ -45,6 +48,9 @@ import {
 import AppLayout from '@/Layouts/AppLayout';
 import UniversalDocumentViewer from '@/Components/Hcm/UniversalDocumentViewer';
 import OffboardEmployeeDialog from '@/Components/Hcm/OffboardEmployeeDialog';
+import IssueLetterDialog from '@/Components/Hcm/IssueLetterDialog';
+import IssuedLetterTable from '@/Components/Hcm/IssuedLetterTable';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/Components/ui/dropdown-menu';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
@@ -89,12 +95,18 @@ export default function EmployeeShow({
     availableYears = [],
 }) {
     const [activeTab, setActiveTab] = useState('biodata');
+    const canViewSalary = useCan('hcm.view-compensation', 'hcm.manage-compensation');
+    const canManageSalary = useCan('hcm.manage-compensation');
 
     // State Modals
     const [isContractModalOpen, setIsContractModalOpen] = useState(false);
     const [isCompensationModalOpen, setIsCompensationModalOpen] = useState(false);
     const [isOffboardModalOpen, setIsOffboardModalOpen] = useState(false);
     const [pdfPreview, setPdfPreview] = useState(null);
+    const [isLetterModalOpen, setIsLetterModalOpen] = useState(false);
+    const dossierUrl = route('hcm.employees.pdf.dossier', employee.employee_code || employee.id);
+    const openDossier = () =>
+        setPdfPreview({ url: `${dossierUrl}?action=stream`, name: `${isIntern ? 'Buku Riwayat Magang' : 'Buku Riwayat Karyawan'} - ${employee.name}` });
     const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
     const [photoUploadError, setPhotoUploadError] = useState('');
 
@@ -465,21 +477,23 @@ export default function EmployeeShow({
 
     const tabs = isIntern
         ? [
-              { id: 'biodata', label: '1. Biodata Siswa', icon: User },
-              { id: 'school', label: '2. Sekolah & Kemitraan PKL', icon: GraduationCap },
-              { id: 'attendance', label: '3. Rekap Kehadiran PKL', icon: CalendarCheck },
-              { id: 'rewards', label: '4. Reward & Apresiasi', icon: Award, count: employee.rewards?.length || 0 },
-              { id: 'offboarding', label: '5. Transisi & Status', icon: LogOut },
+              { id: 'biodata', label: 'Biodata Siswa', icon: User },
+              { id: 'school', label: 'Sekolah & Kemitraan PKL', icon: GraduationCap },
+              { id: 'attendance', label: 'Rekap Kehadiran PKL', icon: CalendarCheck },
+              { id: 'rewards', label: 'Reward & Apresiasi', icon: Award, count: employee.rewards?.length || 0 },
+              { id: 'offboarding', label: 'Transisi & Status', icon: LogOut },
           ]
         : [
-              { id: 'biodata', label: '1. Biodata & Identitas', icon: User },
-              { id: 'contracts', label: '2. Kontrak & Legal PKWT', icon: FileText, count: employee.contracts?.length || 0 },
-              { id: 'compensation', label: '3. Kompensasi & Gaji', icon: DollarSign },
-              { id: 'attendance', label: '4. Rekap Absensi', icon: CalendarCheck },
-              { id: 'overtime', label: '5. Lembur Mingguan', icon: Clock, count: employee.overtimes?.length || 0 },
-              { id: 'rewards', label: '6. Reward & Apresiasi', icon: Award, count: employee.rewards?.length || 0 },
-              { id: 'offboarding', label: '7. Transisi & Status', icon: LogOut },
-          ];
+              { id: 'biodata', label: 'Biodata & Identitas', icon: User },
+              { id: 'contracts', label: 'Kontrak & Legal PKWT', icon: FileText, count: employee.contracts?.length || 0 },
+              { id: 'letters', label: 'Surat', icon: FileSignature, count: employee.issued_letters?.length || 0 },
+              { id: 'compensation', label: 'Kompensasi & Gaji', icon: DollarSign },
+              { id: 'attendance', label: 'Rekap Absensi', icon: CalendarCheck },
+              { id: 'overtime', label: 'Lembur Mingguan', icon: Clock, count: employee.overtimes?.length || 0 },
+              { id: 'rewards', label: 'Reward & Apresiasi', icon: Award, count: employee.rewards?.length || 0 },
+              { id: 'offboarding', label: 'Transisi & Status', icon: LogOut },
+          ]
+              .filter((tab) => canViewSalary || tab.id !== 'compensation');
 
     return (
         <AppLayout
@@ -506,24 +520,6 @@ export default function EmployeeShow({
                             {employee.employee_code}
                         </Badge>
                     </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                        <Button
-                            type="button"
-                            onClick={() =>
-                                setPdfPreview({
-                                    url: route('hcm.employees.pdf.dossier', employee.employee_code || employee.id) + '?action=stream',
-                                    name: `${isIntern ? 'Buku Riwayat Magang' : 'Buku Riwayat Karyawan'} - ${employee.name}`,
-                                })
-                            }
-                            size="sm"
-                            variant="outline"
-                            className="h-8 text-xs gap-1.5 border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50"
-                        >
-                            <Eye className="h-3.5 w-3.5 text-indigo-600" />
-                            <span className="hidden sm:inline">Buku Riwayat (PDF)</span>
-                        </Button>
-                    </div>
                 </div>
             }
         >
@@ -531,7 +527,7 @@ export default function EmployeeShow({
 
             <div className="space-y-6">
                 {/* Profile Canvas Banner */}
-                <div className="flex flex-col gap-4 p-4 rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-col gap-4 p-4 rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-xs lg:flex-row lg:items-center lg:justify-between">
                     <div className="flex items-center gap-3.5 min-w-0">
                         {employee.photo_url ? (
                             <img
@@ -579,95 +575,39 @@ export default function EmployeeShow({
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <Button
-                            type="button"
-                            onClick={() =>
-                                setPdfPreview({
-                                    url: route('hcm.employees.pdf.dossier', employee.employee_code || employee.id) + '?action=stream',
-                                    name: `${isIntern ? 'Buku Riwayat Magang' : 'Buku Riwayat Karyawan'} - ${employee.name}`,
-                                })
-                            }
-                            size="sm"
-                            variant="outline"
-                            className="text-xs gap-1.5 border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 shadow-xs"
-                        >
-                            <Eye className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                            <span>Lihat Buku Riwayat</span>
-                        </Button>
-
-                        <a
-                            href={route('hcm.employees.pdf.dossier', employee.employee_code || employee.id)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-700 shadow-xs transition"
-                        >
-                            <Printer className="h-3.5 w-3.5 text-zinc-600 dark:text-zinc-400" />
-                            <span>Unduh PDF</span>
-                        </a>
-
+                    <div className="flex flex-wrap items-center gap-2 lg:shrink-0">
                         {!isIntern && (
-                            <>
-                                <Button
-                                    type="button"
-                                    onClick={() =>
-                                        setPdfPreview({
-                                            url: route('hcm.employees.pdf.paklaring', employee.employee_code || employee.id) + '?action=stream',
-                                            name: `Surat Pengalaman Kerja - ${employee.name}`,
-                                        })
-                                    }
-                                    size="sm"
-                                    variant="outline"
-                                    className="text-xs gap-1.5 border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/50 shadow-xs"
-                                >
-                                    <FileText className="h-3.5 w-3.5 text-amber-600" />
-                                    <span>Surat Pengalaman Kerja</span>
-                                </Button>
-
-                                <Button
-                                    onClick={() => setIsContractModalOpen(true)}
-                                    size="sm"
-                                    variant="outline"
-                                    className="text-xs gap-1.5 border-zinc-200 dark:border-zinc-700 shadow-xs"
-                                >
-                                    <FileCheck className="h-3.5 w-3.5 text-indigo-600" />
-                                    <span>Perpanjang Kontrak</span>
-                                </Button>
-
-                                <Button
-                                    onClick={() => setIsCompensationModalOpen(true)}
-                                    size="sm"
-                                    className="text-xs gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs"
-                                >
-                                    <TrendingUp className="h-3.5 w-3.5" />
-                                    <span>Kenaikan Gaji</span>
-                                </Button>
-                            </>
-                        )}
-
-                        {employee.is_active ? (
-                            <Button
-                                type="button"
-                                onClick={() => setIsOffboardModalOpen(true)}
-                                size="sm"
-                                variant="outline"
-                                className="text-xs gap-1.5 border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 shadow-xs"
-                            >
-                                <LogOut className="h-3.5 w-3.5" />
-                                <span>Proses Keluar</span>
-                            </Button>
-                        ) : (
-                            <Button
-                                type="button"
-                                onClick={handleReactivate}
-                                size="sm"
-                                variant="outline"
-                                className="text-xs gap-1.5 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 shadow-xs"
-                            >
-                                <CheckCircle2 className="h-3.5 w-3.5" />
-                                <span>Aktifkan Kembali</span>
+                            <Button type="button" size="sm" onClick={() => setIsLetterModalOpen(true)} className="bg-indigo-600 hover:bg-indigo-700 text-white">
+                                <FileSignature className="h-4 w-4 mr-1.5" /> Buat Surat
                             </Button>
                         )}
+                        <Button type="button" size="sm" variant="outline" onClick={openDossier}>
+                            <Eye className="h-4 w-4 mr-1.5" /> Buku Riwayat
+                        </Button>
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button type="button" size="sm" variant="outline">
+                                    Lainnya <ChevronDown className="h-4 w-4 ml-1.5" />
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                                <DropdownMenuItem asChild>
+                                    <a href={dossierUrl} target="_blank" rel="noreferrer"><Printer className="h-4 w-4 mr-2" /> Unduh Buku Riwayat</a>
+                                </DropdownMenuItem>
+                                {!isIntern && (
+                                    <DropdownMenuItem onSelect={() => setIsContractModalOpen(true)}><FileCheck className="h-4 w-4 mr-2" /> Perpanjang Kontrak</DropdownMenuItem>
+                                )}
+                                {!isIntern && canManageSalary && (
+                                    <DropdownMenuItem onSelect={() => setIsCompensationModalOpen(true)}><TrendingUp className="h-4 w-4 mr-2" /> Kenaikan Gaji</DropdownMenuItem>
+                                )}
+                                <DropdownMenuSeparator />
+                                {employee.is_active ? (
+                                    <DropdownMenuItem className="text-rose-600 focus:text-rose-700" onSelect={() => setIsOffboardModalOpen(true)}><LogOut className="h-4 w-4 mr-2" /> Proses Keluar</DropdownMenuItem>
+                                ) : (
+                                    <DropdownMenuItem onSelect={handleReactivate}><CheckCircle2 className="h-4 w-4 mr-2" /> Aktifkan Kembali</DropdownMenuItem>
+                                )}
+                            </DropdownMenuContent>
+                        </DropdownMenu>
                     </div>
                 </div>
 
@@ -702,7 +642,7 @@ export default function EmployeeShow({
                 {activeTab === 'biodata' && (
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                         {/* Ringkasan Profil Card */}
-                        <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-sm md:col-span-1">
+                        <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-sm md:col-span-1 self-start">
                             <CardHeader className="text-center pb-2">
                                 <div className="relative mx-auto w-28">
                                     <div className="w-28 h-36 mx-auto rounded-lg overflow-hidden border-2 border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 shadow-sm flex items-center justify-center">
@@ -784,163 +724,59 @@ export default function EmployeeShow({
                                         </p>
                                     )}
                                 </div>
-                                <CardTitle className="text-base font-bold mt-2 text-zinc-900 dark:text-zinc-100">
-                                    {employee.name}
-                                </CardTitle>
-                                <CardDescription className="text-xs">
-                                    {employee.nickname ? `Panggilan: "${employee.nickname}"` : '-'}
+                                <CardTitle className="text-base font-semibold mt-2 text-zinc-900 dark:text-zinc-100">{employee.name}</CardTitle>
+                                <CardDescription className="text-sm">
+                                    {employee.nickname ? `Panggilan ${employee.nickname}` : employee.employee_code}
                                 </CardDescription>
                             </CardHeader>
-                            <CardContent className="space-y-3 pt-2 text-xs">
-                                <div className="flex justify-between py-1.5 border-b border-zinc-100 dark:border-zinc-800">
-                                    <span className="text-zinc-400">ID Karyawan</span>
-                                    <span className="font-mono font-semibold">{employee.employee_code}</span>
-                                </div>
-                                <div className="flex justify-between py-1.5 border-b border-zinc-100 dark:border-zinc-800">
-                                    <span className="text-zinc-400">Departemen</span>
-                                    <span className="font-medium">{employee.department}</span>
-                                </div>
-                                <div className="flex justify-between py-1.5 border-b border-zinc-100 dark:border-zinc-800">
-                                    <span className="text-zinc-400">Divisi</span>
-                                    <span className="font-medium">{employee.division || '-'}</span>
-                                </div>
-                                <div className="flex justify-between py-1.5 border-b border-zinc-100 dark:border-zinc-800">
-                                    <span className="text-zinc-400">Masa Kerja (Tenure)</span>
-                                    <div className="text-right">
-                                        <Badge className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-300 text-[10px]">
-                                            {employee.tenure_bucket || `${employee.tenure_months || 0} bln`}
-                                        </Badge>
-                                        <span className="block text-[10px] text-zinc-400 mt-0.5">{employee.tenure_months || 0} bulan</span>
-                                    </div>
-                                </div>
-                                <div className="flex justify-between py-1.5 border-b border-zinc-100 dark:border-zinc-800">
-                                    <span className="text-zinc-400">Tgl Bergabung Terkini</span>
-                                    <span className="font-medium">{employee.join_date ? new Date(employee.join_date).toLocaleDateString('id-ID', { dateStyle: 'medium' }) : '-'}</span>
-                                </div>
-                                {employee.original_join_date && employee.original_join_date !== employee.join_date && (
-                                    <div className="flex justify-between py-1.5 border-b border-zinc-100 dark:border-zinc-800">
-                                        <span className="text-zinc-400">Anchor Masa Kerja</span>
-                                        <span className="font-medium text-indigo-600 dark:text-indigo-400">{new Date(employee.original_join_date).toLocaleDateString('id-ID', { dateStyle: 'medium' })}</span>
-                                    </div>
-                                )}
-                                <div className="flex justify-between py-1.5 border-b border-zinc-100 dark:border-zinc-800">
-                                    <span className="text-zinc-400">Level / Jenjang</span>
-                                    <Badge variant="outline" className="text-[11px]">{employee.job_level}</Badge>
-                                </div>
-                                <div className="flex justify-between py-1.5 border-b border-zinc-100 dark:border-zinc-800">
-                                    <span className="text-zinc-400">Status Legal</span>
-                                    <span className="font-medium">{employee.employment_status}</span>
-                                </div>
-                                <div className="flex justify-between py-1.5">
-                                    <span className="text-zinc-400">Badan Usaha</span>
-                                    <span className="font-medium">{employee.legal_entity || 'NISGroup'}</span>
-                                </div>
-                            </CardContent>
                         </Card>
 
-                        {/* Rincian Detail Dokumen Legal & Rekening */}
                         <div className="md:col-span-2 space-y-6">
-                            <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-sm">
-                                <CardHeader className="pb-3">
-                                    <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                                        <Shield className="h-4 w-4 text-indigo-600" />
-                                        Data Identitas Kependudukan & Kontak
-                                    </CardTitle>
-                                </CardHeader>
-                                <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                                    <div>
-                                        <span className="text-zinc-400 block mb-0.5">Nomor KTP (NIK 16 Digit)</span>
-                                        <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100 text-sm">
-                                            {employee.nik_ktp}
-                                        </span>
-                                    </div>
-                                    <div>
-                                        <span className="text-zinc-400 block mb-0.5">No. HP / WhatsApp</span>
-                                        <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100 text-sm">
-                                            {employee.phone_number}
-                                        </span>
-                                    </div>
-                                    <div>
-                                        <span className="text-zinc-400 block mb-0.5">Email Pribadi</span>
-                                        <span className="text-zinc-800 dark:text-zinc-200 break-all">
-                                            {employee.email || '-'}
-                                        </span>
-                                    </div>
-                                    <div>
-                                        <span className="text-zinc-400 block mb-0.5">Tempat & Tanggal Lahir</span>
-                                        <span className="text-zinc-800 dark:text-zinc-200">
-                                            {employee.birth_place || '-'}, {employee.birth_date ? new Date(employee.birth_date).toLocaleDateString('id-ID', { dateStyle: 'long' }) : '-'}
-                                        </span>
-                                    </div>
-                                    <div>
-                                        <span className="text-zinc-400 block mb-0.5">Jenis Kelamin & Agama</span>
-                                        <span className="text-zinc-800 dark:text-zinc-200">
-                                            {employee.gender} - {employee.religion}
-                                        </span>
-                                    </div>
-                                    <div>
-                                        <span className="text-zinc-400 block mb-0.5">Pendidikan Terakhir</span>
-                                        <span className="text-zinc-800 dark:text-zinc-200">{employee.education}</span>
-                                    </div>
-                                    <div>
-                                        <span className="text-zinc-400 block mb-0.5">Status Pernikahan</span>
-                                        <span className="text-zinc-800 dark:text-zinc-200">{employee.marital_status}</span>
-                                    </div>
-                                    <div>
-                                        <span className="text-zinc-400 block mb-0.5">Hari Libur Mingguan</span>
-                                        <span className="text-zinc-800 dark:text-zinc-200">{({Sunday:'Minggu',Monday:'Senin',Tuesday:'Selasa',Wednesday:'Rabu',Thursday:'Kamis',Friday:'Jumat',Saturday:'Sabtu'})[employee.weekly_off_day] || 'Minggu'}</span>
-                                    </div>
-                                    <div className="sm:col-span-2">
-                                        <span className="text-zinc-400 block mb-0.5">Alamat Domisili</span>
-                                        <span className="text-zinc-800 dark:text-zinc-200">
-                                            {employee.address || '-'}
-                                            {employee.rt || employee.rw
-                                                ? `, RT ${employee.rt || '-'} / RW ${employee.rw || '-'}`
-                                                : ''}
-                                            {employee.desa_nama ? `, ${employee.desa_nama}` : ''}
-                                            {employee.kecamatan_nama ? `, Kec. ${employee.kecamatan_nama}` : ''}
-                                            {employee.kabupaten_nama ? `, ${employee.kabupaten_nama}` : ''}
-                                            {employee.provinsi_nama ? `, ${employee.provinsi_nama}` : ''}
-                                            {employee.kodepos ? ` — ${employee.kodepos}` : ''}
-                                        </span>
-                                    </div>
-                                </CardContent>
-                            </Card>
-
-                            <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-sm">
-                                <CardHeader className="pb-3">
-                                    <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                                        <CreditCard className="h-4 w-4 text-indigo-600" />
-                                        Rekening Payroll, Jaminan Sosial & Seragam
-                                    </CardTitle>
-                                </CardHeader>
-                                <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                                    <div>
-                                        <span className="text-zinc-400 block mb-0.5">Rekening Payroll ({employee.bank_name})</span>
-                                        <span className="font-mono font-semibold text-zinc-900 dark:text-zinc-100 text-sm">
-                                            {employee.bank_account_no || 'Belum Diisi'}
-                                        </span>
-                                    </div>
-                                    <div>
-                                        <span className="text-zinc-400 block mb-0.5">Ukuran Baju Seragam</span>
-                                        <Badge className="bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-bold px-2 py-0.5">
-                                            {employee.shirt_size}
-                                        </Badge>
-                                    </div>
-                                    <div>
-                                        <span className="text-zinc-400 block mb-0.5">BPJS Kesehatan</span>
-                                        <span className="font-mono text-zinc-800 dark:text-zinc-200">
-                                            {employee.bpjs_kesehatan_no || 'Tidak Terdaftar'}
-                                        </span>
-                                    </div>
-                                    <div>
-                                        <span className="text-zinc-400 block mb-0.5">BPJS Ketenagakerjaan (TK)</span>
-                                        <span className="font-mono text-zinc-800 dark:text-zinc-200">
-                                            {employee.bpjs_ketenagakerjaan_no || 'Tidak Terdaftar'}
-                                        </span>
-                                    </div>
-                                </CardContent>
-                            </Card>
+                            <InfoCard
+                                title="Data Pribadi"
+                                icon={User}
+                                items={[
+                                    ['No. KTP / NIK', employee.nik_ktp],
+                                    ['Jenis Kelamin', employee.gender],
+                                    ['Tempat, Tgl Lahir', [employee.birth_place, employee.birth_date && formatDate(employee.birth_date, { month: 'long' })].filter(Boolean).join(', ')],
+                                    ['Status Pernikahan', employee.marital_status],
+                                    ['Agama', employee.religion],
+                                    ['Pendidikan', employee.education],
+                                    ['No. Telepon', employee.phone_number],
+                                    ['Email', employee.email],
+                                    ['Ukuran Seragam', employee.shirt_size],
+                                    ['Alamat Domisili', employee.full_address, true],
+                                ]}
+                            />
+                            <InfoCard
+                                title="Status Kepegawaian"
+                                icon={Briefcase}
+                                items={[
+                                    ['ID Karyawan', employee.employee_code],
+                                    ['Badan Usaha', employee.legal_entity],
+                                    ['Departemen', employee.department],
+                                    ['Divisi', employee.division],
+                                    ['Jabatan', employee.position],
+                                    ['Job Level', employee.job_level],
+                                    ['Status Ketenagakerjaan', employee.employment_status],
+                                    ['Tanggal Masuk', formatDate(employee.original_join_date || employee.join_date, { month: 'long' })],
+                                    ...(employee.original_join_date && employee.join_date && employee.original_join_date !== employee.join_date
+                                        ? [['Tanggal Masuk Terakhir', formatDate(employee.join_date, { month: 'long' })]]
+                                        : []),
+                                    ['Masa Kerja', employee.tenure_text],
+                                    ['Hari Libur Mingguan', WEEKLY_OFF[employee.weekly_off_day] || 'Minggu'],
+                                ]}
+                            />
+                            <InfoCard
+                                title="Rekening & Jaminan Sosial"
+                                icon={CreditCard}
+                                items={[
+                                    ['Bank', employee.bank_name],
+                                    ['No. Rekening', employee.bank_account_no],
+                                    ['BPJS Kesehatan', employee.bpjs_kesehatan_no],
+                                    ['BPJS Ketenagakerjaan', employee.bpjs_ketenagakerjaan_no],
+                                ]}
+                            />
 
                             {/* Institusi Magang (Muncul jika ada) */}
                             {employee.intern && (
@@ -1188,7 +1024,19 @@ export default function EmployeeShow({
                 )}
 
                 {/* TAB 3: Rekam Kompensasi & Gaji */}
-                {activeTab === 'compensation' && (
+                {activeTab === 'letters' && (
+                    <div className="space-y-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <p className="text-sm text-zinc-600 dark:text-zinc-400">Semua surat resmi yang pernah diterbitkan untuk {employee.name}.</p>
+                            <Button type="button" size="sm" onClick={() => setIsLetterModalOpen(true)} className="bg-indigo-600 hover:bg-indigo-700 text-white">
+                                <Plus className="h-4 w-4 mr-1.5" /> Buat Surat
+                            </Button>
+                        </div>
+                        <IssuedLetterTable letters={employee.issued_letters || []} empty="Belum ada surat untuk karyawan ini." />
+                    </div>
+                )}
+
+                {activeTab === 'compensation' && canViewSalary && (
                     <div className="space-y-6">
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                             <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-sm p-4">
@@ -1222,14 +1070,16 @@ export default function EmployeeShow({
                             <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                                 Rekam Jejak Histori Kenaikan Honor / Gaji
                             </h3>
-                            <Button
-                                onClick={() => setIsCompensationModalOpen(true)}
-                                size="sm"
-                                className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs gap-1.5"
-                            >
-                                <Plus className="h-3.5 w-3.5" />
-                                Catat Kenaikan Gaji
-                            </Button>
+                            {canManageSalary && (
+                                <Button
+                                    onClick={() => setIsCompensationModalOpen(true)}
+                                    size="sm"
+                                    className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs gap-1.5"
+                                >
+                                    <Plus className="h-3.5 w-3.5" />
+                                    Catat Kenaikan Gaji
+                                </Button>
+                            )}
                         </div>
 
                         <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-sm overflow-hidden">
@@ -2467,6 +2317,13 @@ export default function EmployeeShow({
                 )}
             </div>
 
+            <IssueLetterDialog
+                isOpen={isLetterModalOpen}
+                onClose={() => setIsLetterModalOpen(false)}
+                employeeCode={employee.employee_code}
+                initialCode={employee.is_active ? null : 'SKPK'}
+            />
+
             {/* MODAL 1: Tambah Kontrak PKWT Baru */}
             <Dialog open={isContractModalOpen} onOpenChange={setIsContractModalOpen}>
                 <DialogContent className="max-w-lg">
@@ -2482,12 +2339,11 @@ export default function EmployeeShow({
 
                     <form onSubmit={handleContractSubmit} className="space-y-4 pt-2">
                         <div className="space-y-1">
-                            <Label className="text-xs font-medium">Nomor Kontrak Resmi *</Label>
+                            <Label className="text-xs font-medium">Nomor Kontrak Resmi</Label>
                             <Input
-                                required
                                 value={contractForm.data.contract_number}
                                 onChange={(e) => contractForm.setData('contract_number', e.target.value)}
-                                placeholder="004/OWR/PKWT/X/2026"
+                                placeholder="Kosongkan untuk nomor otomatis"
                             />
                             {contractForm.errors.contract_number && (
                                 <p className="text-[11px] text-rose-500">{contractForm.errors.contract_number}</p>
@@ -2881,5 +2737,31 @@ export default function EmployeeShow({
                 />
             )}
         </AppLayout>
+    );
+}
+
+const WEEKLY_OFF = { Sunday: 'Minggu', Monday: 'Senin', Tuesday: 'Selasa', Wednesday: 'Rabu', Thursday: 'Kamis', Friday: 'Jumat', Saturday: 'Sabtu' };
+
+/** Kartu data dengan urutan & label yang sama seperti PDF Buku Riwayat. */
+function InfoCard({ title, icon: Icon, items }) {
+    return (
+        <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-sm">
+            <CardHeader className="pb-3">
+                <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                    <Icon className="h-4 w-4 text-indigo-600" />
+                    {title}
+                </CardTitle>
+            </CardHeader>
+            <CardContent>
+                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-sm">
+                    {items.map(([label, value, wide]) => (
+                        <div key={label} className={wide ? 'sm:col-span-2' : ''}>
+                            <dt className="text-xs text-zinc-500">{label}</dt>
+                            <dd className="mt-0.5 break-words font-medium text-zinc-900 dark:text-zinc-100">{value || '-'}</dd>
+                        </div>
+                    ))}
+                </dl>
+            </CardContent>
+        </Card>
     );
 }

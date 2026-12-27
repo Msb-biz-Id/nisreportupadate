@@ -15,6 +15,7 @@ use App\Models\Hcm\HcmMealAllowanceBatch;
 use App\Models\Hcm\HcmOvertime;
 use App\Models\Hcm\HcmOvertimeBatch;
 use App\Models\Settings\SystemSetting;
+use App\Support\HcmAccess;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -49,7 +50,9 @@ class HcmDashboardController extends Controller
         $moduleTotals = $this->getModuleTotals($allEmployees, $activeEmployees, $today, $todayStr, $startOfMonth, $endOfMonth, $startOfYear);
         $probationAlerts = $this->getProbationAlerts($activeEmployees, $today);
         $contractAlerts = $this->getContractAlerts($today, $todayStr);
-        $salaryEvaluationAlerts = $this->getSalaryEvaluationAlerts($today);
+        $salaryEvaluationAlerts = HcmAccess::canView($request->user(), 'compensation')
+            ? $this->getSalaryEvaluationAlerts($today)
+            : collect();
         $activeLeavesToday = $this->getActiveLeavesToday($todayStr);
         [$unexcusedAbsenceAlerts, $absenceAlertActive] = $this->getUnexcusedAbsenceAlerts($activeEmployees, $todayStr);
         $overtimeReminder = $this->getOvertimeReminder($today);

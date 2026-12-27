@@ -109,9 +109,8 @@ class HcmEmployee extends Model
         'is_active' => 'boolean',
     ];
 
+    // photo_path & photo_base64 sengaja tidak di-append: isi foto & path server tidak boleh ikut ke JSON.
     protected $appends = [
-        'photo_path',
-        'photo_base64',
         'is_intern',
         'is_regular',
         'tenure_months',
@@ -319,6 +318,34 @@ class HcmEmployee extends Model
     }
 
     /**
+     * Alamat domisili lengkap sampai provinsi & kode pos.
+     */
+    public function getFullAddressAttribute(): string
+    {
+        $regions = array_map(
+            fn ($v) => $v ? mb_convert_case($v, MB_CASE_TITLE) : null,
+            [$this->desa_nama, $this->kecamatan_nama, $this->kabupaten_nama, $this->provinsi_nama]
+        );
+
+        return implode(', ', array_filter([
+            $this->address,
+            $this->rt || $this->rw ? 'RT ' . ($this->rt ?: '-') . '/RW ' . ($this->rw ?: '-') : null,
+            ...$regions,
+            $this->kodepos,
+        ]));
+    }
+
+    /**
+     * Masa kerja dalam kalimat, dihitung sampai tanggal keluar bila karyawan sudah keluar.
+     */
+    public function getTenureTextAttribute(): ?string
+    {
+        $until = ! $this->is_active && $this->offboarding?->exit_date ? $this->offboarding->exit_date : now();
+
+        return \App\Services\HcmLetterService::tenure($this->original_join_date ?: $this->join_date, $until);
+    }
+
+    /**
      * Data Peserta Magang (jika job_level / status adalah Magang).
      */
     public function intern(): HasOne
@@ -421,6 +448,14 @@ class HcmEmployee extends Model
     public function exitPermits(): HasMany
     {
         return $this->hasMany(HcmOfficeExitPermit::class, 'employee_id')->orderBy('permit_date', 'desc')->orderBy('exit_time', 'desc');
+    }
+
+    /**
+     * Surat resmi yang diterbitkan untuk karyawan ini.
+     */
+    public function issuedLetters(): HasMany
+    {
+        return $this->hasMany(HcmIssuedLetter::class, 'employee_id')->orderByDesc('letter_date')->orderByDesc('id');
     }
 
     /**

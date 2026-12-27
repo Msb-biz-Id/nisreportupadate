@@ -8,9 +8,12 @@ use App\Models\Hcm\HcmEmployee;
 use App\Models\Hcm\HcmMasterOption;
 use App\Services\ActivityLogger;
 use App\Services\HcmFileStorageService;
+use App\Services\HcmLetterNumberService;
+use App\Support\HcmAccess;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -31,7 +34,7 @@ class HcmContractController extends Controller
 
         $query = HcmContract::with([
             'employee:id,name,nickname,employee_code,department,division,legal_entity,is_active,photo_url,join_date,original_join_date',
-            'employee.compensation',
+            ...(HcmAccess::canView($request->user(), 'compensation') ? ['employee.compensation'] : []),
         ])
             ->orderByDesc('start_date');
 
@@ -151,7 +154,7 @@ class HcmContractController extends Controller
 
         $validated = $request->validate([
             'employee_id' => ['required', 'exists:hcm_employees,id'],
-            'contract_number' => ['required', 'string', 'max:100', 'unique:hcm_contracts,contract_number'],
+            'contract_number' => ['nullable', 'string', 'max:100', 'unique:hcm_contracts,contract_number'],
             'contract_sequence' => ['required', 'integer', 'min:1'],
             'employment_status' => ['required', 'string', 'max:50'],
             'position' => ['nullable', 'string', 'max:100'],
@@ -184,9 +187,9 @@ class HcmContractController extends Controller
         $startDate = Carbon::parse($validated['start_date']);
         $endDate = !empty($validated['end_date']) ? Carbon::parse($validated['end_date']) : null;
 
-        $contract = HcmContract::create([
+        $contract = DB::transaction(fn () => HcmContract::create([
             'employee_id' => $validated['employee_id'],
-            'contract_number' => $validated['contract_number'],
+            'contract_number' => $validated['contract_number'] ?? app(HcmLetterNumberService::class)->nextContractNumber($validated['legal_entity']),
             'contract_sequence' => $validated['contract_sequence'],
             'employment_status' => $validated['employment_status'],
             'position' => $validated['position'] ?? null,
@@ -202,7 +205,7 @@ class HcmContractController extends Controller
             'review_status' => $validated['review_status'],
             'file_contract_url' => $fileUrl,
             'notes' => $validated['notes'] ?? null,
-        ]);
+        ]));
 
         // Perbarui employment_status & legal_entity di master employee jika merupakan kontrak terbaru
         // PERHATIAN: original_join_date harus permanen dan TIDAK BOLEH ditimpa saat renewal kontrak!

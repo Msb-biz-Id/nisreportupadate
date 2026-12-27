@@ -4,14 +4,10 @@
     <meta charset="UTF-8">
     <title>Voucher Lembur – {{ $batch->batch_code }}</title>
     <style>
-        @font-face { font-family: 'Inter'; font-weight: 400; src: url('{{ public_path("fonts/Inter-Regular.ttf") }}') format('truetype'); }
-        @font-face { font-family: 'Inter'; font-weight: 700; src: url('{{ public_path("fonts/Inter-Bold.ttf") }}') format('truetype'); }
+    @include('pdf.hcm.partials.base', ['profile' => $profile, 'orientation' => 'portrait'])
+        body { font-family: 'Inter', Arial, sans-serif; font-size: 8.5pt; color: #1e293b; background: #fff; line-height: 1.2; width: 100%; }
 
-        @page { size: A4 portrait; margin: 24px 28px 22px 28px; }
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body { font-family: 'Inter', Arial, sans-serif; font-size: 8.5pt; color: #1e293b; background: #fff; line-height: 1.4; width: 100%; }
-
-        .voucher-meta-card { background: #f8fafc; border: 1px solid #e2e8f0; border-top: 2.5px solid #a8001c; border-radius: 6px; padding: 10px 14px; margin-bottom: 12px; width: 100%; }
+        .voucher-meta-card { background: #f8fafc; border: 1px solid #e2e8f0; border-top: 2.5px solid {{ $profile['theme_color'] }}; border-radius: 6px; padding: 10px 14px; margin-bottom: 12px; width: 100%; }
         .vm-col { vertical-align: top; }
         .vm-label { font-size: 7pt; color: #64748b; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 700; }
         .vm-val { font-size: 9.5pt; font-weight: 700; color: #0f172a; margin-top: 2px; }
@@ -19,7 +15,7 @@
 
         .section-heading { 
             background: #f8fafc; 
-            border-left: 3.5px solid #a8001c; 
+            border-left: 3.5px solid {{ $profile['theme_color'] }}; 
             border-top: 1px solid #e2e8f0;
             border-right: 1px solid #e2e8f0;
             border-bottom: 1px solid #e2e8f0;
@@ -58,6 +54,7 @@
     </style>
 </head>
 <body>
+@include('pdf.hcm.partials.footer', ['profile' => $profile])
 
 {{-- 1. KOP SURAT BAKU RESMI INDONESIA --}}
 @include('pdf.hcm.partials.kop', [
@@ -75,16 +72,15 @@
                 {{ \Carbon\Carbon::parse($batch->period_start)->isoFormat('D MMM') }} –
                 {{ \Carbon\Carbon::parse($batch->period_end)->isoFormat('D MMM Y') }}
             </div>
-            <div class="vm-sub">Total: {{ $batch->items->count() }} orang pekerja</div>
+            <div class="vm-sub">Total: {{ $batch->items->pluck('employee_id')->unique()->count() }} orang, {{ $batch->items->count() }} catatan lembur</div>
         </td>
         <td class="vm-col" style="width: 34%;">
             <div class="vm-label">Departemen / Divisi</div>
             <div class="vm-val">{{ $batch->department ?? 'Semua Departemen' }}</div>
-            <div class="vm-sub">COA Akuntansi: {{ $batch->coa_code ?? '5-50100' }}</div>
         </td>
         <td class="vm-col" style="width: 34%; text-align: right;">
             <div class="vm-label">Total Pengeluaran Lembur</div>
-            <div class="vm-val" style="color: #a8001c; font-size: 11pt;">
+            <div class="vm-val" style="color: {{ $profile['theme_color'] }}; font-size: 11pt;">
                 Rp {{ number_format($batch->total_amount, 0, ',', '.') }}
             </div>
             <div style="margin-top: 3px;">
@@ -112,7 +108,6 @@
             <th>Nama Lengkap</th>
             <th>Divisi / Jabatan</th>
             <th style="width: 70px; text-align: center;">Tgl Lembur</th>
-            <th style="width: 55px; text-align: center;">Jam Kerja</th>
             <th style="width: 50px; text-align: center;">Durasi</th>
             <th style="width: 75px; text-align: right;">Tarif / Jam</th>
             <th style="width: 85px; text-align: right;">Total Upah</th>
@@ -126,23 +121,22 @@
             <td><strong>{{ $item->employee?->name ?? $item->employee_name }}</strong></td>
             <td>{{ $item->employee?->department ?? '-' }} - {{ $item->employee?->position ?? '-' }}</td>
             <td class="center">{{ \Carbon\Carbon::parse($item->overtime_date)->isoFormat('D MMM Y') }}</td>
-            <td class="center">{{ substr($item->start_time ?? '', 0, 5) }} - {{ substr($item->end_time ?? '', 0, 5) }}</td>
             <td class="center">{{ number_format($item->duration_hours, 1) }} jam</td>
             <td class="right">Rp {{ number_format($item->hourly_rate, 0, ',', '.') }}</td>
-            <td class="right" style="font-weight: 700; color: #0f172a;">Rp {{ number_format($item->total_pay, 0, ',', '.') }}</td>
+            <td class="right" style="font-weight: 700; color: #0f172a;">Rp {{ number_format($item->total_amount, 0, ',', '.') }}</td>
         </tr>
         @empty
         <tr>
-            <td colspan="9" class="center" style="padding: 12px; color: #64748b;">Tidak ada rincian data lembur pada batch ini.</td>
+            <td colspan="8" class="center" style="padding: 12px; color: #64748b;">Tidak ada rincian data lembur pada batch ini.</td>
         </tr>
         @endforelse
     </tbody>
     <tfoot>
         <tr class="total-row">
-            <td colspan="6" style="text-align: right; padding-right: 10px;">TOTAL BIAYA UPAH LEMBUR:</td>
+            <td colspan="5" style="text-align: right; padding-right: 10px;">TOTAL BIAYA UPAH LEMBUR:</td>
             <td class="center">{{ number_format($batch->items->sum('duration_hours'), 1) }} jam</td>
             <td></td>
-            <td class="right" style="font-size: 9.5pt; color: #a8001c;">Rp {{ number_format($batch->total_amount, 0, ',', '.') }}</td>
+            <td class="right" style="font-size: 9.5pt; color: {{ $profile['theme_color'] }};">Rp {{ number_format($batch->total_amount, 0, ',', '.') }}</td>
         </tr>
     </tfoot>
 </table>
@@ -208,9 +202,6 @@
         </td>
     </tr>
 </table>
-
-{{-- 5. CATATAN KAKI DOKUMEN --}}
-@include('pdf.hcm.partials.footer', ['profile' => $profile])
 
 </body>
 </html>

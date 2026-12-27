@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Hcm;
 
+use App\Exports\HcmEmployeeImportTemplate;
 use App\Http\Controllers\Controller;
 use App\Models\Hcm\HcmAttendance;
 use App\Models\Hcm\HcmCompensation;
@@ -14,8 +15,12 @@ use App\Models\Hcm\HcmMasterOption;
 use App\Models\Hcm\HcmOffboarding;
 use App\Models\Hcm\HcmOnboarding;
 use App\Services\ActivityLogger;
+use App\Services\HcmEmployeeImportService;
 use App\Services\HcmFileStorageService;
+use App\Services\HcmLetterNumberService;
+use App\Support\HcmAccess;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -24,8 +29,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx as XlsxWriter;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class HcmEmployeeController extends Controller
 {
@@ -50,7 +58,6 @@ class HcmEmployeeController extends Controller
         $employeesQuery = HcmEmployee::with([
             'intern',
             'activeContract',
-            'compensation',
         ])
             ->when($category === 'intern', function ($query) {
                 $query->interns();
@@ -204,17 +211,20 @@ class HcmEmployeeController extends Controller
             'intern_mentor_phone' => ['nullable', 'string', 'max:25'],
 
             // Data Kontrak Awal (Opsional)
-            'contract_number' => ['nullable', 'string', 'max:100'],
+            'contract_number' => ['nullable', 'string', 'max:100', 'unique:hcm_contracts,contract_number'],
             'contract_duration_text' => ['nullable', 'string', 'max:50'],
             'contract_start_date' => ['nullable', 'date'],
             'contract_end_date' => ['nullable', 'date'],
 
             // Data Kompensasi Awal (Opsional)
-            'initial_salary' => ['nullable', 'numeric', 'min:0'],
+            'initial_salary' => Gate::allows('hcm.manage-compensation') ? ['nullable', 'numeric', 'min:0'] : ['prohibited'],
 
             // Foto Karyawan
             'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
-        ], $this->photoValidationMessages());
+        ], $this->photoValidationMessages() + [
+            'contract_number.unique' => 'Nomor kontrak ini sudah dipakai karyawan lain.',
+            'initial_salary.prohibited' => 'Anda tidak memiliki izin mengisi gaji.',
+        ]);
 
         $photoPath = null;
         $photoUrl = null;
@@ -310,7 +320,7 @@ class HcmEmployeeController extends Controller
                     'contract_number' => $validated['contract_number'],
                     'contract_sequence' => 1,
                     'employment_status' => $validated['employment_status'],
-                    'position' => $validated['position'],
+                    'position' => $employee->position,
                     'legal_entity' => $validated['legal_entity'] ?? $defaultLegalEntity,
                     'duration_text' => $validated['contract_duration_text'] ?? '1 Tahun',
                     'start_year' => date('Y'),
@@ -351,6 +361,106 @@ class HcmEmployeeController extends Controller
         }
 
         return redirect()->route('hcm.employees.index')->with('success', 'Data karyawan baru berhasil ditambahkan.');
+    }
+
+    /**
+     * Unduh template Excel import karyawan (dropdown mengikuti Master Data HCM terkini).
+     */
+    public function downloadImportTemplate(Request $request): StreamedResponse
+    {
+        Gate::authorize('hcm.manage-employees');
+
+        $book = HcmEmployeeImportTemplate::build($request->user());
+
+        return response()->streamDownload(
+            fn () => (new XlsxWriter($book))->save('php://output'),
+            'Template Import Karyawan.xlsx',
+            ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
+        );
+    }
+
+    /**
+     * Unduh data karyawan aktif dalam format template import, untuk diedit lalu diunggah kembali.
+     */
+    public function downloadImportData(Request $request): StreamedResponse|RedirectResponse
+    {
+        Gate::authorize('hcm.manage-employees');
+
+        $department = $request->query('department', 'all');
+        $employees = HcmEmployee::regular()
+            ->where('is_active', true)
+            ->when($department !== 'all', fn ($q) => $q->where('department', $department))
+            ->orderBy('department')
+            ->orderBy('name')
+            ->limit(HcmEmployeeImportService::MAX_ROWS + 1)
+            ->get();
+
+        if ($employees->isEmpty()) {
+            return redirect()->route('hcm.employees.index')->with('error', 'Tidak ada karyawan aktif untuk diunduh.');
+        }
+        if ($employees->count() > HcmEmployeeImportService::MAX_ROWS) {
+            return redirect()->route('hcm.employees.index')
+                ->with('error', 'Karyawan lebih dari ' . HcmEmployeeImportService::MAX_ROWS . ' orang. Unduh per departemen.');
+        }
+
+        $book = HcmEmployeeImportTemplate::build($request->user(), $employees);
+        ActivityLogger::log('export', 'hcm', null, "Mengunduh data {$employees->count()} karyawan untuk diedit di Excel");
+
+        return response()->streamDownload(
+            fn () => (new XlsxWriter($book))->save('php://output'),
+            'Data Karyawan ' . now()->format('Y-m-d') . '.xlsx',
+            ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']
+        );
+    }
+
+    /**
+     * Import karyawan massal dari template Excel. Satu baris salah = tidak ada yang disimpan.
+     * replace=1 memperbarui karyawan lama (dicocokkan lewat NIK); preview=1 hanya mengembalikan rencana perubahan.
+     */
+    public function import(Request $request, HcmEmployeeImportService $importer): RedirectResponse|JsonResponse
+    {
+        Gate::authorize('hcm.manage-employees');
+
+        $request->validate(
+            [
+                'file' => ['required', 'file', 'mimes:xlsx', 'max:5120'],
+                'replace' => ['nullable', 'boolean'],
+                'preview' => ['nullable', 'boolean'],
+            ],
+            [
+                'file.required' => 'Pilih file Excel terlebih dahulu.',
+                'file.mimes' => 'File harus berformat Excel (.xlsx).',
+                'file.max' => 'Ukuran file maksimal 5MB.',
+                'file.uploaded' => 'File gagal diunggah. Periksa ukuran file.',
+            ]
+        );
+
+        $preview = $request->boolean('preview');
+        $result = $importer->import($request->file('file')->getRealPath(), $request->user(), $request->boolean('replace'), $preview);
+
+        if ($errors = $result['errors']) {
+            if (isset($errors[0])) {
+                throw ValidationException::withMessages(['file' => $errors[0]]);
+            }
+            $messages = ['file' => count($errors) . ' baris perlu diperbaiki. Belum ada data yang disimpan.'];
+            foreach (array_slice($errors, 0, 100, true) as $row => $message) {
+                $messages["row_{$row}"] = $message;
+            }
+            throw ValidationException::withMessages($messages);
+        }
+
+        if ($preview) {
+            return response()->json(array_diff_key($result, ['errors' => true]));
+        }
+
+        $summary = implode(', ', array_filter([
+            $result['created'] ? "{$result['created']} karyawan baru ditambahkan" : null,
+            $result['updated'] ? "{$result['updated']} karyawan diperbarui" : null,
+            $result['unchanged'] ? "{$result['unchanged']} tidak berubah" : null,
+        ]));
+        ActivityLogger::log('import', 'hcm', null, "Import karyawan dari Excel: {$summary}");
+
+        return redirect()->route('hcm.employees.index')->with('success', "Import selesai: {$summary}.");
     }
 
     /**
@@ -480,22 +590,26 @@ class HcmEmployeeController extends Controller
         $availableYears = range(max(2020, $minYear), max((int) now()->year, $maxYear));
         rsort($availableYears);
 
+        // Data gaji hanya dikirim ke browser bila user berhak melihatnya.
+        $canViewSalary = HcmAccess::canView($request->user(), 'compensation');
+
         $employee->load([
             'intern',
             'contracts',
-            'compensation.histories.approver',
+            ...($canViewSalary ? ['compensation.histories.approver', 'salaryDeductions.creator:id,name'] : []),
             'onboarding',
             'offboarding',
             'leaveRequests' => fn ($q) => $q->whereBetween('start_date', [$yearStart->toDateString(), $yearEnd->toDateString()])
                 ->orderBy('start_date', 'desc'),
             'overtimes' => fn ($q) => $q->with('batch')->orderBy('overtime_date', 'desc')->limit(20),
             'rewards' => fn ($q) => $q->orderByDesc('reward_year')->orderByDesc('id'),
-            'salaryDeductions.creator:id,name',
             'fieldHistories.creator:id,name',
+            'issuedLetters' => fn ($q) => $q->with('creator:id,name')
+                ->when(! $canViewSalary, fn ($w) => $w->where('contains_salary', false)),
         ]);
 
         return Inertia::render('Hcm/Employees/Show', [
-            'employee' => $employee,
+            'employee' => $employee->append(['full_address', 'tenure_text']),
             'dropdowns' => HcmMasterOption::getAllDropdowns(),
             'attendanceYear' => $selectedYear,
             'attendanceMonth' => $monthNum ? (string) $monthNum : 'all',
@@ -653,7 +767,7 @@ class HcmEmployeeController extends Controller
                 'notes' => $validated['notes'] ?? null,
             ]);
 
-            $this->recordFieldChanges($employee, $oldPositional);
+            HcmEmployeeFieldHistory::recordChanges($employee, $oldPositional);
 
             // Update atau create intern record jika status/job_level Magang
             if (!empty($validated['intern_school_name'])) {
@@ -702,7 +816,7 @@ class HcmEmployeeController extends Controller
         Gate::authorize('hcm.manage-contracts');
 
         $validated = $request->validate([
-            'contract_number' => ['required', 'string', 'max:100', 'unique:hcm_contracts,contract_number'],
+            'contract_number' => ['nullable', 'string', 'max:100', 'unique:hcm_contracts,contract_number'],
             'employment_status' => ['required', 'string', 'max:50'],
             'division' => ['nullable', 'string', 'max:100'],
             'position' => ['nullable', 'string', 'max:100'],
@@ -730,8 +844,8 @@ class HcmEmployeeController extends Controller
         $division = $validated['division'] ?? $validated['position'] ?? $employee->division;
         $position = $division;
 
-        $employee->contracts()->create([
-            'contract_number' => $validated['contract_number'],
+        $contract = DB::transaction(fn () => $employee->contracts()->create([
+            'contract_number' => $validated['contract_number'] ?? app(HcmLetterNumberService::class)->nextContractNumber($validated['legal_entity']),
             'contract_sequence' => $nextSequence,
             'employment_status' => $validated['employment_status'],
             'position' => $position,
@@ -743,7 +857,7 @@ class HcmEmployeeController extends Controller
             'review_status' => $validated['review_status'],
             'file_contract_url' => $fileUrl,
             'notes' => $validated['notes'] ?? null,
-        ]);
+        ]));
 
         // Perbarui juga employment_status & divisi di master jika berubah
         $oldPositional = [
@@ -757,14 +871,14 @@ class HcmEmployeeController extends Controller
             'position' => $position,
             'legal_entity' => $validated['legal_entity'],
         ]);
-        $this->recordFieldChanges($employee, $oldPositional);
+        HcmEmployeeFieldHistory::recordChanges($employee, $oldPositional);
 
         // Modul 12: kontrak baru menuntaskan checklist onboarding "Tanda Tangan Kontrak".
         HcmOnboarding::syncFor($employee);
 
-        ActivityLogger::log('create', 'hcm', $employee, "Menambahkan naskah kontrak kerja baru #{$validated['contract_number']} untuk {$employee->name}");
+        ActivityLogger::log('create', 'hcm', $employee, "Menambahkan naskah kontrak kerja baru #{$contract->contract_number} untuk {$employee->name}");
 
-        return redirect()->back()->with('success', "Kontrak baru No. {$validated['contract_number']} berhasil ditambahkan.");
+        return redirect()->back()->with('success', "Kontrak baru No. {$contract->contract_number} berhasil ditambahkan.");
     }
 
     /**
@@ -1137,34 +1251,6 @@ class HcmEmployeeController extends Controller
 
         if (Storage::disk('public')->exists($cleanPath)) {
             Storage::disk('public')->delete($cleanPath);
-        }
-    }
-
-    /**
-     * Catat perubahan divisi/departemen/posisi fungsional ke riwayat (Modul 12).
-     */
-    private function recordFieldChanges(HcmEmployee $employee, array $oldPositional): void
-    {
-        $snapshot = [
-            'department' => $employee->department,
-            'division' => $employee->division,
-            'position' => $employee->position,
-        ];
-
-        foreach ($snapshot as $field => $newValue) {
-            $oldValue = $oldPositional[$field] ?? null;
-            if ($oldValue === $newValue) {
-                continue;
-            }
-
-            HcmEmployeeFieldHistory::create([
-                'employee_id' => $employee->id,
-                'field_name' => $field,
-                'old_value' => $oldValue ?: null,
-                'new_value' => $newValue ?: null,
-                'changed_by' => Auth::id(),
-                'changed_at' => now(),
-            ]);
         }
     }
 }

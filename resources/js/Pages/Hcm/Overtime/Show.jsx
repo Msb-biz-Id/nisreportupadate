@@ -97,7 +97,6 @@ export default function OvertimeShow({
     // Form catat pembayaran
     const paymentForm = useForm({
         payment_method: 'Kas Tunai',
-        coa_code: batch.coa_code || rates.coa_code || '5-50100',
         finance_notes: '',
         payout_proof: null,
     });
@@ -543,9 +542,6 @@ export default function OvertimeShow({
                         <div className="text-2xl font-bold text-indigo-700 dark:text-indigo-300 mt-1 font-mono">
                             {formatRp(batch.total_amount)}
                         </div>
-                        <span className="text-[11px] text-zinc-500 mt-0.5 block">
-                            Akun COA: <strong className="font-mono text-zinc-700 dark:text-zinc-300">{batch.coa_code || rates.coa_code}</strong>
-                        </span>
                     </Card>
 
                     <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-sm p-4 space-y-2">
@@ -1121,15 +1117,6 @@ export default function OvertimeShow({
                                 placeholder="Pilih Metode..."
                                 clearable={false}
                                 className="text-xs"
-                            />
-                        </div>
-
-                        <div className="space-y-1">
-                            <Label className="text-xs font-medium">Akun Akuntansi / COA Beban</Label>
-                            <Input
-                                value={paymentForm.data.coa_code}
-                                onChange={(e) => paymentForm.setData('coa_code', e.target.value)}
-                                className="text-xs font-mono"
                             />
                         </div>
 

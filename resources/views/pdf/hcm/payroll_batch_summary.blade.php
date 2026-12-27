@@ -4,34 +4,14 @@
     <meta charset="UTF-8">
     <title>Rekapitulasi Penggajian Eksekutif – {{ $payroll->period_code }}</title>
     <style>
-        @font-face {
-            font-family: 'Inter';
-            font-weight: 400;
-            src: url('{{ public_path("fonts/Inter-Regular.ttf") }}') format('truetype');
-        }
-        @font-face {
-            font-family: 'Inter';
-            font-weight: 700;
-            src: url('{{ public_path("fonts/Inter-Bold.ttf") }}') format('truetype');
-        }
-
-        @page {
-            size: A4 landscape;
-            margin: 20px 28px 18px 28px;
-        }
-
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
+    @include('pdf.hcm.partials.base', ['profile' => $profile, 'orientation' => 'landscape'])
 
         body {
             font-family: 'Inter', Arial, sans-serif;
             font-size: 7.8pt;
             color: #1e293b;
             background: #ffffff;
-            line-height: 1.35;
+            line-height: 1.2;
             width: 100%;
         }
 
@@ -40,7 +20,7 @@
             border-collapse: collapse;
             background: #f8fafc;
             border: 1px solid #e2e8f0;
-            border-top: 2.5px solid #a8001c;
+            border-top: 2.5px solid {{ $profile['theme_color'] }};
             border-radius: 6px;
             margin-bottom: 10px;
         }
@@ -82,7 +62,7 @@
             padding: 3px 6px;
             font-size: 7.2pt;
             font-weight: 700;
-            border-left: 3px solid #6366f1;
+            border-left: 3px solid {{ $profile['theme_color'] }};
             margin: 4px 0 2px 0;
         }
 
@@ -129,7 +109,7 @@
         table.data-table tr.grand-total-row td {
             background: #0f172a;
             font-weight: 800;
-            color: #38bdf8;
+            color: #ffffff;
             font-size: 8pt;
             padding: 6px 5px;
         }
@@ -167,6 +147,7 @@
     </style>
 </head>
 <body>
+@include('pdf.hcm.partials.footer', ['profile' => $profile])
 
 {{-- KOP SURAT --}}
 @include('pdf.hcm.partials.kop', [
@@ -195,7 +176,7 @@
         </td>
         <td style="width: 25%; text-align: right;">
             <div class="m-label">Total Realisasi Kas Payroll</div>
-            <div class="m-val" style="color: #a8001c; font-size: 11pt;">
+            <div class="m-val" style="color: {{ $profile['theme_color'] }}; font-size: 11pt;">
                 Rp {{ number_format($payroll->total_net_payout, 0, ',', '.') }}
             </div>
             <div style="margin-top: 2px;">
@@ -229,14 +210,14 @@
                     <th style="width: 65px;">ID Karyawan</th>
                     <th>Nama Karyawan</th>
                     <th style="width: 100px;">No. Rekening</th>
-                    <th style="width: 65px; text-align: right;">Gaji Pokok</th>
+                    <th style="width: 72px; text-align: right;">Gaji Pokok</th>
                     <th style="width: 55px; text-align: right;">Uang Makan</th>
                     <th style="width: 55px; text-align: right;">Upah Lembur</th>
-                    <th style="width: 65px; text-align: right;">Total Bruto</th>
+                    <th style="width: 72px; text-align: right;">Total Bruto</th>
                     <th style="width: 50px; text-align: right; color: #b91c1c;">Sanksi</th>
                     <th style="width: 50px; text-align: right; color: #b91c1c;">Cuti</th>
                     <th style="width: 50px; text-align: right; color: #b91c1c;">Maternity</th>
-                    <th style="width: 65px; text-align: right; font-weight: 700; color: #047857;">Take-Home Pay</th>
+                    <th style="width: 72px; text-align: right; font-weight: 700; color: #047857;">Take-Home Pay</th>
                 </tr>
             </thead>
             <tbody>
@@ -268,12 +249,12 @@
             <td colspan="4" style="text-align: left; padding-left: 8px;">
                 GRAND TOTAL PENGELUARAN PAYROLL ({{ $payroll->total_employees }} ORANG KARYAWAN)
             </td>
-            <td class="right" style="width: 65px; color: #ffffff;">Rp {{ number_format($payroll->total_base_salary, 0, ',', '.') }}</td>
+            <td class="right" style="width: 72px; color: #ffffff;">Rp {{ number_format($payroll->total_base_salary, 0, ',', '.') }}</td>
             <td class="right" style="width: 55px; color: #ffffff;">Rp {{ number_format($payroll->total_meal_allowance, 0, ',', '.') }}</td>
             <td class="right" style="width: 55px; color: #ffffff;">Rp {{ number_format($payroll->total_overtime_pay, 0, ',', '.') }}</td>
-            <td class="right" style="width: 65px; color: #ffffff;">Rp {{ number_format($payroll->total_base_salary + $payroll->total_meal_allowance + $payroll->total_overtime_pay, 0, ',', '.') }}</td>
-            <td colspan="3" class="right" style="color: #fca5a5;">- Rp {{ number_format($payroll->total_deductions, 0, ',', '.') }}</td>
-            <td class="right" style="width: 65px; color: #38bdf8; font-size: 8.5pt;">Rp {{ number_format($payroll->total_net_payout, 0, ',', '.') }}</td>
+            <td class="right" style="width: 72px; color: #ffffff;">Rp {{ number_format($payroll->total_base_salary + $payroll->total_meal_allowance + $payroll->total_overtime_pay, 0, ',', '.') }}</td>
+            <td colspan="3" class="right" style="width: 150px; color: #ffffff;">- Rp {{ number_format($payroll->total_deductions, 0, ',', '.') }}</td>
+            <td class="right" style="width: 72px; color: #ffffff; font-size: 8.5pt;">Rp {{ number_format($payroll->total_net_payout, 0, ',', '.') }}</td>
         </tr>
     </tbody>
 </table>
@@ -315,8 +296,6 @@
         </td>
     </tr>
 </table>
-
-@include('pdf.hcm.partials.footer', ['profile' => $profile])
 
 </body>
 </html>

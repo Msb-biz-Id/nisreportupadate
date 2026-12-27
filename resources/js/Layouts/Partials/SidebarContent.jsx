@@ -400,31 +400,39 @@ function buildMenu(user, reportsList = []) {
         }
 
         // Modul Dokumen & Persuratan Terpadu (Dropdown)
-        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-documents') || hasPermission(user, 'hcm.manage-agenda')) {
+        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-documents') || hasPermission(user, 'hcm.manage-agenda') || hasPermission(user, 'hcm.manage-employees')) {
+            const canDocuments = user?.is_superadmin || hasPermission(user, 'hcm.manage-documents');
+            const canAgenda = user?.is_superadmin || hasPermission(user, 'hcm.manage-agenda');
             hcmItems.push({
                 name: 'Dokumen & Persuratan',
                 icon: FolderCheck,
-                defaultOpen: route().current('hcm.documents.*') || route().current('hcm.letters.*'),
-                active: route().current('hcm.documents.*') || route().current('hcm.letters.*'),
+                defaultOpen: ['hcm.documents.*', 'hcm.letters.*', 'hcm.issued-letters.*', 'hcm.external-letters.*'].some((name) => route().current(name)),
+                active: ['hcm.documents.*', 'hcm.letters.*', 'hcm.issued-letters.*', 'hcm.external-letters.*'].some((name) => route().current(name)),
                 children: [
-                    {
+                    ...(canDocuments || hasPermission(user, 'hcm.manage-employees') ? [{
+                        name: 'Surat Karyawan',
+                        href: route('hcm.issued-letters.index'),
+                        icon: FileText,
+                        active: route().current('hcm.issued-letters.*'),
+                    }] : []),
+                    ...(canDocuments ? [{
                         name: 'Dokumen Internal & SOP',
                         href: route('hcm.documents.index'),
                         icon: FileText,
                         active: route().current('hcm.documents.*'),
-                    },
-                    {
+                    }] : []),
+                    ...(canAgenda ? [{
                         name: 'Buku Agenda Surat',
                         href: route('hcm.letters.index'),
                         icon: Mail,
                         active: route().current('hcm.letters.*'),
-                    },
-                    {
+                    }] : []),
+                    ...(canDocuments ? [{
                         name: 'Surat Eksternal',
                         href: route('hcm.external-letters.index'),
                         icon: Mail,
                         active: route().current('hcm.external-letters.*'),
-                    },
+                    }] : []),
                 ],
             });
         }

@@ -89,7 +89,8 @@ export default function MonthlyCalendar({
     // Helper badge category code & styling
     const getCategoryBadge = (record, isOffDay = false) => {
         const offDay = record?.is_off_day ?? isOffDay;
-        if (!record || (!record.category && offDay)) {
+        // Hari kerja yang belum diabsen datang sebagai record tanpa kategori.
+        if (!record?.category) {
             return (
                 <span className={`inline-block text-[11px] font-mono select-none ${offDay ? 'text-zinc-400 dark:text-zinc-500 font-semibold' : 'text-zinc-300 dark:text-zinc-600'}`} title={offDay ? 'Libur Rutin Mingguan' : 'Belum Tercatat'}>
                     {offDay ? 'L' : '-'}

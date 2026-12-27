@@ -45,6 +45,7 @@ class HcmSettingController extends Controller
         $stampUrl = $stamp ? UrlHelper::clean($publicDisk->url($stamp), $request) : null;
 
         return Inertia::render('Hcm/Settings/Index', [
+            'companies' => HcmCompanyProfileController::props(),
             'profile' => [
                 'company_name' => SystemSetting::get('hcm_profile', 'company_name', config('app.name', 'NISGroup')),
                 'division_name' => SystemSetting::get('hcm_profile', 'division_name', 'Divisi Human Capital Management'),
@@ -78,8 +79,6 @@ class HcmSettingController extends Controller
                 'weekday_first_half_rate' => (float) SystemSetting::get('hcm_overtime', 'weekday_first_half_rate', 5000),
                 'weekend_hourly_rate' => (float) SystemSetting::get('hcm_overtime', 'weekend_hourly_rate', 15000),
                 'weekend_first_half_rate' => (float) SystemSetting::get('hcm_overtime', 'weekend_first_half_rate', 10000),
-                'coa_code' => (string) SystemSetting::get('hcm_overtime', 'coa_code', '5-50100'),
-                'coa_name' => (string) SystemSetting::get('hcm_overtime', 'coa_name', 'Beban Upah Lembur Karyawan Pabrik'),
             ],
             'meal_allowance' => [
                 'monthly_rate' => (float) SystemSetting::get('hcm_meal_allowance', 'monthly_rate', 280000),
@@ -87,8 +86,6 @@ class HcmSettingController extends Controller
                 'half_day_deduction_rate' => (float) SystemSetting::get('hcm_meal_allowance', 'half_day_deduction_rate', 7000),
                 'max_late_tolerance' => (int) SystemSetting::get('hcm_meal_allowance', 'max_late_tolerance', 3),
                 'max_permit_bonus_limit' => (int) SystemSetting::get('hcm_meal_allowance', 'max_permit_bonus_limit', 2),
-                'coa_code' => (string) SystemSetting::get('hcm_meal_allowance', 'coa_code', '5-50200'),
-                'coa_name' => (string) SystemSetting::get('hcm_meal_allowance', 'coa_name', 'Beban Uang Makan Karyawan Pabrik'),
             ],
             'payroll' => [
                 'cutoff_day' => (int) SystemSetting::get('hcm_payroll', 'cutoff_day', 25),
@@ -209,7 +206,7 @@ class HcmSettingController extends Controller
     }
 
     /**
-     * Perbarui Konfigurasi Tarif Lembur Dinamis & Akun COA Akuntansi.
+     * Perbarui Konfigurasi Tarif Lembur Dinamis.
      */
     public function updateOvertime(Request $request): RedirectResponse
     {
@@ -220,20 +217,16 @@ class HcmSettingController extends Controller
             'weekday_first_half_rate' => ['required', 'numeric', 'min:0'],
             'weekend_hourly_rate' => ['required', 'numeric', 'min:0'],
             'weekend_first_half_rate' => ['required', 'numeric', 'min:0'],
-            'coa_code' => ['required', 'string', 'max:50'],
-            'coa_name' => ['nullable', 'string', 'max:150'],
         ]);
 
         SystemSetting::set('hcm_overtime', 'weekday_hourly_rate', (string) $validated['weekday_hourly_rate'], false, 'Tarif dasar lembur hari kerja per jam');
         SystemSetting::set('hcm_overtime', 'weekday_first_half_rate', (string) $validated['weekday_first_half_rate'], false, 'Tarif 30 menit pertama lembur hari kerja');
         SystemSetting::set('hcm_overtime', 'weekend_hourly_rate', (string) $validated['weekend_hourly_rate'], false, 'Tarif dasar lembur hari libur/weekend per jam');
         SystemSetting::set('hcm_overtime', 'weekend_first_half_rate', (string) $validated['weekend_first_half_rate'], false, 'Tarif 30 menit pertama lembur hari libur/weekend');
-        SystemSetting::set('hcm_overtime', 'coa_code', (string) $validated['coa_code'], false, 'Kode Akun Akuntansi / COA Beban Lembur');
-        SystemSetting::set('hcm_overtime', 'coa_name', (string) ($validated['coa_name'] ?? 'Beban Upah Lembur Karyawan Pabrik'), false, 'Nama Akun COA Beban Lembur');
 
         ActivityLogger::log('update', 'hcm', null, 'Memperbarui konfigurasi tarif lembur dinamis dari modul Pengaturan HCM.');
 
-        return back()->with('success', 'Pengaturan tarif lembur dinamis dan akun COA akuntansi berhasil diperbarui.');
+        return back()->with('success', 'Pengaturan tarif lembur dinamis berhasil diperbarui.');
     }
 
     /**
@@ -249,8 +242,6 @@ class HcmSettingController extends Controller
             'half_day_deduction_rate' => ['required', 'numeric', 'min:0'],
             'max_late_tolerance' => ['required', 'integer', 'min:0'],
             'max_permit_bonus_limit' => ['required', 'integer', 'min:0'],
-            'coa_code' => ['required', 'string', 'max:50'],
-            'coa_name' => ['nullable', 'string', 'max:150'],
             'cutoff_day' => ['nullable', 'integer', 'between:1,31'],
         ]);
 
@@ -259,8 +250,6 @@ class HcmSettingController extends Controller
         SystemSetting::set('hcm_meal_allowance', 'half_day_deduction_rate', (string) $validated['half_day_deduction_rate'], false, 'Nominal potongan per hari setengah hari');
         SystemSetting::set('hcm_meal_allowance', 'max_late_tolerance', (string) $validated['max_late_tolerance'], false, 'Batas toleransi keterlambatan sebelum status hold');
         SystemSetting::set('hcm_meal_allowance', 'max_permit_bonus_limit', (string) $validated['max_permit_bonus_limit'], false, 'Batas izin pribadi sebelum pembatalan bonus');
-        SystemSetting::set('hcm_meal_allowance', 'coa_code', (string) $validated['coa_code'], false, 'Kode Akun Akuntansi / COA Beban Uang Makan');
-        SystemSetting::set('hcm_meal_allowance', 'coa_name', (string) ($validated['coa_name'] ?? 'Beban Uang Makan Karyawan Pabrik'), false, 'Nama Akun COA Uang Makan');
 
         if (!empty($validated['cutoff_day'])) {
             SystemSetting::set('hcm_payroll', 'cutoff_day', (string) $validated['cutoff_day'], false, 'Tanggal batas cut-off payroll bulanan');

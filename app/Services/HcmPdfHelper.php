@@ -2,49 +2,62 @@
 
 namespace App\Services;
 
+use App\Models\Hcm\HcmCompanyProfile;
 use App\Models\Hcm\HcmEmployee;
 use App\Models\Settings\SystemSetting;
 use Illuminate\Support\Facades\Storage;
 
 class HcmPdfHelper
 {
+    public const PDF_OPTIONS = [
+        'isHtml5ParserEnabled' => true,
+        'isRemoteEnabled' => false,
+        'defaultFont' => 'sans-serif',
+        'dpi' => 96,
+    ];
+
     /**
      * Mengambil konfigurasi profil instansi, divisi, kop surat resmi, pejabat penandatangan,
      * serta Base64 URI untuk logo, TTD digital, dan stempel untuk rendering DomPDF.
      *
      * @param HcmEmployee|null $employee
      * @param array $overrides
+     * @param string|null $entity nama CV/PT; default memakai badan usaha karyawan
      * @return array
      */
-    public static function getProfileData(?HcmEmployee $employee = null, array $overrides = []): array
+    public static function getProfileData(?HcmEmployee $employee = null, array $overrides = [], ?string $entity = null): array
     {
+        $entity = $entity ?: $employee?->legal_entity;
+        $company = HcmCompanyProfile::forEntity($entity);
         $s = fn(string $key, mixed $default = null) => SystemSetting::get('hcm_profile', $key, $default);
+        // Data CV/PT didahulukan; yang belum diisi mengikuti profil umum HCM.
+        $c = fn(string $column, mixed $fallback) => $company?->{$column} ?: $fallback;
 
         // Identitas Perusahaan & Divisi
         $companySetting = $s('company_name');
-        $companyName = !empty($employee?->legal_entity)
-            ? $employee->legal_entity
+        $companyName = !empty($entity)
+            ? $entity
             : (!empty($companySetting) && $companySetting !== 'PROTRACK' ? $companySetting : 'PT Nusantara Inti Solusindo');
 
         $divisionName = $s('division_name', 'Divisi Human Capital Management');
-        $tagline = $s('company_tagline', 'People, Culture & Organizational Development');
-        $address = $s('company_address', SystemSetting::get('company', 'address', 'Klaten, Jawa Tengah'));
-        $city = $s('company_city', 'Klaten');
-        $phone = $s('company_phone', '0812-3456-7890');
-        $email = $s('company_email', 'hrd@nisgroup.co.id');
-        $website = $s('company_website', 'https://nisgroup.co.id');
-        $socials = $s('company_socials', '@nisgroup.apparel');
+        $tagline = $c('tagline', $s('company_tagline', 'People, Culture & Organizational Development'));
+        $address = $c('address', $s('company_address', SystemSetting::get('company', 'address', 'Klaten, Jawa Tengah')));
+        $city = $c('city', $s('company_city', 'Klaten'));
+        $phone = $c('phone', $company?->whatsapp ?: $s('company_phone', '0812-3456-7890'));
+        $email = $c('email', $s('company_email', 'hrd@nisgroup.co.id'));
+        $website = $c('website', $s('company_website', 'https://nisgroup.co.id'));
+        $socials = $c('socials', $s('company_socials', '@nisgroup.apparel'));
 
         // Header & Footer
         $kopHeader1 = $s('kop_header_line1', 'DIVISI HUMAN CAPITAL & MANAJEMEN OPERASIONAL');
-        $kopHeader2 = $s('kop_header_line2', 'No. Izin KBLI 14111 / 14120 - Manajemen SDM Terpadu');
+        $kopHeader2 = $c('license_text', $s('kop_header_line2', 'No. Izin KBLI 14111 / 14120 - Manajemen SDM Terpadu'));
         $footerText = $s('document_footer_text', 'Dokumen resmi diterbitkan otomatis oleh Sistem Kepegawaian terintegrasi.');
         $footerDisclaimer = $s('document_footer_disclaimer', 'Keabsahan dokumen dapat diverifikasi langsung melalui portal HCM atau QR code tertera.');
 
         // Pejabat Penandatangan Resmi (Automatic Signer)
-        $signerName = $s('signer_name', 'Ahmad Fauzi, S.Psi., CHRP');
-        $signerRole = $s('signer_role', 'Head of Human Capital Management');
-        $signerNik = $s('signer_nik', 'HCM-2021-001');
+        $signerName = $c('signer_name', $s('signer_name', 'Ahmad Fauzi, S.Psi., CHRP'));
+        $signerRole = $c('signer_role', $s('signer_role', 'Head of Human Capital Management'));
+        $signerNik = $company?->signer_name ? $company->signer_nik : $s('signer_nik', 'HCM-2021-001');
         $showSignature = (bool) $s('show_signature_on_pdf', true);
         $showStamp = (bool) $s('show_stamp_on_pdf', true);
 
@@ -56,9 +69,13 @@ class HcmPdfHelper
             ? storage_path('app/public/system/vHtjoYxbSXFbyBNfqOWKsiy3t310jJOhTlZhYcpD.png')
             : (file_exists(storage_path('app/public/system/logo.svg')) ? storage_path('app/public/system/logo.svg') : public_path('images/logo.png'));
 
-        $logoBase64 = self::fileToBase64($s('logo'), $defaultLogoFallback);
-        $signatureBase64 = self::fileToBase64($s('signature'));
-        $stampBase64 = self::fileToBase64($s('stamp'));
+        $logoPath = $c('logo', $s('logo'));
+        // Tanda tangan mengikuti orangnya: jangan pakai milik umum bila CV punya penandatangan sendiri.
+        $signaturePath = $company?->signer_name ? $company->signature : $c('signature', $s('signature'));
+        $stampPath = $c('stamp', $s('stamp'));
+        $logoBase64 = self::fileToBase64($logoPath, $defaultLogoFallback);
+        $signatureBase64 = self::fileToBase64($signaturePath);
+        $stampBase64 = self::fileToBase64($stampPath);
 
         // Kontak terkompilasi
         $contacts = array_values(array_filter([$phone, $email, $website, $socials]));
@@ -66,6 +83,10 @@ class HcmPdfHelper
         $data = [
             'theme_color' => $themeColor,
             'company_name' => $companyName,
+            'company_code' => $company?->short_code ?: HcmCompanyProfile::defaultCode($companyName),
+            'company_business_type' => $company?->business_type,
+            'company_npwp' => $company?->npwp,
+            'company_nib' => $company?->nib,
             'division_name' => $divisionName,
             'company_tagline' => $tagline,
             'company_address' => $address,
@@ -90,12 +111,33 @@ class HcmPdfHelper
             'logo_base64' => $logoBase64,
             'signature_base64' => $signatureBase64,
             'stamp_base64' => $stampBase64,
+            'logo_file' => $logoPath,
+            'signature_file' => $signaturePath,
+            'stamp_file' => $stampPath,
 
             'current_date_formatted' => now()->isoFormat('D MMMM Y'),
             'current_datetime_formatted' => now()->isoFormat('D MMMM Y, HH:mm') . ' WIB',
         ];
 
         return array_merge($data, $overrides);
+    }
+
+    /**
+     * Muat ulang gambar kop dari path tersimpan (dipakai surat terbit yang datanya dibekukan).
+     */
+    public static function withImages(array $profile): array
+    {
+        if (array_key_exists('logo_base64', $profile)) {
+            return $profile;
+        }
+        $fallback = self::getProfileData()['logo_base64'];
+
+        return [
+            ...$profile,
+            'logo_base64' => self::fileToBase64($profile['logo_file'] ?? null) ?: $fallback,
+            'signature_base64' => self::fileToBase64($profile['signature_file'] ?? null),
+            'stamp_base64' => self::fileToBase64($profile['stamp_file'] ?? null),
+        ];
     }
 
     /**
