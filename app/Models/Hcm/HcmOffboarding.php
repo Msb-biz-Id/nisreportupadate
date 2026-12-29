@@ -27,7 +27,7 @@ class HcmOffboarding extends Model
     protected function casts(): array
     {
         return [
-            'exit_date' => 'date',
+            'exit_date' => 'date:Y-m-d',
         ];
     }
 

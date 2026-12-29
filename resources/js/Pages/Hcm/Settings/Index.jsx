@@ -7,6 +7,7 @@ import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
 import { Textarea } from '@/Components/ui/textarea';
 import { Badge } from '@/Components/ui/badge';
+import { countedHours, estimateAmount, HOLIDAY, hoursText, WORKDAY } from '@/lib/overtime';
 import CompanyProfilesTab from '@/Components/Hcm/CompanyProfilesTab';
 import {
     Building2,
@@ -25,6 +26,14 @@ import {
     PenTool,
     Stamp,
 } from 'lucide-react';
+
+const SETTING_TABS = [
+    { value: 'profile', label: 'Profil Umum HCM', icon: Building2 },
+    { value: 'companies', label: 'Data Perusahaan (CV/PT)', icon: Stamp },
+    { value: 'overtime', label: 'Biaya Lembur Dinamis', icon: Clock },
+    { value: 'meal', label: 'Aturan Uang Makan', icon: UtensilsCrossed },
+    { value: 'payroll', label: 'Distribusi Slip & Email BRI', icon: Mail },
+];
 
 export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_allowance = {}, payroll = {}, companies = [] }) {
     const [activeTab, setActiveTab] = useState('profile');
@@ -69,6 +78,7 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
         weekday_first_half_rate: overtime.weekday_first_half_rate ?? 5000,
         weekend_hourly_rate: overtime.weekend_hourly_rate ?? 15000,
         weekend_first_half_rate: overtime.weekend_first_half_rate ?? 10000,
+        block_minutes: overtime.block_minutes ?? 30,
     });
 
     // Form 3: Uang Makan & Payroll Cut-off
@@ -84,7 +94,6 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
 
     // Form 4: Distribusi Slip & Notifikasi Email Otomatis (Delay Setor Bank BRI)
     const payrollForm = useForm({
-        cutoff_day: payroll.cutoff_day ?? 25,
         auto_send_slip_email: Boolean(payroll.auto_send_slip_email),
         slip_email_delay_minutes: payroll.slip_email_delay_minutes ?? 60,
         send_salary_slip_email: payroll.send_salary_slip_email ?? true,
@@ -93,24 +102,12 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
     });
 
     // Interactive Simulator State for Overtime
-    const [simHours, setSimHours] = useState(2.5);
+    const [simMinutes, setSimMinutes] = useState(100);
     const [simIsWeekend, setSimIsWeekend] = useState(false);
-
-    const calculatedSimAmount = useMemo(() => {
-        const hours = parseFloat(simHours) || 0;
-        const rates = {
-            hourly: simIsWeekend
-                ? Number(overtimeForm.data.weekend_hourly_rate)
-                : Number(overtimeForm.data.weekday_hourly_rate),
-            firstHalf: simIsWeekend
-                ? Number(overtimeForm.data.weekend_first_half_rate)
-                : Number(overtimeForm.data.weekday_first_half_rate),
-        };
-
-        if (hours < 0.5) return 0;
-        if (hours === 0.5) return rates.firstHalf;
-        return Math.round(hours * rates.hourly);
-    }, [simHours, simIsWeekend, overtimeForm.data]);
+    const simBlock = Number(overtimeForm.data.block_minutes);
+    const simHours = countedHours(simMinutes / 60, simBlock);
+    const simType = simIsWeekend ? HOLIDAY : WORKDAY;
+    const calculatedSimAmount = estimateAmount(simHours, simType, overtimeForm.data);
 
     const handleLogoChange = (e) => {
         const file = e.target.files[0];
@@ -192,6 +189,8 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
         profileForm.post(route('hcm.settings.profile.update'), {
             forceFormData: true,
             preserveScroll: true,
+            // Berkas yang sudah terkirim tidak ikut terunggah lagi pada simpan berikutnya.
+            onSuccess: () => profileForm.setData((prev) => ({ ...prev, logo: null, signature: null, stamp: null, remove_logo: false, remove_signature: false, remove_stamp: false })),
         });
     };
 
@@ -241,80 +240,33 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                     </Link>
                 </div>
 
-                {/* Tab Navigation Navigation */}
-                <div className="flex items-center space-x-1 border-b border-zinc-200 dark:border-zinc-800 pb-px overflow-x-auto">
-                    <button
-                        type="button"
-                        onClick={() => setActiveTab('profile')}
-                        className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition whitespace-nowrap ${
-                            activeTab === 'profile'
-                                ? 'border-red-600 text-red-600 dark:border-red-500 dark:text-red-400'
-                                : 'border-transparent text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
-                        }`}
-                    >
-                        <Building2 className="h-4 w-4" />
-                        Profil Umum HCM
-                    </button>
+                <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+                <nav className="grid shrink-0 gap-1 lg:sticky lg:top-20 lg:w-56" aria-label="Menu pengaturan HCM">
+                    {SETTING_TABS.map(({ value, label, icon: Icon }) => (
+                        <button
+                            key={value}
+                            type="button"
+                            aria-current={activeTab === value ? 'page' : undefined}
+                            onClick={() => setActiveTab(value)}
+                            className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium transition ${
+                                activeTab === value
+                                    ? 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400'
+                                    : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-200'
+                            }`}
+                        >
+                            <Icon className="h-4 w-4 shrink-0" />
+                            {label}
+                        </button>
+                    ))}
+                </nav>
 
-                    <button
-                        type="button"
-                        onClick={() => setActiveTab('companies')}
-                        className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition whitespace-nowrap ${
-                            activeTab === 'companies'
-                                ? 'border-red-600 text-red-600 dark:border-red-500 dark:text-red-400'
-                                : 'border-transparent text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
-                        }`}
-                    >
-                        <Stamp className="h-4 w-4" />
-                        Data Perusahaan (CV/PT)
-                    </button>
-
-                    <button
-                        type="button"
-                        onClick={() => setActiveTab('overtime')}
-                        className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition whitespace-nowrap ${
-                            activeTab === 'overtime'
-                                ? 'border-red-600 text-red-600 dark:border-red-500 dark:text-red-400'
-                                : 'border-transparent text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
-                        }`}
-                    >
-                        <Clock className="h-4 w-4" />
-                        Biaya Lembur Dinamis
-                    </button>
-
-                    <button
-                        type="button"
-                        onClick={() => setActiveTab('meal')}
-                        className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition whitespace-nowrap ${
-                            activeTab === 'meal'
-                                ? 'border-red-600 text-red-600 dark:border-red-500 dark:text-red-400'
-                                : 'border-transparent text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
-                        }`}
-                    >
-                        <UtensilsCrossed className="h-4 w-4" />
-                        Aturan Uang Makan
-                    </button>
-
-                    <button
-                        type="button"
-                        onClick={() => setActiveTab('payroll')}
-                        className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition whitespace-nowrap ${
-                            activeTab === 'payroll'
-                                ? 'border-red-600 text-red-600 dark:border-red-500 dark:text-red-400'
-                                : 'border-transparent text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
-                        }`}
-                    >
-                        <Mail className="h-4 w-4" />
-                        Distribusi Slip & Email BRI
-                    </button>
-                </div>
-
+                <div className="min-w-0 flex-1">
                 {activeTab === 'companies' && <CompanyProfilesTab companies={companies} />}
 
                 {/* TAB 1: PROFIL DIVISI, INSTANSI, PENANDATANGAN OTOMATIS & KOP SURAT BAKU */}
                 {activeTab === 'profile' && (
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                        <div className="lg:col-span-7 space-y-6">
+                    <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+                        <div className="xl:col-span-7 space-y-6">
                             <form onSubmit={submitProfile} className="space-y-6">
                                 {/* CARD 1: IDENTITAS DIVISI HCM & PERUSAHAAN */}
                                 <Card>
@@ -762,7 +714,7 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                         </div>
 
                         {/* LIVE PREVIEW KOP SURAT BAKU & BLOK TANDA TANGAN */}
-                        <div className="lg:col-span-5 space-y-4">
+                        <div className="xl:col-span-5 space-y-4">
                             <div className="sticky top-6">
                                 <Card className="border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 shadow-md">
                                     <CardHeader className="border-b border-zinc-100 dark:border-zinc-800 pb-3">
@@ -779,7 +731,7 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                     <CardContent className="p-5 space-y-6 text-zinc-800 dark:text-zinc-200 font-sans">
                                         {/* Mock Paper Surat Resmi */}
                                         <div className="p-4 bg-white dark:bg-zinc-950 border border-zinc-300 dark:border-zinc-800 rounded-lg shadow-sm">
-                                            {/* KOP SURAT BAKU DENGAN GARIS GANDA */}
+                                            {/* Susunannya sama dengan partials/kop.blade.php */}
                                             <div className="pb-2">
                                                 <table className="w-full border-collapse">
                                                     <tbody>
@@ -806,6 +758,7 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                                                 <p className="text-[10.5px] font-bold text-indigo-900 dark:text-indigo-400 uppercase tracking-tight mt-0.5">
                                                                     {profileForm.data.division_name || 'DIVISI HUMAN CAPITAL MANAGEMENT'}
                                                                 </p>
+                                                                {profileForm.data.company_tagline && <p className="text-[8px] text-zinc-500 mt-0.5">{profileForm.data.company_tagline}</p>}
                                                                 <p className="text-[9px] text-zinc-600 dark:text-zinc-400 line-clamp-2 mt-0.5">
                                                                     {profileForm.data.company_address || 'Alamat Lengkap Perusahaan / Kawasan Pabrik'}
                                                                 </p>
@@ -816,16 +769,13 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                                                         profileForm.data.company_website && `Web: ${profileForm.data.company_website}`,
                                                                     ].filter(Boolean).join(' | ')}
                                                                 </p>
+                                                                {profileForm.data.kop_header_line2 && <p className="text-[8px] text-zinc-500 mt-0.5">{profileForm.data.kop_header_line2}</p>}
                                                             </td>
                                                         </tr>
                                                     </tbody>
                                                 </table>
 
-                                                {/* GARIS GANDA BAKU RESMI INDONESIA */}
-                                                <div className="w-full mt-2.5">
-                                                    <div className="border-t-[2.5px] border-zinc-900 dark:border-zinc-100 w-full"></div>
-                                                    <div className="border-t-[0.8px] border-zinc-900 dark:border-zinc-100 w-full mt-0.5"></div>
-                                                </div>
+                                                <div className="mt-2.5 w-full border-t border-red-800"></div>
                                             </div>
 
                                             {/* DUMMY BADAN SURAT */}
@@ -902,7 +852,7 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                         <div className="text-xs text-zinc-500 bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800/50 p-3 rounded-lg flex items-start gap-2">
                                             <Info className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
                                             <p>
-                                                Format surat di atas memenuhi kaidah standar tata naskah dinas resmi Republik Indonesia dengan garis ganda (*official double-border*) serta tanda tangan sah pejabat HCM.
+                                                CV/PT yang datanya sudah diisi di tab Data Perusahaan memakai kop dan penandatangannya sendiri.
                                             </p>
                                         </div>
                                     </CardContent>
@@ -914,8 +864,8 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
 
                 {/* TAB 2: BIAYA LEMBUR DINAMIS */}
                 {activeTab === 'overtime' && (
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                        <div className="lg:col-span-7 space-y-6">
+                    <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+                        <div className="xl:col-span-7 space-y-6">
                             <form onSubmit={submitOvertime} className="space-y-6">
                                 <Card>
                                     <CardHeader>
@@ -924,15 +874,25 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                             Konfigurasi Tarif Lembur Dinamis
                                         </CardTitle>
                                         <CardDescription>
-                                            Atur nominal tarif dasar lembur per jam dan tarif tier 30 menit pertama untuk hari kerja maupun hari libur akhir pekan.
+                                            Tarif tetap per jam dan 30 menit pertama. Berlaku untuk pengajuan baru; yang sudah dikonfirmasi tidak berubah.
                                         </CardDescription>
                                     </CardHeader>
                                     <CardContent className="space-y-5">
-                                        <div className="p-3.5 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 rounded-lg text-xs text-blue-800 dark:text-blue-300 flex items-start gap-2">
-                                            <Info className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
-                                            <p>
-                                                Formula: Lembur &lt; 0.5 jam = Rp 0. Lembur tepat 0.5 jam = Tarif 30 Menit Pertama. Lembur &gt; 0.5 jam = Jam &times; Tarif Per Jam.
+                                        <div className="space-y-1.5">
+                                            <Label htmlFor="block_minutes">Kelipatan Waktu yang Dihitung *</Label>
+                                            <select
+                                                id="block_minutes"
+                                                value={overtimeForm.data.block_minutes}
+                                                onChange={(e) => overtimeForm.setData('block_minutes', Number(e.target.value))}
+                                                className="h-9 w-full rounded-md border border-zinc-200 bg-transparent px-3 text-sm dark:border-zinc-800 dark:bg-zinc-900"
+                                            >
+                                                <option value={30}>Per 30 menit</option>
+                                                <option value={60}>Per 1 jam penuh</option>
+                                            </select>
+                                            <p className="text-xs text-zinc-500">
+                                                Kurang dari {overtimeForm.data.block_minutes} menit tidak dihitung, begitu juga sisa menitnya. Contoh hari kerja: {[20, 30, 80, 100].map((m) => `${hoursText(m / 60)} = Rp ${estimateAmount(countedHours(m / 60, simBlock), WORKDAY, overtimeForm.data).toLocaleString('id-ID')}`).join('; ')}.
                                             </p>
+                                            {overtimeForm.errors.block_minutes && <p className="text-xs text-rose-600">{overtimeForm.errors.block_minutes}</p>}
                                         </div>
 
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -941,7 +901,7 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                                 <div className="flex items-center gap-2">
                                                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
                                                     <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
-                                                        Lembur Hari Kerja (Weekday)
+                                                        Lembur Hari Kerja
                                                     </h4>
                                                 </div>
 
@@ -977,7 +937,7 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                                 <div className="flex items-center gap-2">
                                                     <span className="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
                                                     <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
-                                                        Lembur Akhir Pekan / Libur
+                                                        Lembur Hari Libur (Rest Day / Tanggal Merah)
                                                     </h4>
                                                 </div>
 
@@ -1026,7 +986,7 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                         </div>
 
                         {/* LIVE OVERTIME SIMULATOR */}
-                        <div className="lg:col-span-5 space-y-4">
+                        <div className="xl:col-span-5 space-y-4">
                             <Card className="border-zinc-300 dark:border-zinc-700 shadow-md">
                                 <CardHeader className="border-b border-zinc-100 dark:border-zinc-800 pb-3">
                                     <CardTitle className="text-sm font-semibold flex items-center justify-between">
@@ -1044,16 +1004,16 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                         <div className="flex justify-between items-center text-xs font-medium">
                                             <span>Durasi Lembur yang Diuji:</span>
                                             <span className="font-bold text-sm text-red-600 dark:text-red-400">
-                                                {simHours} Jam
+                                                {hoursText(simMinutes / 60)}
                                             </span>
                                         </div>
                                         <input
                                             type="range"
                                             min="0"
-                                            max="12"
-                                            step="0.5"
-                                            value={simHours}
-                                            onChange={(e) => setSimHours(parseFloat(e.target.value))}
+                                            max="720"
+                                            step="10"
+                                            value={simMinutes}
+                                            onChange={(e) => setSimMinutes(Number(e.target.value))}
                                             className="w-full accent-red-600 cursor-pointer"
                                         />
                                         <div className="flex justify-between text-[10px] text-zinc-400">
@@ -1092,11 +1052,11 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                             Rp {calculatedSimAmount.toLocaleString('id-ID')}
                                         </div>
                                         <div className="text-[11px] text-zinc-400">
-                                            {simHours < 0.5
-                                                ? 'Di bawah batas minimum 30 menit (Rp 0)'
-                                                : simHours === 0.5
-                                                ? 'Menggunakan tarif khusus 30 menit pertama'
-                                                : `${simHours} jam × Rp ${(simIsWeekend ? overtimeForm.data.weekend_hourly_rate : overtimeForm.data.weekday_hourly_rate).toLocaleString('id-ID')} / jam`}
+                                            {simHours === 0
+                                                ? `Kurang dari ${simBlock} menit, tidak dihitung`
+                                                : simHours < 1
+                                                ? 'Memakai tarif 30 menit pertama'
+                                                : `${hoursText(simHours)} × Rp ${Number(simIsWeekend ? overtimeForm.data.weekend_hourly_rate : overtimeForm.data.weekday_hourly_rate).toLocaleString('id-ID')} / jam`}
                                         </div>
                                     </div>
                                 </CardContent>
@@ -1174,6 +1134,19 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                             />
                                             <p className="text-[10px] text-zinc-400">Maks. keterlambatan sebelum status hold.</p>
                                         </div>
+
+                                        <div className="space-y-1.5">
+                                            <Label htmlFor="max_permit_bonus_limit">Batas Izin untuk Bonus (Kali) *</Label>
+                                            <Input
+                                                id="max_permit_bonus_limit"
+                                                type="number"
+                                                min="0"
+                                                value={mealForm.data.max_permit_bonus_limit}
+                                                onChange={(e) => mealForm.setData('max_permit_bonus_limit', e.target.value)}
+                                                required
+                                            />
+                                            <p className="text-[10px] text-zinc-400">Izin melebihi batas ini membatalkan hak bonus bulan itu.</p>
+                                        </div>
                                     </div>
 
                                 </CardContent>
@@ -1183,10 +1156,10 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                 <CardHeader>
                                     <CardTitle className="text-base flex items-center gap-2">
                                         <Calendar className="h-4 w-4 text-amber-600" />
-                                        Batas Tanggal Cut-Off Penggajian (Payroll Cycle)
+                                        Pengingat Cut-Off & Bukti Izin
                                     </CardTitle>
                                     <CardDescription>
-                                        Batas tanggal penutupan absensi bulanan untuk proses kalkulasi gaji dan tunjangan.
+                                        Tanggal pengingat rekap absensi di Dashboard HCM, dan batas unggah bukti izin.
                                     </CardDescription>
                                 </CardHeader>
                                 <CardContent className="space-y-4">
@@ -1202,7 +1175,7 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                             required
                                         />
                                         <p className="text-xs text-zinc-500">
-                                            Contoh: Tanggal 25 berarti periode payroll dihitung dari tanggal 26 bulan lalu s/d 25 bulan berjalan.
+                                            Dashboard mengingatkan mulai 3 hari sebelumnya. Payroll dan uang makan tetap dihitung per bulan kalender (tanggal 1 s/d akhir bulan).
                                         </p>
                                     </div>
                                     <div className="max-w-xs space-y-1.5">
@@ -1448,40 +1421,10 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                                 <Badge variant="outline" className="text-[10px] bg-orange-50 text-orange-700 border-orange-200">Lembur & Jam Kerja</Badge>
                                             </div>
                                             <p className="text-xs text-zinc-500">
-                                                Slip rincian tanggal pelaksanaan lembur, jam kerja, tarif dasar (Rp 10.000 / Rp 15.000), total jam, dan total upah lembur yang dibayarkan.
+                                                Slip rincian tanggal pelaksanaan lembur, jam kerja, tarif dasar, total jam, dan total upah lembur yang dibayarkan.
                                             </p>
                                         </div>
                                     </label>
-                                </CardContent>
-                            </Card>
-
-                            {/* CARD 4: SIKLUS CUT-OFF */}
-                            <Card>
-                                <CardHeader>
-                                    <CardTitle className="text-base flex items-center gap-2">
-                                        <Calendar className="h-4 w-4 text-zinc-600" />
-                                        Tanggal Cut-Off Siklus Penggajian
-                                    </CardTitle>
-                                    <CardDescription>
-                                        Batas akhir penghitungan absensi bulanan sebelum proses penghitungan penggajian dimulai.
-                                    </CardDescription>
-                                </CardHeader>
-                                <CardContent>
-                                    <div className="max-w-xs space-y-1.5">
-                                        <Label htmlFor="payroll_cutoff_day">Tanggal Cut-Off Bulanan (1 - 31) *</Label>
-                                        <Input
-                                            id="payroll_cutoff_day"
-                                            type="number"
-                                            min="1"
-                                            max="31"
-                                            value={payrollForm.data.cutoff_day}
-                                            onChange={(e) => payrollForm.setData('cutoff_day', parseInt(e.target.value) || 25)}
-                                            required
-                                        />
-                                        <p className="text-[11px] text-zinc-400">
-                                            Contoh: Tanggal 25 berarti periode payroll dihitung dari tanggal 26 bulan lalu s/d tanggal 25 bulan berjalan.
-                                        </p>
-                                    </div>
                                 </CardContent>
                             </Card>
 
@@ -1498,7 +1441,8 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                         </form>
                     </div>
                 )}
-
+                </div>
+                </div>
             </div>
         </AppLayout>
     );

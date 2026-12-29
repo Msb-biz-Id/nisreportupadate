@@ -32,7 +32,8 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 class HcmAttendanceController extends Controller
 {
     /**
-     * Tampilkan Dashboard & Matriks Presensi HCM Terpadu (Kalender Bulanan, Rekap Dossier Multi-Bulan, & Entri Harian).
+     * Halaman presensi terpadu. Hanya data tab yang dibuka yang dihitung dan dikirim; matriks bulanan dan
+     * rekap tahunan ditampilkan per halaman, sedangkan kartu ringkasan tetap menghitung semua karyawan.
      */
     public function index(Request $request): Response
     {
@@ -44,31 +45,38 @@ class HcmAttendanceController extends Controller
         $categoryFilter = $request->query('category', 'all'); // 'all', 'REGULAR', 'INTERN'
         $departmentFilter = $request->query('department', 'all');
         $search = $request->query('search', '');
-        $activeTab = $request->query('tab', 'matrix'); // 'matrix', 'dossier', 'daily'
+        $activeTab = in_array($request->query('tab'), ['matrix', 'dossier', 'daily', 'gatepass'], true) ? $request->query('tab') : 'matrix';
 
         $escapedSearch = str_replace(['\\', '%', '_'], ['\\\\', '\%', '\_'], $search);
 
         // 1. Ambil karyawan aktif sesuai kriteria
         $employees = $this->getActiveEmployees($escapedSearch, $categoryFilter, $departmentFilter);
 
-        // 2. Data Matriks Kalender Bulanan (1 - 31 Hari)
         [$daysList, $defaultWorkDays, $startOfMonth, $endOfMonth] = $this->generateDaysList($selectedMonth);
-        $effectiveWorkDays = $this->calculateAverageWorkDays($employees, $startOfMonth, $defaultWorkDays);
-        $matrixEmployees = $this->getMonthlyMatrixEmployees($employees, $daysList, $startOfMonth, $endOfMonth);
 
-        // 3. Data Rekap Multi-Bulan (Dossier Tracker Seluruh Bulan Sepanjang Tahun)
-        [$allMonthsInYear, $dossierEmployees] = $this->getDossierData($employees, $selectedYear);
+        // 2. Karyawan pada halaman yang sedang dibuka (batas besar dipakai saat mencetak semuanya)
+        $perPage = min(1000, max(5, (int) $request->query('per_page', 15)));
+        $lastPage = max(1, (int) ceil($employees->count() / $perPage));
+        $page = min($lastPage, max(1, (int) $request->query('page', 1)));
+        $pageEmployees = $employees->forPage($page, $perPage)->values();
 
-        // 4. Data Entri Harian (Tanggal terpilih)
-        [$dailyAttendances, $dailyMatrixData] = $this->getDailyMatrixData($employees, $selectedDate);
-
-        // 5. Data Izin Keluar Kantor (Gate Pass)
+        // 3. Data tab yang dibuka
+        $matrixEmployees = $activeTab === 'matrix' ? $this->getMonthlyMatrixEmployees($pageEmployees, $daysList, $startOfMonth, $endOfMonth) : [];
+        [$allMonthsInYear, $dossierEmployees] = $activeTab === 'dossier' ? $this->getDossierData($pageEmployees, $selectedYear) : [[], []];
+        $dailyMatrixData = $activeTab === 'daily' ? $this->getDailyMatrixData($employees, $selectedDate) : collect();
         [$exitPermits, $gatepassMetrics] = $this->getGatePassData($selectedDate, $escapedSearch, $departmentFilter);
 
-        // 6. Metrik Global
-        $metrics = $this->buildIndexMetrics($employees->count(), $matrixEmployees, $effectiveWorkDays, $dailyMatrixData, $gatepassMetrics, $selectedDate);
+        // 4. Kartu ringkasan: selalu semua karyawan sesuai filter, bukan hanya halaman ini
+        $monthLabels = app(HcmAttendanceYearService::class)->dayLabels($employees, $startOfMonth, $endOfMonth);
+        $metrics = $this->buildIndexMetrics(
+            $monthLabels,
+            $this->calculateAverageWorkDays($employees, $daysList, $defaultWorkDays),
+            $dailyMatrixData,
+            $gatepassMetrics,
+            $selectedDate
+        );
 
-        // 7. Master data dropdowns
+        // 5. Master data dropdowns
         $departments = HcmMasterOption::getOptions('departemen') ?: HcmMasterOption::getOptions('departments');
         if (empty($departments)) {
             $departments = HcmEmployee::where('is_active', true)->whereNotNull('department')->distinct()->pluck('department')->values()->toArray();
@@ -79,23 +87,13 @@ class HcmAttendanceController extends Controller
         }
         $attachmentStatuses = HcmMasterOption::getOptions('status_lampiran') ?: ['Terlampir', 'Tidak Terlampir'];
 
-        $activeEmployeesForGatePass = $this->formatGatePassEmployees($employees);
-        $activeEmployeesForBulk = HcmEmployee::where('is_active', true)
-            ->select('id', 'employee_code', 'name', 'nickname', 'department', 'division')
-            ->orderBy('name')
-            ->get()
-            ->map(fn ($e) => [
-                'id' => $e->id,
-                'employee_code' => $e->employee_code,
-                'name' => $e->name,
-                'nickname' => $e->nickname,
-                'department' => $e->department,
-                'division' => $e->division,
-            ])->values();
-        $shifts = HcmWorkShift::where('is_active', true)->orderBy('shift_code')->get();
+        $activeEmployeesForGatePass = $activeTab === 'gatepass' ? $this->formatGatePassEmployees($employees) : [];
+        // Tombol absen massal hanya ada di tab matriks dan harian
+        $activeEmployeesForBulk = in_array($activeTab, ['matrix', 'daily'], true)
+            ? HcmEmployee::where('is_active', true)->orderBy('name')->toBase()->get(['id', 'employee_code', 'name', 'nickname', 'department', 'division'])
+            : [];
 
         return Inertia::render('Hcm/Attendance/Index', [
-            'activeTab' => $activeTab,
             'selectedMonth' => $selectedMonth,
             'selectedYear' => $selectedYear,
             'selectedDate' => $selectedDate,
@@ -107,12 +105,17 @@ class HcmAttendanceController extends Controller
             'exitPermits' => $exitPermits,
             'departments' => $departments,
             'divisions' => $divisions,
-            'shifts' => $shifts,
             'attachmentStatuses' => $attachmentStatuses,
             'attendanceCategories' => HcmAttendance::categories(),
             'activeEmployeesForGatePass' => $activeEmployeesForGatePass,
             'activeEmployeesForBulk' => $activeEmployeesForBulk,
             'metrics' => $metrics,
+            'pagination' => [
+                'total' => $employees->count(),
+                'per_page' => $perPage,
+                'current_page' => $page,
+                'last_page' => $lastPage,
+            ],
             'filters' => [
                 'tab' => $activeTab,
                 'month' => $selectedMonth,
@@ -129,17 +132,18 @@ class HcmAttendanceController extends Controller
      * Hitung agregasi metrik untuk tampilan index dashboard presensi.
      */
     private function buildIndexMetrics(
-        int $totalActive,
-        Collection $matrixEmployees,
+        array $monthLabels,
         int $effectiveWorkDays,
         Collection $dailyMatrixData,
         array $gatepassMetrics,
         string $selectedDate
     ): array {
-        $totalHadirBulan = (int) $matrixEmployees->sum(fn ($e) => $e['summary']['hadir'] + $e['summary']['pulang_cepat']);
-        $totalTerlambatBulan = (int) $matrixEmployees->sum(fn ($e) => $e['summary']['terlambat']);
-        $totalIzinSakitCutiBulan = (int) $matrixEmployees->sum(fn ($e) => $e['summary']['izin'] + $e['summary']['sakit'] + $e['summary']['cuti']);
-        $totalAlphaBulan = (int) $matrixEmployees->sum(fn ($e) => $e['summary']['alpha']);
+        $monthly = array_fill_keys(HcmAttendanceYearService::LABELS, 0);
+        foreach ($monthLabels as $labels) {
+            foreach (HcmAttendanceYearService::tally($labels) as $label => $count) {
+                $monthly[$label] += $count;
+            }
+        }
 
         // Harian: gunakan hasil matriks harian agar hari libur rutin tiap karyawan
         // tidak dihitung otomatis hadir atau belum diabsen.
@@ -154,12 +158,12 @@ class HcmAttendanceController extends Controller
         $isPastOrToday = $selectedDate <= Carbon::now()->toDateString();
 
         return [
-            'total_active' => $totalActive,
+            'total_active' => count($monthLabels),
             'monthly' => [
-                'total_hadir' => $totalHadirBulan,
-                'total_terlambat' => $totalTerlambatBulan,
-                'total_izin_sakit_cuti' => $totalIzinSakitCutiBulan,
-                'total_alpha' => $totalAlphaBulan,
+                'total_hadir' => $monthly['Hadir'] + $monthly['P. Cepat'],
+                'total_terlambat' => $monthly['Telat'],
+                'total_izin_sakit_cuti' => $monthly['Izin'] + $monthly['Sakit'] + $monthly['Cuti'],
+                'total_alpha' => $monthly['Alpha'],
                 'effective_work_days' => $effectiveWorkDays,
             ],
             'daily' => [
@@ -177,24 +181,17 @@ class HcmAttendanceController extends Controller
     /**
      * Rata-rata hari kerja efektif bulanan seluruh karyawan (memperhitungkan libur rutin masing-masing).
      */
-    private function calculateAverageWorkDays(Collection $employees, Carbon $monthStart, int $fallback = 1): int
+    private function calculateAverageWorkDays(Collection $employees, array $daysList, int $fallback = 1): int
     {
         if ($employees->isEmpty()) {
             return max(1, $fallback);
         }
 
-        $daysInMonth = $monthStart->daysInMonth;
-        $total = 0;
+        // Jumlah tiap hari (0=Minggu ... 6=Sabtu) cukup dihitung sekali untuk semua karyawan
+        $weekdays = array_count_values(array_column($daysList, 'day_of_week'));
+        $total = $employees->sum(fn ($emp) => count($daysList) - $weekdays[$emp->getWeeklyOffDayNumber()]);
 
-        foreach ($employees as $emp) {
-            for ($d = 1; $d <= $daysInMonth; $d++) {
-                if (! $emp->isWeeklyOffDay($monthStart->copy()->day($d))) {
-                    $total++;
-                }
-            }
-        }
-
-        return max(1, (int) round($total / max(1, $employees->count())));
+        return max(1, (int) round($total / $employees->count()));
     }
 
     /**
@@ -274,7 +271,7 @@ class HcmAttendanceController extends Controller
     {
         $employeeIds = $employees->pluck('id');
 
-        $monthlyAttendances = HcmAttendance::with('shift')
+        $monthlyAttendances = HcmAttendance::query()
             ->whereBetween('attendance_date', [$startOfMonth->toDateString(), $endOfMonth->toDateString()])
             ->whereIn('employee_id', $employeeIds)
             ->get();
@@ -304,27 +301,25 @@ class HcmAttendanceController extends Controller
         foreach ($monthlyAttendances as $att) {
             $dayNum = (int) Carbon::parse($att->attendance_date)->format('j');
             $attKeyed[$att->employee_id][$dayNum] = [
-                'id' => $att->id,
                 'category' => $att->attendance_category,
                 'clock_in' => $att->clock_in ? substr($att->clock_in, 0, 5) : null,
                 'clock_out' => $att->clock_out ? substr($att->clock_out, 0, 5) : null,
                 'notes' => $att->notes,
-                'attachment_url' => $att->attachment_url,
-                'shift_id' => $att->shift_id,
-                'shift_code' => $att->shift?->shift_code,
-                'shift_color' => $att->shift?->color_code,
-                'shift_name' => $att->shift?->name,
-                'late_minutes' => $att->late_minutes,
             ];
         }
 
         $labels = app(HcmAttendanceYearService::class)->dayLabels($employees, $startOfMonth, $endOfMonth, true);
+        $today = today()->toDateString();
 
-        return $employees->map(function ($emp) use ($daysList, $attKeyed, $monthlyLeaves, $monthlyRosters, $defaultGlobalShift, $labels) {
+        return $employees->map(function ($emp) use ($daysList, $attKeyed, $monthlyLeaves, $monthlyRosters, $defaultGlobalShift, $labels, $today) {
             $daysData = [];
 
             $empDefaultShift = $emp->defaultShift ?: $defaultGlobalShift;
-            $empLeaves = $monthlyLeaves->where('employee_id', $emp->id);
+            $empLeaves = $monthlyLeaves->where('employee_id', $emp->id)->map(fn ($l) => [
+                Carbon::parse($l->start_date)->toDateString(),
+                Carbon::parse($l->end_date)->toDateString(),
+                $l,
+            ]);
             $empOffDayNumber = $emp->getWeeklyOffDayNumber();
             $empLabels = $labels[$emp->id] ?? [];
 
@@ -333,7 +328,7 @@ class HcmAttendanceController extends Controller
                 $dateStr = $dayInfo['date'];
                 $rosterItem = $monthlyRosters->get($emp->id . '_' . $dayNum)?->first();
                 $rosterShift = $rosterItem?->shift;
-                $isOffForEmp = ($dayInfo['day_of_week'] ?? Carbon::parse($dateStr)->dayOfWeek) === $empOffDayNumber;
+                $isOffForEmp = $dayInfo['day_of_week'] === $empOffDayNumber;
                 $dayShift = $rosterShift ?: ($isOffForEmp ? null : $empDefaultShift);
                 $isWorkingDay = !($dayShift?->is_off_day) && ($rosterShift !== null || !$isOffForEmp);
                 // Karyawannya bekerja pada tanggal itu (sudah masuk dan belum keluar)
@@ -341,63 +336,31 @@ class HcmAttendanceController extends Controller
 
                 if (isset($attKeyed[$emp->id][$dayNum])) {
                     $record = $attKeyed[$emp->id][$dayNum];
-                    $record['shift_code'] = $record['shift_code'] ?? ($dayShift?->shift_code ?? 'REG');
-                    $record['shift_color'] = $record['shift_color'] ?? ($dayShift?->color_code ?? '#2563eb');
-                    $record['shift_name'] = $record['shift_name'] ?? ($dayShift?->name ?? 'Shift Reguler');
                     $record['is_off_day'] = !$isWorkingDay;
                 } else {
-                    $matchingLeave = $isWorkingDay ? $empLeaves->first(function ($l) use ($dateStr) {
-                        return Carbon::parse($l->start_date)->toDateString() <= $dateStr && Carbon::parse($l->end_date)->toDateString() >= $dateStr;
-                    }) : null;
+                    $matchingLeave = $isWorkingDay
+                        ? ($empLeaves->first(fn ($l) => $l[0] <= $dateStr && $l[1] >= $dateStr)[2] ?? null)
+                        : null;
 
                     if ($matchingLeave) {
                         $record = [
-                            'id' => null,
                             'category' => $matchingLeave->attendanceCategory(),
-                            'clock_in' => null,
-                            'clock_out' => null,
                             'notes' => "Cuti/Izin: {$matchingLeave->reason}",
-                            'attachment_url' => $matchingLeave->attachment_url,
-                            'shift_code' => $dayShift?->shift_code ?? 'REG',
-                            'shift_color' => $dayShift?->color_code ?? '#2563eb',
-                            'shift_name' => $dayShift?->name ?? 'Shift Reguler',
                             'is_off_day' => false,
-                            'late_minutes' => 0,
                         ];
-                    } else {
+                    } elseif ($isCounted && $isWorkingDay) {
                         // Kebijakan presensi: HANYA pengecualian (tidak masuk, terlambat, izin, sakit, cuti, alpha)
                         // yang dicatat. Semua hari kerja sebulan penuh berstatus awal HADIR; yang belum tiba
                         // ditandai is_planned dan tidak masuk hitungan rekap.
-                        if ($isCounted && $isWorkingDay) {
-                            $record = [
-                                'id' => null,
-                                'category' => 'Hadir',
-                                'is_planned' => $dateStr > today()->toDateString(),
-                                'clock_in' => $dayShift?->start_time ? substr($dayShift->start_time, 0, 5) : null,
-                                'clock_out' => $dayShift?->end_time ? substr($dayShift->end_time, 0, 5) : null,
-                                'notes' => null,
-                                'attachment_url' => null,
-                                'shift_code' => $dayShift?->shift_code ?? 'REG',
-                                'shift_color' => $dayShift?->color_code ?? '#2563eb',
-                                'shift_name' => $dayShift?->name ?? 'Shift Reguler',
-                                'is_off_day' => false,
-                                'late_minutes' => 0,
-                            ];
-                        } else {
-                            $record = [
-                                'id' => null,
-                                'category' => null,
-                                'clock_in' => null,
-                                'clock_out' => null,
-                                'notes' => null,
-                                'attachment_url' => null,
-                                'shift_code' => $dayShift ? $dayShift->shift_code : 'OFF',
-                                'shift_color' => $dayShift ? $dayShift->color_code : '#64748b',
-                                'shift_name' => $dayShift ? $dayShift->name : 'Libur Rutin',
-                                'is_off_day' => !$isWorkingDay,
-                                'late_minutes' => 0,
-                            ];
-                        }
+                        $record = [
+                            'category' => 'Hadir',
+                            'is_planned' => $dateStr > $today,
+                            'clock_in' => $dayShift?->start_time ? substr($dayShift->start_time, 0, 5) : null,
+                            'clock_out' => $dayShift?->end_time ? substr($dayShift->end_time, 0, 5) : null,
+                            'is_off_day' => false,
+                        ];
+                    } else {
+                        $record = ['category' => null, 'is_off_day' => !$isWorkingDay];
                     }
                 }
 
@@ -453,21 +416,9 @@ class HcmAttendanceController extends Controller
         $allMonthsInYear = [];
         for ($m = 1; $m <= 12; $m++) {
             $ym = sprintf('%04d-%02d', $selectedYear, $m);
-            $mStart = Carbon::parse($ym . '-01');
-            $wDays = 0;
-            for ($day = 1; $day <= $mStart->daysInMonth; $day++) {
-                $d = $mStart->copy()->day($day);
-                // Default libur rutin: Minggu (1 hari/minggu)
-                if ($d->dayOfWeek !== Carbon::SUNDAY) {
-                    $wDays++;
-                }
-            }
             $allMonthsInYear[] = [
                 'year_month' => $ym,
-                'month_num' => $m,
-                'month_name' => $monthNamesIndo[$m],
                 'full_label' => "{$monthNamesIndo[$m]} {$selectedYear}",
-                'work_days' => max(1, $wDays),
                 'is_current' => $ym === $currentYearMonth,
             ];
         }
@@ -488,31 +439,13 @@ class HcmAttendanceController extends Controller
                 'cuti' => $tally['Cuti'],
                 'alpha' => $tally['Alpha'],
                 'total' => HcmAttendanceYearService::workDays($tally),
-                'elapsed_work_days' => HcmAttendanceYearService::workDays($tally),
                 'rate' => HcmAttendanceYearService::percent($tally),
             ];
 
             $monthsSummary = [];
-            foreach ($allMonthsInYear as $mInfo) {
-                $ym = $mInfo['year_month'];
-                $summary = $row(HcmAttendanceYearService::tally($byMonth[$ym] ?? []));
-
-                $mStart = Carbon::parse($ym . '-01');
-                $empWorkDays = 0;
-                for ($day = 1; $day <= $mStart->daysInMonth; $day++) {
-                    $empWorkDays += $emp->isWeeklyOffDay($mStart->copy()->day($day)) ? 0 : 1;
-                }
-
-                $monthsSummary[$ym] = [
-                    'year_month' => $ym,
-                    'month_name' => $mInfo['month_name'],
-                    'full_label' => $mInfo['full_label'],
-                    ...$summary,
-                    'work_days' => max(1, $empWorkDays),
-                    'has_data' => $summary['total'] > 0,
-                ];
+            foreach ($allMonthsInYear as ['year_month' => $ym]) {
+                $monthsSummary[$ym] = $row(HcmAttendanceYearService::tally($byMonth[$ym] ?? []));
             }
-            $annual = $row(HcmAttendanceYearService::tally($labels[$emp->id] ?? []));
 
             return [
                 'employee_id' => $emp->id,
@@ -525,7 +458,7 @@ class HcmAttendanceController extends Controller
                 'weekly_off_day' => $emp->getWeeklyOffDayName(),
                 'weekly_off_day_label' => $emp->getWeeklyOffDayLabel(),
                 'months' => $monthsSummary,
-                'annual_totals' => [...$annual, 'work_days' => $annual['elapsed_work_days']],
+                'annual_totals' => $row(HcmAttendanceYearService::tally($labels[$emp->id] ?? [])),
             ];
         });
 
@@ -535,25 +468,25 @@ class HcmAttendanceController extends Controller
     /**
      * Susun baris entri harian untuk tanggal yang dipilih.
      */
-    private function getDailyMatrixData(Collection $employees, string $selectedDate): array
+    private function getDailyMatrixData(Collection $employees, string $selectedDate): Collection
     {
         $employeeIds = $employees->pluck('id');
 
         $dailyAttendances = HcmAttendance::with('shift')
-            ->whereDate('attendance_date', $selectedDate)
+            ->where('attendance_date', $selectedDate)
             ->whereIn('employee_id', $employeeIds)
             ->get()
             ->keyBy('employee_id');
 
         $dailyLeaves = HcmLeaveRequest::approved()
-            ->whereDate('start_date', '<=', $selectedDate)
-            ->whereDate('end_date', '>=', $selectedDate)
+            ->where('start_date', '<=', $selectedDate)
+            ->where('end_date', '>=', $selectedDate)
             ->whereIn('employee_id', $employeeIds)
             ->get()
             ->keyBy('employee_id');
 
         $dailyRosters = HcmShiftRoster::with('shift')
-            ->whereDate('roster_date', $selectedDate)
+            ->where('roster_date', $selectedDate)
             ->whereIn('employee_id', $employeeIds)
             ->get()
             ->keyBy('employee_id');
@@ -563,7 +496,7 @@ class HcmAttendanceController extends Controller
 
         $selectedDateCarbon = Carbon::parse($selectedDate);
 
-        $dailyMatrixData = $employees->map(function ($emp) use ($dailyAttendances, $dailyLeaves, $dailyRosters, $defaultGlobalShift, $selectedDateCarbon) {
+        return $employees->map(function ($emp) use ($dailyAttendances, $dailyLeaves, $dailyRosters, $defaultGlobalShift, $selectedDateCarbon) {
             $att = $dailyAttendances->get($emp->id);
             $leave = $dailyLeaves->get($emp->id);
             $roster = $dailyRosters->get($emp->id);
@@ -614,8 +547,6 @@ class HcmAttendanceController extends Controller
                 'has_active_leave' => (bool) $leaveName,
             ];
         });
-
-        return [$dailyAttendances, $dailyMatrixData];
     }
 
     /**
@@ -624,7 +555,7 @@ class HcmAttendanceController extends Controller
     private function getGatePassData(string $selectedDate, string $escapedSearch, string $departmentFilter): array
     {
         $exitPermitsQuery = HcmOfficeExitPermit::with(['employee:id,employee_code,name,nickname,department,division,photo_url', 'creator:id,name'])
-            ->whereDate('permit_date', $selectedDate)
+            ->where('permit_date', $selectedDate)
             ->when($escapedSearch, function ($query, $term) {
                 $query->where(function ($q) use ($term) {
                     $q->where('purpose', 'like', "%{$term}%")
@@ -712,7 +643,7 @@ class HcmAttendanceController extends Controller
             return redirect()->back()->with('error', 'Belum ada yang disimpan. Pilih status kehadiran minimal satu karyawan dulu.');
         }
 
-        $recorded = HcmAttendance::whereDate('attendance_date', $date)->pluck('employee_id')->flip();
+        $recorded = HcmAttendance::where('attendance_date', $date)->pluck('employee_id')->flip();
         $items = array_filter($items, fn ($item) => ! HcmAttendance::isAlreadyDefault($date, $item['attendance_category'], $recorded->has($item['employee_id'])));
         if (! $items) {
             return redirect()->back()->with('success', 'Tidak ada yang perlu disimpan: semua karyawan sudah Hadir otomatis pada tanggal ini.');
@@ -805,8 +736,8 @@ class HcmAttendanceController extends Controller
 
         $leaves = HcmLeaveRequest::approved()
             ->whereIn('employee_id', $ids)
-            ->whereDate('start_date', '<=', $range[1])
-            ->whereDate('end_date', '>=', $range[0])
+            ->where('start_date', '<=', $range[1])
+            ->where('end_date', '>=', $range[0])
             ->get()
             ->groupBy('employee_id');
         $existing = HcmAttendance::whereIn('employee_id', $ids)
@@ -815,8 +746,8 @@ class HcmAttendanceController extends Controller
             ->keyBy(fn ($a) => $dayKey($a->employee_id, $a->attendance_date));
         $rosters = HcmShiftRoster::with('shift')
             ->whereIn('employee_id', $ids)
-            ->whereDate('roster_date', '>=', $range[0])
-            ->whereDate('roster_date', '<=', $range[1])
+            ->where('roster_date', '>=', $range[0])
+            ->where('roster_date', '<=', $range[1])
             ->get()
             ->keyBy(fn ($r) => $dayKey($r->employee_id, $r->roster_date));
 
@@ -827,6 +758,7 @@ class HcmAttendanceController extends Controller
             $start, $end, $validated, $employees, $employeeIds, $selectedShift, $category, $isAbsence, $isExplicitDay,
             $notes, $override, $leaves, $existing, $rosters, $dayKey, &$savedDays, &$savedEmployees
         ) {
+            $rows = [];
             foreach ($employees as $emp) {
                 $joined = $emp->join_date ?: $emp->original_join_date;
 
@@ -864,22 +796,24 @@ class HcmAttendanceController extends Controller
                         $clockOut = Carbon::parse(($validated['clock_out'] ?? null) ?: ($shift?->end_time ?: '17:00'))->format('H:i:s');
                     }
 
-                    HcmAttendance::updateOrCreate(
-                        ['attendance_date' => $date, 'employee_id' => $emp->id],
-                        [
-                            'position' => $emp->division ?: $emp->position,
-                            'shift_id' => $shift?->id,
-                            'attendance_category' => $category,
-                            'clock_in' => $clockIn,
-                            'clock_out' => $clockOut,
-                            'notes' => $notes ?: ($shift && ! $isAbsence ? "Shift: {$shift->name}" : null),
-                            'attachment_status' => 'Tidak Terlampir',
-                            'created_by' => Auth::id(),
-                        ]
-                    );
+                    $rows[] = [
+                        'attendance_date' => $date,
+                        'employee_id' => $emp->id,
+                        'position' => $emp->division ?: $emp->position,
+                        'shift_id' => $shift?->id,
+                        'attendance_category' => $category,
+                        'clock_in' => $clockIn,
+                        'clock_out' => $clockOut,
+                        'notes' => $notes ?: ($shift && ! $isAbsence ? "Shift: {$shift->name}" : null),
+                        'attachment_status' => 'Tidak Terlampir',
+                        'created_by' => Auth::id(),
+                    ];
                     $savedDays++;
                     $savedEmployees[$emp->id] = true;
                 }
+            }
+            foreach (array_chunk($rows, 200) as $chunk) {
+                HcmAttendance::upsert($chunk, ['attendance_date', 'employee_id'], array_keys(array_diff_key($chunk[0], ['attendance_date' => 1, 'employee_id' => 1])));
             }
         });
 
@@ -909,7 +843,7 @@ class HcmAttendanceController extends Controller
 
         [$daysList, $defaultWorkDays, $startOfMonth, $endOfMonth] = $this->generateDaysList($selectedMonth);
         $employees = $this->getActiveEmployees($escapedSearch, $categoryFilter, $departmentFilter);
-        $effectiveWorkDays = $this->calculateAverageWorkDays($employees, $startOfMonth, $defaultWorkDays);
+        $effectiveWorkDays = $this->calculateAverageWorkDays($employees, $daysList, $defaultWorkDays);
         $matrixEmployees = $this->getMonthlyMatrixEmployees($employees, $daysList, $startOfMonth, $endOfMonth);
 
         $departments = HcmMasterOption::getOptions('departemen') ?: HcmMasterOption::getOptions('departments');
@@ -970,7 +904,7 @@ class HcmAttendanceController extends Controller
         $emp = HcmEmployee::with('defaultShift')->findOrFail($validated['employee_id']);
         $shiftId = $validated['shift_id'] ?? null;
         if (!$shiftId) {
-            $roster = HcmShiftRoster::where('employee_id', $emp->id)->whereDate('roster_date', $validated['date'])->first();
+            $roster = HcmShiftRoster::where('employee_id', $emp->id)->where('roster_date', $validated['date'])->first();
             $shiftId = $roster?->shift_id ?? ($emp->default_shift_id ?? HcmWorkShift::where('shift_code', 'REG')->value('id'));
         }
         $shift = $shiftId ? HcmWorkShift::find($shiftId) : null;

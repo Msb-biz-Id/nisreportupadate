@@ -221,49 +221,42 @@ class HcmRecruitmentController extends Controller
         $statusFilter = $request->query('status', 'all');
         $jobFilter = $request->query('job_id', 'all');
         $blacklistFilter = $request->query('blacklist', 'all');
-        $invitationFilter = $request->query('invitation', 'all');
-        $attendanceFilter = $request->query('attendance', 'all');
 
         $escapedSearch = str_replace(['\\', '%', '_'], ['\\\\', '\%', '\_'], $search);
 
         $perPage = (int) $request->query('per_page', 15);
         $perPage = in_array($perPage, [10, 15, 20, 25, 50, 100]) ? $perPage : 15;
 
-        $applicants = HcmJobApplicant::with([
-            'jobPosting:id,slug,title,department,position',
-            'convertedEmployee:id,employee_code,name',
-            'interviews',
-        ])
+        $filtered = HcmJobApplicant::query()
             ->when($escapedSearch, fn ($q, $t) => $q->where(fn ($sub) =>
                 $sub->where('name', 'like', "%{$t}%")
                     ->orWhere('applicant_code', 'like', "%{$t}%")
                     ->orWhere('phone_number', 'like', "%{$t}%")
                     ->orWhere('email', 'like', "%{$t}%")
             ))
-            ->when($statusFilter !== 'all', fn ($q) => $q->where('status', $statusFilter))
             ->when($blacklistFilter === 'yes', fn ($q) => $q->where('is_blacklisted', true))
             ->when($blacklistFilter === 'no', fn ($q) => $q->where('is_blacklisted', false))
-            ->when($invitationFilter !== 'all', fn ($q) => $q->where('invitation_status', $invitationFilter))
-            ->when($attendanceFilter !== 'all', fn ($q) => $q->where('onboarding_attendance', $attendanceFilter))
             ->when($jobFilter !== 'all', function ($q) use ($jobFilter) {
                 if (is_numeric($jobFilter)) {
                     $q->where('job_posting_id', (int) $jobFilter);
                 } else {
                     $q->whereHas('jobPosting', fn ($jq) => $jq->where('slug', $jobFilter));
                 }
-            })
+            });
+
+        // Jumlah tiap tahap mengikuti pencarian dan filter lain yang sedang dipakai.
+        $stageCounts = (clone $filtered)->toBase()->selectRaw('status, COUNT(*) as total')->groupBy('status')->pluck('total', 'status');
+
+        $applicants = $filtered
+            ->with([
+                'jobPosting:id,slug,title,department,position',
+                'convertedEmployee:id,employee_code,name',
+                'interviews',
+            ])
+            ->when($statusFilter !== 'all', fn ($q) => $q->where('status', $statusFilter))
             ->orderBy('id', 'desc')
             ->paginate($perPage)
             ->withQueryString();
-
-        $metrics = [
-            'total_applicants' => HcmJobApplicant::count(),
-            'submitted' => HcmJobApplicant::where('status', 'SUBMITTED')->count(),
-            'interview' => HcmJobApplicant::where('status', 'INTERVIEW')->count(),
-            'accepted' => HcmJobApplicant::where('status', 'ACCEPTED')->count(),
-            'converted' => HcmJobApplicant::whereNotNull('converted_employee_id')->count(),
-            'blacklisted' => HcmJobApplicant::where('is_blacklisted', true)->count(),
-        ];
 
         $jobOptions = HcmJobPosting::select('id', 'slug', 'title', 'department')
             ->orderBy('title')
@@ -278,10 +271,8 @@ class HcmRecruitmentController extends Controller
                 'status' => $statusFilter,
                 'job_id' => $jobFilter,
                 'blacklist' => $blacklistFilter,
-                'invitation' => $invitationFilter,
-                'attendance' => $attendanceFilter,
             ],
-            'metrics' => $metrics,
+            'stageCounts' => ['all' => $stageCounts->sum()] + $stageCounts->all(),
             'jobOptions' => $jobOptions,
             'dropdowns' => $dropdowns,
         ]);
@@ -303,9 +294,16 @@ class HcmRecruitmentController extends Controller
             'hcm_notes' => ['nullable', 'string'],
             'interview_date' => ['nullable', 'date'],
             'interview_location' => ['nullable', 'string', 'max:200'],
-            'interviewer_notes' => ['nullable', 'string'],
             'rejection_reason' => ['nullable', 'string'],
         ]);
+
+        if (! empty($validated['interview_date'])) {
+            $validated['interview_date'] = \Illuminate\Support\Carbon::parse($validated['interview_date'])->toDateTimeString();
+        }
+
+        if ($applicant->converted_employee_id && $validated['status'] !== 'ACCEPTED') {
+            throw ValidationException::withMessages(['status' => 'Pelamar ini sudah menjadi karyawan, tahapnya tidak bisa diubah. Gunakan Proses Keluar di data karyawan.']);
+        }
 
         $newEmployee = DB::transaction(function () use ($applicant, $validated) {
             $applicant->update($validated);
@@ -317,15 +315,18 @@ class HcmRecruitmentController extends Controller
             return null;
         });
 
-        ActivityLogger::log('update', 'hcm', $applicant, "Memperbarui status pelamar {$applicant->name} menjadi {$validated['status']}");
+        ActivityLogger::log('update', 'hcm', $applicant, "Memperbarui status pelamar {$applicant->name} menjadi {$applicant->status_label}");
 
         if ($newEmployee) {
             ActivityLogger::log('create', 'hcm', $newEmployee, "Konversi otomatis pelamar {$applicant->name} (ACCEPTED) menjadi karyawan Training ({$newEmployee->employee_code})");
 
-            return redirect()->back()->with('success', "Status pelamar {$applicant->name} diperbarui menjadi ACCEPTED dan otomatis terdaftar sebagai karyawan Trainee (Probation) dengan NIK {$newEmployee->employee_code}.");
+            return redirect()->back()->with('success', "Status pelamar {$applicant->name} diperbarui menjadi Diterima dan otomatis terdaftar sebagai karyawan Trainee (Probation) dengan NIK {$newEmployee->employee_code}.");
         }
 
-        return redirect()->back()->with('success', "Status pelamar {$applicant->name} berhasil diperbarui menjadi {$validated['status']}.");
+        $absent = $applicant->converted_employee_id && $applicant->onboarding_attendance === 'Tidak Hadir';
+
+        return redirect()->back()->with('success', "Data seleksi {$applicant->name} tersimpan (tahap: {$applicant->status_label})."
+            . ($absent ? ' Data karyawannya masih aktif, gunakan Proses Keluar bila batal bekerja.' : ''));
     }
 
     /**
@@ -362,6 +363,10 @@ class HcmRecruitmentController extends Controller
      */
     private function convertApplicantToEmployee(HcmJobApplicant $applicant, array $overrides = []): HcmEmployee
     {
+        if ($applicant->is_blacklisted) {
+            throw ValidationException::withMessages(['status' => 'Pelamar ini masuk blacklist. Lepas dulu status blacklist-nya sebelum diterima.']);
+        }
+
         $applicant->loadMissing('jobPosting');
         $posting = $applicant->jobPosting;
 
@@ -484,6 +489,9 @@ class HcmRecruitmentController extends Controller
         $interview = HcmApplicantInterview::create($validated);
 
         $this->syncApplicantFromInterviews($applicant);
+        // Sudah diwawancara berarti sudah hadir; tahap awal ikut maju ke Wawancara.
+        $applicant->update(['invitation_status' => 'Hadir Interview']
+            + (in_array($applicant->status, ['SUBMITTED', 'SCREENING'], true) ? ['status' => 'INTERVIEW'] : []));
 
         ActivityLogger::log('create', 'hcm', $interview, "Menambah rekap wawancara {$applicant->name} ({$applicant->applicant_code})");
 
@@ -552,13 +560,8 @@ class HcmRecruitmentController extends Controller
     private function syncApplicantFromInterviews(HcmJobApplicant $applicant): void
     {
         $latest = $applicant->interviews()->first();
-        if (!$latest) {
-            return;
-        }
 
-        $applicant->update([
-            'interview_result' => $latest->interview_result ?? $applicant->interview_result,
-        ]);
+        $applicant->update(['interview_result' => $latest ? ($latest->interview_result ?: $applicant->interview_result) : null]);
     }
 
     /**
@@ -568,43 +571,34 @@ class HcmRecruitmentController extends Controller
     {
         Gate::authorize('hcm.manage-recruitment');
 
-        $selectedJobId = $request->query('job_id');
-
-        $rows = self::buildJobPerformance();
-
-        $selectedJob = null;
-        $selectedApplicants = collect();
-
-        if ($selectedJobId) {
-            $selectedJob = is_numeric($selectedJobId)
-                ? HcmJobPosting::find($selectedJobId)
-                : HcmJobPosting::where('slug', $selectedJobId)->first();
-            if ($selectedJob) {
-                $selectedApplicants = HcmJobApplicant::with(['interviews'])
-                    ->where('job_posting_id', $selectedJob->id)
-                    ->orderByDesc('id')
-                    ->get();
-            }
-        }
-
-        $summary = [
-            'total_jobs' => $rows->count(),
-            'total_applicants' => $rows->sum('total_applicants'),
-            'total_hired' => $rows->sum('hired'),
-            'avg_fulfillment' => $rows->count() > 0 ? round($rows->avg('fulfillment_rate'), 1) : 0,
-            'avg_time_to_hire' => $rows->whereNotNull('avg_time_to_hire')->count() > 0
-                ? round($rows->whereNotNull('avg_time_to_hire')->avg('avg_time_to_hire'), 1)
-                : null,
-        ];
-
         return Inertia::render('Hcm/Recruitment/Reports', [
-            'rows' => $rows->values(),
-            'summary' => $summary,
-            'channels' => self::channelPerformance(),
-            'selectedJob' => $selectedJob,
-            'selectedApplicants' => $selectedApplicants,
-            'filters' => ['job_id' => $selectedJobId],
+            ...self::reportData($request->query('job_id')),
+            'filters' => ['job_id' => $request->query('job_id')],
         ]);
+    }
+
+    /**
+     * Isi laporan rekrutmen untuk halaman, PDF, dan Excel. Bila satu loker dipilih, semuanya hanya milik loker itu.
+     */
+    public static function reportData(?string $jobId): array
+    {
+        $selectedJob = $jobId ? (new HcmJobPosting)->resolveRouteBinding($jobId) : null;
+        $rows = self::buildJobPerformance($selectedJob?->id)->values();
+
+        return [
+            'rows' => $rows,
+            'summary' => [
+                'total_jobs' => $rows->count(),
+                'total_applicants' => $rows->sum('total_applicants'),
+                'total_hired' => $rows->sum('hired'),
+                'avg_fulfillment' => round($rows->avg('fulfillment_rate') ?? 0, 1),
+            ],
+            'channels' => self::channelPerformance($selectedJob?->id),
+            'selectedJob' => $selectedJob,
+            'selectedApplicants' => $selectedJob
+                ? HcmJobApplicant::with(['interviews.creator:id,name', 'jobPosting', 'convertedEmployee:id,employee_code'])->where('job_posting_id', $selectedJob->id)->orderByDesc('id')->get()
+                : collect(),
+        ];
     }
 
     /**
@@ -614,17 +608,10 @@ class HcmRecruitmentController extends Controller
     {
         Gate::authorize('hcm.manage-recruitment');
 
-        $rows = self::buildJobPerformance();
-
-        $jobId = $request->query('job_id');
-        $selectedJob = $jobId
-            ? (is_numeric($jobId) ? HcmJobPosting::find($jobId) : HcmJobPosting::where('slug', $jobId)->first())
-            : null;
-        $applicants = $selectedJob
-            ? HcmJobApplicant::with(['interviews', 'jobPosting'])->where('job_posting_id', $selectedJob->id)->orderByDesc('id')->get()
-            : HcmJobApplicant::with(['interviews', 'jobPosting'])->orderByDesc('id')->get();
-
-        $channels = self::channelPerformance()->toArray();
+        ['rows' => $rows, 'channels' => $channels, 'selectedJob' => $selectedJob, 'selectedApplicants' => $applicants] = self::reportData($request->query('job_id'));
+        if (! $selectedJob) {
+            $applicants = HcmJobApplicant::with(['interviews', 'jobPosting'])->orderByDesc('id')->get();
+        }
 
         $scope = $selectedJob ? Str::slug($selectedJob->title) : 'Semua-Loker';
         $filename = 'Laporan_Rekrutmen_' . $scope . '_' . now()->format('Ymd') . '.xlsx';
@@ -632,7 +619,7 @@ class HcmRecruitmentController extends Controller
         ActivityLogger::log('export', 'hcm', $selectedJob, 'Export Excel laporan rekrutmen' . ($selectedJob ? ": {$selectedJob->title}" : ' (semua loker)'));
 
         return Excel::download(
-            new HcmRecruitmentReportExport($rows, $selectedJob, $applicants, Auth::user()?->name, $channels),
+            new HcmRecruitmentReportExport($rows, $selectedJob, $applicants, Auth::user()?->name, $channels->toArray()),
             $filename
         );
     }
@@ -644,7 +631,7 @@ class HcmRecruitmentController extends Controller
     {
         Gate::authorize('hcm.manage-recruitment');
 
-        $applicant->load(['jobPosting', 'interviews']);
+        $applicant->load(['jobPosting', 'interviews.creator:id,name', 'convertedEmployee:id,employee_code']);
         $filename = 'Profil_Pelamar_' . Str::slug($applicant->name) . '_' . ($applicant->applicant_code ?: $applicant->id) . '.xlsx';
 
         ActivityLogger::log('export', 'hcm', $applicant, "Export Excel profil pelamar: {$applicant->name} ({$applicant->applicant_code})");
@@ -658,19 +645,23 @@ class HcmRecruitmentController extends Controller
     /**
      * Bangun data performa rekrutmen agregat per loker.
      */
-    public static function buildJobPerformance(): \Illuminate\Support\Collection
+    public static function buildJobPerformance(?int $jobId = null): \Illuminate\Support\Collection
     {
-        $jobs = HcmJobPosting::withCount('applicants')->orderByDesc('id')->get();
+        $jobs = HcmJobPosting::with('applicants:id,job_posting_id,status,converted_employee_id,apply_date,converted_at')
+            ->when($jobId, fn ($q) => $q->whereKey($jobId))->orderByDesc('id')->get();
+        $interviews = HcmApplicantInterview::join('hcm_job_applicants as a', 'a.id', '=', 'hcm_applicant_interviews.applicant_id')
+            ->when($jobId, fn ($q) => $q->where('a.job_posting_id', $jobId))
+            ->groupBy('a.job_posting_id')->selectRaw('a.job_posting_id, count(*) as total')->pluck('total', 'job_posting_id');
 
-        return $jobs->map(function (HcmJobPosting $job) {
-            $applicants = HcmJobApplicant::where('job_posting_id', $job->id)->get();
+        return $jobs->map(function (HcmJobPosting $job) use ($interviews) {
+            $applicants = $job->applicants;
 
             $byStage = fn ($status) => $applicants->where('status', $status)->count();
             $hired = $applicants->whereNotNull('converted_employee_id')->count();
 
-            // Time-to-hire: rata-rata hari dari apply_date ke converted_at.
+            // Time-to-hire: rata-rata hari dari apply_date ke converted_at. Tanggal yang terbalik diabaikan.
             $tth = $applicants
-                ->filter(fn ($a) => $a->apply_date && $a->converted_at)
+                ->filter(fn ($a) => $a->apply_date && $a->converted_at && $a->apply_date <= $a->converted_at)
                 ->map(fn ($a) => $a->apply_date->startOfDay()->diffInDays($a->converted_at->startOfDay()));
 
             $total = $applicants->count();
@@ -698,7 +689,7 @@ class HcmRecruitmentController extends Controller
                 'fulfillment_rate' => $quota > 0 ? round(min(100, $hired / $quota * 100), 1) : 0,
                 'conversion_rate' => $total > 0 ? round($hired / $total * 100, 1) : 0,
                 'avg_time_to_hire' => $tth->count() > 0 ? round($tth->avg(), 1) : null,
-                'interviewed' => HcmApplicantInterview::whereHas('applicant', fn ($q) => $q->where('job_posting_id', $job->id))->count(),
+                'interviewed' => (int) $interviews->get($job->id, 0),
             ];
         });
     }
@@ -706,15 +697,16 @@ class HcmRecruitmentController extends Controller
     /**
      * Performa per saluran rekrutmen (ROI / efektivitas sumber kandidat).
      */
-    public static function channelPerformance(): \Illuminate\Support\Collection
+    public static function channelPerformance(?int $jobId = null): \Illuminate\Support\Collection
     {
         return HcmJobPosting::query()
+            ->when($jobId, fn ($q) => $q->whereKey($jobId))
+            ->withCount(['applicants', 'applicants as hired_count' => fn ($q) => $q->whereNotNull('converted_employee_id')])
             ->get()
             ->groupBy(fn ($j) => $j->recruitment_channel ?: 'Tidak Disebutkan')
             ->map(function ($jobs, $channel) {
-                $jobIds = $jobs->pluck('id');
-                $total = HcmJobApplicant::whereIn('job_posting_id', $jobIds)->count();
-                $hired = HcmJobApplicant::whereIn('job_posting_id', $jobIds)->whereNotNull('converted_employee_id')->count();
+                $total = $jobs->sum('applicants_count');
+                $hired = $jobs->sum('hired_count');
 
                 return [
                     'channel' => $channel,

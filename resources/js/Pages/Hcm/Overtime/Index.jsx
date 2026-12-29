@@ -388,7 +388,7 @@ export default function OvertimeIndex({
                 {/* 2. Banner Indikator Tarif Dinamis yang Berlaku Saat Ini */}
                 <Card className="border border-indigo-100 dark:border-indigo-950 bg-gradient-to-r from-indigo-50/60 to-purple-50/40 dark:from-indigo-950/20 dark:to-purple-950/10 p-3">
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                             <Coins className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                             <span className="font-semibold text-zinc-900 dark:text-zinc-100">Tarif Dinamis Aktif:</span>
                             <span className="text-zinc-600 dark:text-zinc-400">
@@ -398,6 +398,8 @@ export default function OvertimeIndex({
                             <span className="text-zinc-600 dark:text-zinc-400">
                                 Weekend/Libur: <strong>{formatRp(rates.weekend_hourly_rate)}/jam</strong> (30m awal: {formatRp(rates.weekend_first_half_rate)})
                             </span>
+                            <span className="text-zinc-300 dark:text-zinc-700">-</span>
+                            <span className="text-zinc-600 dark:text-zinc-400">Dihitung per {rates.block_minutes} menit</span>
                         </div>
                         <div className="flex items-center gap-2 text-zinc-500">
                             {canSettings && (

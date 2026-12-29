@@ -1,5 +1,5 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { useState, useMemo, useEffect, Fragment } from 'react';
+import { useState, useMemo, useEffect, useRef, Fragment } from 'react';
 import {
     CalendarDays,
     Calendar,
@@ -41,7 +41,7 @@ import { Label } from '@/Components/ui/label';
 import { Badge } from '@/Components/ui/badge';
 import { Textarea } from '@/Components/ui/textarea';
 import { SearchableSelect } from '@/Components/ui/searchable-select';
-import { DataTable, DataTableColumnHeader } from '@/Components/DataTable';
+import { DataTable, DataTableColumnHeader, DataTablePagination } from '@/Components/DataTable';
 import {
     Dialog,
     DialogContent,
@@ -52,7 +52,6 @@ import {
 } from '@/Components/ui/dialog';
 
 export default function AttendanceIndex({
-    activeTab: initialTab = 'matrix',
     selectedMonth: propMonth,
     selectedYear: propYear,
     selectedDate: propDate,
@@ -64,17 +63,19 @@ export default function AttendanceIndex({
     exitPermits = [],
     departments = [],
     divisions = [],
-    shifts = [],
     attachmentStatuses = [],
     attendanceCategories = [],
     activeEmployeesForGatePass = [],
     activeEmployeesForBulk = [],
     metrics = {},
+    pagination = { total: 0, per_page: 15, current_page: 1, last_page: 1 },
     filters = {},
 }) {
     const canManage = useCan('hcm.manage-attendance');
     // State Tab Navigasi ('matrix', 'dossier', 'daily', 'gatepass')
-    const [currentTab, setCurrentTab] = useState(filters.tab || initialTab || 'matrix');
+    const [currentTab, setCurrentTab] = useState(filters.tab || 'matrix');
+    // Server hanya mengirim data tab yang dibuka; selama tab baru dimuat, datanya belum ada
+    const isTabLoading = currentTab !== (filters.tab || 'matrix');
 
     // State Filter Matriks Bulanan
     const [currentMonth, setCurrentMonth] = useState(filters.month || propMonth || toDateInput().slice(0, 7));
@@ -245,6 +246,8 @@ export default function AttendanceIndex({
     };
 
     // Terapkan Filter
+    const searchTimer = useRef(null);
+    useEffect(() => () => clearTimeout(searchTimer.current), []);
     const applyFilters = (
         tab = currentTab,
         m = currentMonth,
@@ -252,8 +255,11 @@ export default function AttendanceIndex({
         dt = dailyDate,
         dept = selectedDepartment,
         s = searchTerm,
-        cat = selectedCategory
+        cat = selectedCategory,
+        paging = {},
+        options = {}
     ) => {
+        clearTimeout(searchTimer.current);
         router.get(
             route('hcm.attendance.index'),
             {
@@ -264,13 +270,54 @@ export default function AttendanceIndex({
                 department: dept,
                 search: s,
                 category: cat,
+                per_page: pagination.per_page,
+                ...paging,
             },
             {
                 preserveState: true,
                 preserveScroll: true,
+                ...options,
             }
         );
     };
+
+    const goToPage = (page, perPage = pagination.per_page, options = {}) =>
+        applyFilters(currentTab, currentMonth, currentYear, dailyDate, selectedDepartment, searchTerm, selectedCategory, { page, per_page: perPage }, options);
+
+    // Pencarian berjalan di server (mencakup semua halaman), sesaat setelah berhenti mengetik
+    const handleSearchChange = (value) => {
+        setSearchTerm(value);
+        clearTimeout(searchTimer.current);
+        searchTimer.current = setTimeout(
+            () => applyFilters(currentTab, currentMonth, currentYear, dailyDate, selectedDepartment, value, selectedCategory, {}, { replace: true }),
+            400
+        );
+    };
+
+    // Cetak selalu memuat semua karyawan dulu, lalu kembali ke halaman semula
+    const handlePrint = () => {
+        if (pagination.last_page <= 1) {
+            window.print();
+            return;
+        }
+        goToPage(1, pagination.total, {
+            replace: true,
+            onSuccess: () => setTimeout(() => {
+                window.print();
+                goToPage(pagination.current_page, pagination.per_page, { replace: true });
+            }, 300),
+        });
+    };
+
+    const employeePagination = (
+        <div className="border-t border-zinc-200 dark:border-zinc-800 px-2 print:hidden">
+            <DataTablePagination
+                serverPagination={pagination}
+                onServerPageChange={(page) => goToPage(page)}
+                onServerPerPageChange={(perPage) => goToPage(1, perPage)}
+            />
+        </div>
+    );
 
     // Label Bulan Bahasa Indonesia
     const formatMonthIndo = (mStr) => {
@@ -510,30 +557,6 @@ export default function AttendanceIndex({
             },
         });
     };
-
-    // Filtered data matriks bulanan
-    const filteredMatrixEmployees = useMemo(() => {
-        return (matrixEmployees || []).filter((emp) => {
-            const matchDept = selectedDepartment === 'all' || emp.department === selectedDepartment;
-            const matchSearch =
-                !searchTerm ||
-                emp.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                emp.employee_code?.toLowerCase().includes(searchTerm.toLowerCase());
-            return matchDept && matchSearch;
-        });
-    }, [matrixEmployees, selectedDepartment, searchTerm]);
-
-    // Filtered data dossier multi-bulan
-    const filteredDossierEmployees = useMemo(() => {
-        return (dossierEmployees || []).filter((emp) => {
-            const matchDept = selectedDepartment === 'all' || emp.department === selectedDepartment;
-            const matchSearch =
-                !searchTerm ||
-                emp.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                emp.employee_code?.toLowerCase().includes(searchTerm.toLowerCase());
-            return matchDept && matchSearch;
-        });
-    }, [dossierEmployees, selectedDepartment, searchTerm]);
 
     // Baris karyawan yang detail bulanannya sedang dibuka (default: semua tertutup)
     const [expandedDossierIds, setExpandedDossierIds] = useState({});
@@ -1088,7 +1111,7 @@ export default function AttendanceIndex({
                 </div>
 
                 {/* Kartu Metrik KPI Ringkas */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                <div className={`grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 transition-opacity ${isTabLoading ? 'opacity-50' : ''}`}>
                     <Card className="border-zinc-200 dark:border-zinc-800 shadow-xs bg-white dark:bg-zinc-900">
                         <CardContent className="p-3.5">
                             <span className="text-[11px] font-semibold text-zinc-500 uppercase tracking-wider block">Tenaga Kerja</span>
@@ -1269,7 +1292,7 @@ export default function AttendanceIndex({
                                     <Input
                                         placeholder="Cari karyawan..."
                                         value={searchTerm}
-                                        onChange={(e) => setSearchTerm(e.target.value)}
+                                        onChange={(e) => handleSearchChange(e.target.value)}
                                         onKeyDown={(e) => {
                                             if (e.key === 'Enter') {
                                                 applyFilters('matrix', currentMonth, currentYear, dailyDate, selectedDepartment, searchTerm, selectedCategory);
@@ -1307,7 +1330,7 @@ export default function AttendanceIndex({
                                 <Button
                                     variant="outline"
                                     size="sm"
-                                    onClick={() => window.print()}
+                                    onClick={handlePrint}
                                     className="h-8 text-xs gap-1.5 border-zinc-300 dark:border-zinc-700"
                                 >
                                     <Printer className="h-3.5 w-3.5" />
@@ -1326,7 +1349,7 @@ export default function AttendanceIndex({
                         </div>
 
                         {/* Matriks Kalender Bulanan 1 - 31 Hari */}
-                        <Card className="border-zinc-200 dark:border-zinc-800 shadow-xs overflow-hidden">
+                        <Card className="border-zinc-200 dark:border-zinc-800 shadow-xs overflow-hidden isolate">
                             <div className="overflow-x-auto scrollbar-thin">
                                 <table className="w-full text-left border-collapse text-xs">
                                     <thead>
@@ -1366,14 +1389,14 @@ export default function AttendanceIndex({
                                     </thead>
 
                                     <tbody className="divide-y divide-zinc-200/80 dark:divide-zinc-800">
-                                        {filteredMatrixEmployees.length === 0 ? (
+                                        {matrixEmployees.length === 0 ? (
                                             <tr>
                                                 <td colSpan={daysList.length + 9} className="p-8 text-center text-zinc-400">
-                                                    Tidak ada data presensi karyawan untuk filter ini.
+                                                    {isTabLoading ? 'Memuat data...' : 'Tidak ada data presensi karyawan untuk filter ini.'}
                                                 </td>
                                             </tr>
                                         ) : (
-                                            filteredMatrixEmployees.map((emp) => (
+                                            matrixEmployees.map((emp) => (
                                                 <tr
                                                     key={emp.employee_id}
                                                     className="hover:bg-zinc-50/80 dark:hover:bg-zinc-800/40 transition-colors"
@@ -1449,6 +1472,8 @@ export default function AttendanceIndex({
                                 </table>
                             </div>
 
+                            {employeePagination}
+
                             {/* Legenda Indikator */}
                             <div className="p-3 bg-zinc-50 dark:bg-zinc-800/50 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3 text-[11px] text-zinc-500">
                                 <div className="flex flex-wrap items-center gap-3">
@@ -1513,7 +1538,7 @@ export default function AttendanceIndex({
                                     <Input
                                         placeholder="Cari nama karyawan..."
                                         value={searchTerm}
-                                        onChange={(e) => setSearchTerm(e.target.value)}
+                                        onChange={(e) => handleSearchChange(e.target.value)}
                                         onKeyDown={(e) => {
                                             if (e.key === 'Enter') {
                                                 applyFilters('dossier', currentMonth, currentYear, dailyDate, selectedDepartment, searchTerm);
@@ -1526,7 +1551,7 @@ export default function AttendanceIndex({
                                 <Button
                                     variant="outline"
                                     size="sm"
-                                    onClick={() => window.print()}
+                                    onClick={handlePrint}
                                     className="h-8 text-xs gap-1.5"
                                 >
                                     <Printer className="h-3.5 w-3.5" />
@@ -1537,9 +1562,9 @@ export default function AttendanceIndex({
 
                         {/* Ringkasan Rekap Tahunan — kompak, detail dibuka per karyawan */}
                         <Card className="border-zinc-200 dark:border-zinc-800 shadow-xs overflow-hidden">
-                            {filteredDossierEmployees.length === 0 ? (
+                            {dossierEmployees.length === 0 ? (
                                 <div className="p-8 text-center text-zinc-400">
-                                    Tidak ada data rekap presensi untuk tahun {currentYear}.
+                                    {isTabLoading ? 'Memuat data...' : `Tidak ada data rekap presensi untuk tahun ${currentYear}.`}
                                 </div>
                             ) : (
                                 <div className="overflow-x-auto scrollbar-thin">
@@ -1558,7 +1583,7 @@ export default function AttendanceIndex({
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
-                                            {filteredDossierEmployees.map((emp) => {
+                                            {dossierEmployees.map((emp) => {
                                                 const isOpen = !!expandedDossierIds[emp.employee_id];
                                                 const attendanceRate = Math.round(emp.annual_totals?.rate ?? 0);
 
@@ -1652,6 +1677,7 @@ export default function AttendanceIndex({
                                     </table>
                                 </div>
                             )}
+                            {dossierEmployees.length > 0 && employeePagination}
                         </Card>
                     </div>
                 )}
@@ -1817,7 +1843,7 @@ export default function AttendanceIndex({
                             data={filteredDailyRows}
                             searchPlaceholder="Cari nama karyawan, NIK, departemen..."
                             exportFileName={`Presensi_Harian_${dailyDate}`}
-                            emptyMessage="Tidak ada data personel yang cocok dengan filter."
+                            emptyMessage={isTabLoading ? 'Memuat data...' : 'Tidak ada data personel yang cocok dengan filter.'}
                         />
                     </div>
                 )}

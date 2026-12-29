@@ -8,6 +8,7 @@ use App\Models\Order\Refund;
 use App\Observers\OrderObserver;
 use App\Observers\OrderPaymentObserver;
 use App\Observers\RefundObserver;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\Vite;
@@ -35,6 +36,17 @@ class AppServiceProvider extends ServiceProvider
         if (str_starts_with(config('app.url'), 'https://')) {
             URL::forceScheme('https');
         }
+
+        // Kolom tanggal HCM selalu disimpan Y-m-d tanpa jam, agar filter =, <=, dan between tepat di semua database
+        Event::listen('eloquent.saving: App\Models\Hcm\*', function (string $event, array $payload) {
+            $model = $payload[0];
+            foreach ($model->getCasts() as $column => $cast) {
+                $value = $model->getAttributes()[$column] ?? null;
+                if ($cast === 'date:Y-m-d' && $value && ! (is_string($value) && strlen($value) === 10 && $value[4] === '-')) {
+                    $model->setAttribute($column, \Illuminate\Support\Carbon::parse($value)->toDateString());
+                }
+            }
+        });
 
         // Set default locale to Indonesian
         config(['app.locale' => 'id']);

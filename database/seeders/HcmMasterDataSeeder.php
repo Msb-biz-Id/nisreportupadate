@@ -491,6 +491,7 @@ class HcmMasterDataSeeder extends Seeder
                 'weekday_first_half_rate' => '5000',
                 'weekend_hourly_rate' => '15000',
                 'weekend_first_half_rate' => '10000',
+                'block_minutes' => '30',
                 'coa_code' => '5-50100',
                 'coa_name' => 'Beban Upah Lembur Karyawan Pabrik',
             ],
@@ -515,7 +516,8 @@ class HcmMasterDataSeeder extends Seeder
 
         foreach ($defaultSettings as $group => $items) {
             foreach ($items as $key => $value) {
-                \App\Models\Settings\SystemSetting::updateOrCreate(
+                // Hanya mengisi yang belum ada: tarif yang sudah diatur tidak boleh kembali ke bawaan
+                \App\Models\Settings\SystemSetting::firstOrCreate(
                     ['group' => $group, 'key' => $key],
                     ['value' => $value, 'is_encrypted' => false]
                 );

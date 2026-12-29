@@ -28,7 +28,7 @@ class HcmCompensationHistory extends Model
         'previous_salary' => 'float',
         'new_salary' => 'float',
         'increment_amount' => 'float',
-        'effective_date' => 'date',
+        'effective_date' => 'date:Y-m-d',
     ];
 
     public function compensation(): BelongsTo

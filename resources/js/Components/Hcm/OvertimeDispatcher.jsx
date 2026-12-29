@@ -6,7 +6,7 @@ import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import EmployeeFilter, { useEmployeeFilter } from '@/Components/Hcm/EmployeeFilter';
 import { TimePicker } from '@/Components/ui/time-picker';
-import { crossesMidnight, estimateAmount, HOLIDAY, hoursBetween, hoursText, parseTime, WORKDAY } from '@/lib/overtime';
+import { countedHours, crossesMidnight, estimateAmount, HOLIDAY, hoursBetween, hoursText, parseTime, WORKDAY } from '@/lib/overtime';
 import { formatRupiah } from '@/lib/utils';
 
 const cellKey = (employeeId, date) => `${employeeId}|${date}`;
@@ -27,6 +27,8 @@ const dayNumber = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString('id
  * Satu kali simpan bisa banyak tanggal, banyak karyawan, dan durasi yang berbeda-beda.
  */
 export default function OvertimeDispatcher({ batch, rates, employees, onUnsavedChange, onSaved, additional = false }) {
+    const block = rates.block_minutes;
+    const counted = (start, end) => countedHours(hoursBetween(start, end), block);
     const dates = useMemo(() => periodDates(batch.period_start, batch.period_end), [batch.period_start, batch.period_end]);
     const filter = useEmployeeFilter(employees);
     const [selected, setSelected] = useState([]);
@@ -79,9 +81,9 @@ export default function OvertimeDispatcher({ batch, rates, employees, onUnsavedC
     const cells = selected.flatMap((id) => dates
         .flatMap((date) => sessionsOf(cellKey(id, date)).map((session) => ({ id, date, ...session })))
         .filter((c) => c.start || c.end)
-        .map((c) => ({ ...c, hours: hoursBetween(c.start, c.end) })));
-    // Jam baru separuh terisi, salah format, atau kurang dari 30 menit.
-    const incomplete = cells.filter((c) => c.hours === null || c.hours < 0.5);
+        .map((c) => ({ ...c, hours: counted(c.start, c.end) })));
+    // Jam baru separuh terisi, salah format, atau kurang dari durasi minimal.
+    const incomplete = cells.filter((c) => !c.hours);
     const items = cells.filter((c) => !incomplete.includes(c)).map((c) => ({
         employee_id: c.id,
         overtime_date: c.date,
@@ -114,7 +116,7 @@ export default function OvertimeDispatcher({ batch, rates, employees, onUnsavedC
             <div>
                 <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{additional ? 'Tambah Pengajuan Lembur' : 'Pengajuan Lembur'}</h3>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Pilih satu atau banyak karyawan, lalu isi jam mulai dan selesai per tanggal. Durasi dan upah dihitung otomatis. Jam tiap karyawan dan tiap tanggal boleh berbeda; klik + sesi bila lembur lebih dari sekali di hari yang sama.
+                    Pilih satu atau banyak karyawan, lalu isi jam mulai dan selesai per tanggal. Durasi dan upah dihitung otomatis per {block} menit; sisa menitnya tidak dihitung. Jam tiap karyawan dan tiap tanggal boleh berbeda; klik + sesi bila lembur lebih dari sekali di hari yang sama.
                     {additional && ' Entri yang sudah disetujui atau dikonfirmasi tidak berubah.'}
                 </p>
             </div>
@@ -146,7 +148,7 @@ export default function OvertimeDispatcher({ batch, rates, employees, onUnsavedC
                         <TimePicker value={fillStart} onChange={setFillStart} aria-label="Isi cepat jam mulai" className="h-8" />
                         <span className="text-zinc-500">s.d.</span>
                         <TimePicker value={fillEnd} onChange={setFillEnd} aria-label="Isi cepat jam selesai" className="h-8" />
-                        <span className="text-zinc-500">({hoursText(hoursBetween(fillStart, fillEnd))}) pada</span>
+                        <span className="text-zinc-500">({hoursText(counted(fillStart, fillEnd))}) pada</span>
                         {dates.map((date) => {
                             const active = fillDates.includes(date);
                             return (
@@ -162,7 +164,7 @@ export default function OvertimeDispatcher({ batch, rates, employees, onUnsavedC
                             );
                         })}
                         <Input value={fillTask} onChange={(e) => setFillTask(e.target.value)} placeholder="Uraian tugas (opsional)" maxLength={500} className="h-8 w-full text-xs sm:w-52" />
-                        <Button type="button" variant="outline" size="sm" onClick={applyFill} disabled={!(hoursBetween(fillStart, fillEnd) >= 0.5) || fillDates.length === 0} className="h-8 text-xs">
+                        <Button type="button" variant="outline" size="sm" onClick={applyFill} disabled={!counted(fillStart, fillEnd) || fillDates.length === 0} className="h-8 text-xs">
                             Terapkan ke tabel
                         </Button>
                     </div>
@@ -202,7 +204,7 @@ export default function OvertimeDispatcher({ batch, rates, employees, onUnsavedC
                                                 return (
                                                     <td key={date} className={`px-1 py-1.5 text-center align-top ${holiday ? 'bg-amber-50/70 dark:bg-amber-950/20' : ''}`}>
                                                         {sessions.map((session, index) => {
-                                                            const duration = hoursBetween(session.start, session.end);
+                                                            const duration = counted(session.start, session.end);
                                                             const label = index > 0 ? `${who} sesi ${index + 1}` : who;
                                                             return (
                                                                 <div key={index} className={index > 0 ? 'mt-1.5 border-t border-dashed border-zinc-200 pt-1.5 dark:border-zinc-700' : ''}>
@@ -211,8 +213,8 @@ export default function OvertimeDispatcher({ batch, rates, employees, onUnsavedC
                                                                         <TimePicker value={session.end} onChange={(v) => setTime(key, index, 'end', v)} aria-label={`Selesai ${label}`} title="Jam selesai" />
                                                                     </div>
                                                                     {duration !== null && (
-                                                                        <div className={`mt-0.5 text-[10px] font-medium ${duration < 0.5 ? 'text-rose-600' : 'text-zinc-700 dark:text-zinc-200'}`}>
-                                                                            {hoursText(duration)}{crossesMidnight(session.start, session.end) && ' (+1 hari)'}
+                                                                        <div className={`mt-0.5 text-[10px] font-medium ${duration === 0 ? 'text-rose-600' : 'text-zinc-700 dark:text-zinc-200'}`}>
+                                                                            {duration === 0 ? `< ${block} mnt` : hoursText(duration)}{crossesMidnight(session.start, session.end) && ' (+1 hari)'}
                                                                         </div>
                                                                     )}
                                                                     {index > 0 && (
@@ -223,7 +225,7 @@ export default function OvertimeDispatcher({ batch, rates, employees, onUnsavedC
                                                                 </div>
                                                             );
                                                         })}
-                                                        {hoursBetween(last.start, last.end) >= 0.5 && (
+                                                        {counted(last.start, last.end) > 0 && (
                                                             <button type="button" onClick={() => setSessions(key, (list) => [...list, {}])} aria-label={`Tambah sesi ${who}`} className="mx-auto mt-0.5 block text-[10px] font-medium text-indigo-600 hover:underline">
                                                                 + sesi
                                                             </button>
@@ -259,7 +261,7 @@ export default function OvertimeDispatcher({ batch, rates, employees, onUnsavedC
                         </table>
                     </div>
 
-                    {incomplete.length > 0 && <p className="text-xs text-rose-600">{incomplete.length} kotak belum lengkap atau kurang dari 30 menit. Lengkapi jam mulai dan selesainya.</p>}
+                    {incomplete.length > 0 && <p className="text-xs text-rose-600">{incomplete.length} kotak belum lengkap atau kurang dari {block} menit. Lengkapi jam mulai dan selesainya.</p>}
                     {error && <p className="text-xs text-rose-600">{error}</p>}
 
                     <div className="flex flex-wrap items-center justify-between gap-2">

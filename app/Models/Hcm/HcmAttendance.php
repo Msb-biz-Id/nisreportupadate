@@ -37,7 +37,7 @@ class HcmAttendance extends Model
      */
     public static function categoryRule(string $date): In
     {
-        $recorded = strtotime($date) ? self::whereDate('attendance_date', Carbon::parse($date)->toDateString())->distinct()->pluck('attendance_category')->all() : [];
+        $recorded = strtotime($date) ? self::where('attendance_date', Carbon::parse($date)->toDateString())->distinct()->pluck('attendance_category')->all() : [];
 
         return Rule::in(array_unique([...self::categories(), ...self::DEFAULT_CATEGORIES, ...$recorded]));
     }

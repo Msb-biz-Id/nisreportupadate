@@ -16,7 +16,7 @@ import {
 } from '@/Components/ui/select';
 
 export function DataTablePagination({
-    table,
+    table = null,
     serverPagination = null,
     onServerPageChange = null,
     onServerPerPageChange = null,
@@ -50,7 +50,7 @@ export function DataTablePagination({
         ? (serverPagination.to ?? Math.min(currentPage * pageSize, totalRows))
         : Math.min(((paginationState.pageIndex ?? 0) + 1) * pageSize, totalRows);
 
-    const selectedCount = table.getFilteredSelectedRowModel().rows.length;
+    const selectedCount = table?.getFilteredSelectedRowModel().rows.length ?? 0;
 
     const perPageOptions = Array.from(
         new Set([10, 15, 20, 25, 50, 100, Number(pageSize)])

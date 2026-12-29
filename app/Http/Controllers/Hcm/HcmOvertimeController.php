@@ -38,6 +38,7 @@ class HcmOvertimeController extends Controller
             'weekday_first_half_rate' => (float) SystemSetting::get('hcm_overtime', 'weekday_first_half_rate', 5000),
             'weekend_hourly_rate' => (float) SystemSetting::get('hcm_overtime', 'weekend_hourly_rate', 15000),
             'weekend_first_half_rate' => (float) SystemSetting::get('hcm_overtime', 'weekend_first_half_rate', 10000),
+            'block_minutes' => max(1, (int) SystemSetting::get('hcm_overtime', 'block_minutes', 30)),
             'coa_code' => (string) SystemSetting::get('hcm_overtime', 'coa_code', '5-50100'),
             'coa_name' => (string) SystemSetting::get('hcm_overtime', 'coa_name', 'Beban Upah Lembur Karyawan Pabrik'),
         ];
@@ -390,7 +391,7 @@ class HcmOvertimeController extends Controller
     /** Jam pengajuan beserta durasi dan estimasi upahnya. */
     private static function plannedAttributes(array $entry, array $rates): array
     {
-        $hours = HcmOvertime::hoursBetween($entry['start_time'], $entry['end_time']);
+        $hours = HcmOvertime::countedHours(HcmOvertime::hoursBetween($entry['start_time'], $entry['end_time']), $rates['block_minutes']);
 
         return [
             'planned_start' => $entry['start_time'],
@@ -401,7 +402,7 @@ class HcmOvertimeController extends Controller
     }
 
     /**
-     * Tolak entri di luar periode batch, kurang dari 30 menit, atau yang jamnya bertabrakan dengan lembur lain
+     * Tolak entri di luar periode batch, kurang dari durasi minimal, atau yang jamnya bertabrakan dengan lembur lain
      * milik karyawan yang sama (data tersimpan maupun sesama baris dalam satu kiriman).
      */
     private function guardEntries(HcmOvertimeBatch $batch, array $entries, ?int $exceptId = null): void
@@ -424,10 +425,11 @@ class HcmOvertimeController extends Controller
             }
         }
 
+        $minimum = self::getDynamicRates()['block_minutes'];
         foreach ($entries as $i => $entry) {
             $who = ($names[$entry['employee_id']] ?? 'Karyawan') . ' tanggal ' . Carbon::parse($dates[$i])->format('d/m/Y');
-            if (HcmOvertime::hoursBetween($entry['start_time'], $entry['end_time']) < 0.5) {
-                throw ValidationException::withMessages(['end_time' => "Lembur {$who} kurang dari 30 menit."]);
+            if (HcmOvertime::countedHours(HcmOvertime::hoursBetween($entry['start_time'], $entry['end_time']), $minimum) <= 0) {
+                throw ValidationException::withMessages(['end_time' => "Lembur {$who} kurang dari {$minimum} menit, jadi tidak dihitung."]);
             }
             $slot = HcmOvertime::slot($dates[$i], $entry['start_time'], $entry['end_time']);
             foreach ($slots[$entry['employee_id']] ?? [] as $other) {
@@ -552,8 +554,9 @@ class HcmOvertimeController extends Controller
             'items.*.realization_note' => ['nullable', 'string', 'max:255'],
         ], [], ['items' => 'daftar realisasi', 'items.*.actual_start' => 'jam mulai aktual', 'items.*.actual_end' => 'jam selesai aktual']);
         $input = collect($validated['items'])->keyBy('id');
+        $blockMinutes = self::getDynamicRates()['block_minutes'];
 
-        $completed = DB::transaction(function () use ($batch, $input) {
+        $completed = DB::transaction(function () use ($batch, $input, $blockMinutes) {
             $rows = $batch->overtimes()->with('employee:id,name')->whereIn('id', $input->keys())->lockForUpdate()->get();
             if ($rows->count() !== $input->count()) {
                 throw ValidationException::withMessages(['items' => 'Ada entri yang tidak termasuk batch ini. Muat ulang halaman.']);
@@ -577,6 +580,7 @@ class HcmOvertimeController extends Controller
                 if (! $cancelled && $hours <= 0) {
                     throw ValidationException::withMessages(['items' => "Jam mulai dan selesai {$who} sama. Bila tidak jadi lembur, centang Tidak jadi."]);
                 }
+                $hours = HcmOvertime::countedHours($hours, $blockMinutes);
                 $row->update([
                     'actual_start' => $start,
                     'actual_end' => $end,
@@ -589,14 +593,15 @@ class HcmOvertimeController extends Controller
             }
 
             // Realisasi tidak boleh bertabrakan dengan realisasi lain milik karyawan yang sama.
+            $confirmed = HcmOvertime::confirmed()->whereIn('employee_id', $rows->pluck('employee_id')->unique())
+                ->whereBetween('overtime_date', [$rows->min('overtime_date')->copy()->subDay()->toDateString(), $rows->max('overtime_date')->copy()->addDay()->toDateString()])
+                ->get()->groupBy('employee_id');
             foreach ($rows as $row) {
                 if (! $slot = $row->currentSlot()) {
                     continue;
                 }
-                $others = HcmOvertime::confirmed()->where('employee_id', $row->employee_id)->where('id', '!=', $row->id)
-                    ->whereBetween('overtime_date', [$row->overtime_date->copy()->subDay()->toDateString(), $row->overtime_date->copy()->addDay()->toDateString()])->get();
-                foreach ($others as $other) {
-                    if (($taken = $other->currentSlot()) && self::overlaps($slot, $taken)) {
+                foreach ($confirmed->get($row->employee_id, []) as $other) {
+                    if ($other->id !== $row->id && ($taken = $other->currentSlot()) && self::overlaps($slot, $taken)) {
                         throw ValidationException::withMessages(['items' => "Jam realisasi {$row->employee?->name} tanggal {$row->overtime_date->format('d/m/Y')} bertabrakan dengan lembur {$taken[0]->format('d/m/Y H:i')}-{$taken[1]->format('H:i')}."]);
                     }
                 }

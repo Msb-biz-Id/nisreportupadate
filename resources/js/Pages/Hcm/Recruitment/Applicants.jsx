@@ -2,28 +2,23 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import { useState, useMemo } from 'react';
 import {
     Users,
-    FileText,
     CheckCircle2,
     Clock,
-    XCircle,
     Briefcase,
     Eye,
     Rocket,
-    Trash2,
-    Printer,
-    FileSpreadsheet,
-    Edit2,
+    Pencil,
     ShieldAlert,
     MessageCircle,
     RotateCcw,
 } from 'lucide-react';
 import AppLayout from '@/Layouts/AppLayout';
 import { toDateInput } from '@/lib/utils';
-import UniversalDocumentViewer from '@/Components/Hcm/UniversalDocumentViewer';
-import { Card } from '@/Components/ui/card';
+import ApplicantDetailDialog, { applicantStatusBadge, INTERVIEW_RESULTS } from '@/Components/Hcm/ApplicantDetailDialog';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
+import { TimePicker } from '@/Components/ui/time-picker';
 import { Badge } from '@/Components/ui/badge';
 import { Textarea } from '@/Components/ui/textarea';
 import { DataTable, DataTableColumnHeader } from '@/Components/DataTable';
@@ -35,13 +30,82 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/Components/ui/dialog';
-import { SocialLinks } from '@/Components/Hcm/SocialMediaFields';
 import { SearchableSelect } from '@/Components/ui/searchable-select';
+
+/** Tahap seleksi, berurutan sesuai alur lamaran. */
+const STAGES = [
+    ['SUBMITTED', 'Berkas Masuk'],
+    ['SCREENING', 'Review Berkas'],
+    ['INTERVIEW', 'Wawancara'],
+    ['ACCEPTED', 'Diterima'],
+    ['REJECTED', 'Ditolak'],
+];
+
+const GOOD = 'bg-emerald-500/10 text-emerald-700 border-emerald-200';
+const WARN = 'bg-amber-500/10 text-amber-700 border-amber-200';
+const BAD = 'bg-rose-500/10 text-rose-700 border-rose-200';
+const TONES = {
+    'Disarankan Diterima': GOOD,
+    'Diterima (Join)': GOOD,
+    Diterima: GOOD,
+    Hadir: GOOD,
+    Dipertimbangkan: WARN,
+    'Dipertimbangkan Kembali': WARN,
+    Ditolak: BAD,
+    'Ditolak Pelamar': BAD,
+    'Tidak Hadir': BAD,
+};
+
+/** Data pelengkap; dimunculkan lewat Opsi Kolom. */
+const HIDDEN_COLUMNS = {
+    age: false,
+    marital_status: false,
+    education: false,
+    last_experience: false,
+    core_skills: false,
+    daily_activity: false,
+    expected_salary: false,
+    offering_notes: false,
+};
+
+const latestInterview = (app) => app.interviews?.[0] || {};
+
+const ageOf = (app) =>
+    latestInterview(app).age || (app.birth_date ? Math.floor((new Date() - new Date(app.birth_date)) / 31557600000) : null);
+
+/** Isi kolom status; diklik untuk mengubahnya. */
+function StatusCell({ onClick, title = 'Klik untuk ubah status', children }) {
+    return (
+        <div className="text-center">
+            <button type="button" onClick={onClick} title={title} className="rounded px-1.5 py-0.5 text-xs text-zinc-500 transition hover:bg-zinc-100 dark:hover:bg-zinc-800">
+                {children}
+            </button>
+        </div>
+    );
+}
+
+const toneBadge = (value) =>
+    TONES[value] ? <Badge className={`text-[10px] ${TONES[value]}`}>{value}</Badge> : value || '-';
+
+/** Kolom teks biasa. accessorFn membuatnya ikut tersalin ke Excel dan muncul di Opsi Kolom. */
+const textColumn = (id, title, accessorFn, size, format = (value) => value) => ({
+    id,
+    accessorFn,
+    size,
+    minSize: size - 10,
+    header: ({ column }) => <DataTableColumnHeader column={column} title={title} />,
+    cell: ({ getValue }) => (
+        <div className="line-clamp-2 text-xs text-zinc-600 dark:text-zinc-400" title={getValue() ? String(getValue()) : undefined}>
+            {getValue() ? format(getValue()) : '-'}
+        </div>
+    ),
+    meta: { title },
+});
 
 export default function ApplicantsIndex({
     applicants,
     filters = {},
-    metrics = {},
+    stageCounts = {},
     jobOptions = [],
     dropdowns = {},
 }) {
@@ -49,13 +113,11 @@ export default function ApplicantsIndex({
     const [statusFilter, setStatusFilter] = useState(filters.status || 'all');
     const [jobFilter, setJobFilter] = useState(filters.job_id || 'all');
     const [blacklistFilter, setBlacklistFilter] = useState(filters.blacklist || 'all');
-    const [activeTab, setActiveTab] = useState('pipeline'); // 'pipeline' or 'interviews'
 
     const [selectedApplicant, setSelectedApplicant] = useState(null);
     const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
     const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
     const [isConvertModalOpen, setIsConvertModalOpen] = useState(false);
-    const [previewDoc, setPreviewDoc] = useState(null);
 
     // Form Status & Evaluasi Pelamar
     const statusForm = useForm({
@@ -66,8 +128,7 @@ export default function ApplicantsIndex({
         is_blacklisted: false,
         hcm_notes: '',
         interview_date: '',
-        interview_location: 'Pabrik Klaten',
-        interviewer_notes: '',
+        interview_location: '',
         rejection_reason: '',
     });
 
@@ -80,19 +141,6 @@ export default function ApplicantsIndex({
         legal_entity: '',
         join_date: toDateInput(),
     });
-
-    // Form Rekap Wawancara
-    const interviewForm = useForm({
-        interview_round: '',
-        interviewer_name: '',
-        interview_date: toDateInput(),
-        interview_result: '',
-        offering_status: 'Pending',
-        interview_decision: 'Pending',
-        salary_expectation: '',
-        offering_notes: '',
-    });
-    const [editingInterview, setEditingInterview] = useState(null);
 
     const handleFilterChange = (newSearch, newStatus, newJob, newBlacklist, page = 1, per_page = applicants.per_page) => {
         router.get(
@@ -125,12 +173,12 @@ export default function ApplicantsIndex({
 
     const openDetailModal = (app) => {
         setSelectedApplicant(app);
-        resetInterviewForm();
         setIsDetailModalOpen(true);
     };
 
     const openStatusModal = (app) => {
         setSelectedApplicant(app);
+        statusForm.clearErrors();
         statusForm.setData({
             status: app.status || 'SUBMITTED',
             invitation_status: app.invitation_status || 'Belum Diundang',
@@ -139,8 +187,7 @@ export default function ApplicantsIndex({
             is_blacklisted: Boolean(app.is_blacklisted),
             hcm_notes: app.hcm_notes || '',
             interview_date: app.interview_date ? app.interview_date.replace(' ', 'T').slice(0, 16) : '',
-            interview_location: app.interview_location || 'Pabrik Klaten',
-            interviewer_notes: app.interviewer_notes || '',
+            interview_location: app.interview_location || '',
             rejection_reason: app.rejection_reason || '',
         });
         setIsStatusModalOpen(true);
@@ -190,102 +237,6 @@ export default function ApplicantsIndex({
         );
     };
 
-    const resetInterviewForm = () => {
-        setEditingInterview(null);
-        interviewForm.reset();
-        interviewForm.setData({
-            interview_round: '',
-            interviewer_name: '',
-            interview_date: toDateInput(),
-            interview_result: '',
-            offering_status: 'Pending',
-            interview_decision: 'Pending',
-            salary_expectation: '',
-            offering_notes: '',
-        });
-    };
-
-    const openEditInterview = (iv) => {
-        setEditingInterview(iv);
-        interviewForm.setData({
-            interview_round: iv.interview_round || '',
-            interviewer_name: iv.interviewer_name || '',
-            interview_date: (iv.interview_date || '').slice(0, 10),
-            interview_result: iv.interview_result || '',
-            offering_status: iv.offering_status || 'Pending',
-            interview_decision: iv.interview_decision || 'Pending',
-            salary_expectation: iv.salary_expectation ?? '',
-            offering_notes: iv.offering_notes || '',
-        });
-    };
-
-    const handleInterviewSubmit = (e) => {
-        e.preventDefault();
-        if (editingInterview) {
-            interviewForm.put(
-                route('hcm.recruitment.interviews.update', editingInterview.uuid || editingInterview.id),
-                {
-                    preserveScroll: true,
-                    onSuccess: () => resetInterviewForm(),
-                }
-            );
-        } else {
-            interviewForm.post(
-                route(
-                    'hcm.recruitment.applicants.interviews.store',
-                    selectedApplicant.applicant_code || selectedApplicant.id
-                ),
-                {
-                    preserveScroll: true,
-                    onSuccess: () => resetInterviewForm(),
-                }
-            );
-        }
-    };
-
-    const handleDeleteInterview = (iv) => {
-        if (!confirm('Hapus rekap wawancara ini?')) return;
-        if (editingInterview?.id === iv.id || editingInterview?.uuid === iv.uuid) setEditingInterview(null);
-        router.delete(route('hcm.recruitment.interviews.destroy', iv.uuid || iv.id), { preserveScroll: true });
-    };
-
-    const getStatusBadge = (status) => {
-        switch (status) {
-            case 'SUBMITTED':
-                return (
-                    <Badge variant="outline" className="border-blue-300 text-blue-600 bg-blue-50/50 text-[10px]">
-                        Berkas Masuk
-                    </Badge>
-                );
-            case 'SCREENING':
-                return (
-                    <Badge className="bg-sky-500/10 text-sky-700 dark:text-sky-400 border border-sky-200 text-[10px]">
-                        Review Berkas
-                    </Badge>
-                );
-            case 'INTERVIEW':
-                return (
-                    <Badge className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-200 text-[10px]">
-                        <Clock className="w-3 h-3 mr-1" /> Wawancara
-                    </Badge>
-                );
-            case 'ACCEPTED':
-                return (
-                    <Badge className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-200 text-[10px] font-semibold">
-                        <CheckCircle2 className="w-3 h-3 mr-1" /> Diterima (Join)
-                    </Badge>
-                );
-            case 'REJECTED':
-                return (
-                    <Badge variant="outline" className="border-rose-300 text-rose-600 bg-rose-50/50 text-[10px]">
-                        <XCircle className="w-3 h-3 mr-1" /> Ditolak
-                    </Badge>
-                );
-            default:
-                return <Badge variant="outline" className="text-[10px]">{status}</Badge>;
-        }
-    };
-
     const getWaLink = (phone) => {
         if (!phone) return null;
         let clean = phone.replace(/[^0-9]/g, '');
@@ -293,19 +244,19 @@ export default function ApplicantsIndex({
         return `https://wa.me/${clean}`;
     };
 
-    const columnsPipeline = useMemo(
+    const columns = useMemo(
         () => [
             {
                 accessorKey: 'apply_date',
                 size: 120,
                 minSize: 110,
-                header: ({ column }) => <DataTableColumnHeader column={column} title="Tgl Apply" />,
+                header: ({ column }) => <DataTableColumnHeader column={column} title="Tgl Lamar" />,
                 cell: ({ row }) => (
                     <span className="text-xs font-mono text-zinc-500 whitespace-nowrap">
                         {row.original.apply_date || row.original.created_at?.slice(0, 10) || '-'}
                     </span>
                 ),
-                meta: { title: 'Tgl Apply' },
+                meta: { title: 'Tgl Lamar' },
             },
             {
                 accessorKey: 'name',
@@ -320,7 +271,7 @@ export default function ApplicantsIndex({
                                 {app.name}
                             </div>
                             <div className="text-[10px] text-zinc-400 font-mono">
-                                {app.applicant_code} - {app.job_posting?.title || 'Umum'}
+                                {app.applicant_code}
                             </div>
                         </div>
                     );
@@ -356,118 +307,100 @@ export default function ApplicantsIndex({
                 meta: { title: 'No HP / WA' },
             },
             {
-                accessorKey: 'status',
-                size: 140,
-                minSize: 130,
-                header: ({ column }) => <DataTableColumnHeader column={column} title="Status Talent" className="justify-center" />,
-                cell: ({ row }) => {
-                    const app = row.original;
-                    return (
-                        <div className="text-center">
-                            <button
-                                onClick={() => openStatusModal(app)}
-                                className="hover:opacity-80 transition"
-                                title="Klik untuk ubah status"
-                            >
-                                {getStatusBadge(app.status)}
-                            </button>
-                        </div>
-                    );
-                },
-                meta: { title: 'Status Talent' },
+                id: 'job_title',
+                accessorFn: (app) => app.job_posting?.title || 'Umum',
+                size: 170,
+                minSize: 150,
+                header: ({ column }) => <DataTableColumnHeader column={column} title="Posisi Dilamar" />,
+                cell: ({ getValue }) => <div className="line-clamp-2 text-xs text-zinc-700 dark:text-zinc-300">{getValue()}</div>,
+                meta: { title: 'Posisi Dilamar' },
             },
+            textColumn('age', 'Umur', ageOf, 90, (value) => `${value} Thn`),
+            textColumn('marital_status', 'Status Nikah', (app) => latestInterview(app).marital_status || app.marital_status, 120),
+            textColumn('education', 'Pendidikan', (app) => latestInterview(app).education || app.education, 130),
+            textColumn('last_experience', 'Pengalaman Terakhir', (app) => latestInterview(app).last_experience || app.experience_summary, 180),
+            textColumn('core_skills', 'Skill Utama', (app) => latestInterview(app).core_skills || app.skills, 170),
+            textColumn('daily_activity', 'Kegiatan Saat Ini', (app) => latestInterview(app).daily_activity, 160),
+            textColumn('expected_salary', 'Ekspektasi Gaji', (app) => app.expected_salary, 140, (value) => `Rp ${Number(value).toLocaleString('id-ID')}`),
             {
-                accessorKey: 'invitation_status',
+                id: 'status',
+                accessorFn: (app) => STAGES.find(([key]) => key === app.status)?.[1] || app.status,
                 size: 130,
                 minSize: 120,
-                header: ({ column }) => <DataTableColumnHeader column={column} title="Status Undangan" className="justify-center" />,
+                header: ({ column }) => <DataTableColumnHeader column={column} title="Tahap" className="justify-center" />,
                 cell: ({ row }) => (
-                    <div className="text-center">
-                        <Badge variant="outline" className="text-[10px]">
-                            {row.original.invitation_status || 'Belum Diundang'}
-                        </Badge>
-                    </div>
+                    <StatusCell onClick={() => openStatusModal(row.original)}>{applicantStatusBadge(row.original.status)}</StatusCell>
                 ),
-                meta: { title: 'Status Undangan' },
+                meta: { title: 'Tahap' },
+            },
+            {
+                id: 'invitation_status',
+                accessorFn: (app) => app.invitation_status || 'Belum Diundang',
+                size: 140,
+                minSize: 130,
+                header: ({ column }) => <DataTableColumnHeader column={column} title="Undangan" className="justify-center" />,
+                cell: ({ row, getValue }) => (
+                    <StatusCell onClick={() => openStatusModal(row.original)}>
+                        <Badge variant="outline" className="text-[10px]">{getValue()}</Badge>
+                        {row.original.interview_date && (
+                            <span className="mt-0.5 block whitespace-nowrap font-mono text-[10px]">{row.original.interview_date.slice(0, 16)}</span>
+                        )}
+                    </StatusCell>
+                ),
+                meta: { title: 'Undangan' },
             },
             {
                 accessorKey: 'interview_result',
                 size: 150,
                 minSize: 140,
-                header: ({ column }) => <DataTableColumnHeader column={column} title="Hasil Interview" className="justify-center" />,
-                cell: ({ row }) => {
-                    const res = row.original.interview_result;
-                    if (!res) return <div className="text-center text-zinc-400 text-xs">-</div>;
-                    return (
-                        <div className="text-center">
-                            <Badge
-                                className={`text-[10px] ${
-                                    res === 'Disarankan Diterima'
-                                        ? 'bg-emerald-500/10 text-emerald-700 border-emerald-200'
-                                        : res === 'Dipertimbangkan'
-                                        ? 'bg-amber-500/10 text-amber-700 border-amber-200'
-                                        : 'bg-rose-500/10 text-rose-700 border-rose-200'
-                                }`}
-                            >
-                                {res}
-                            </Badge>
-                        </div>
-                    );
-                },
-                meta: { title: 'Hasil Interview' },
+                header: ({ column }) => <DataTableColumnHeader column={column} title="Hasil Wawancara" className="justify-center" />,
+                cell: ({ row, getValue }) => <StatusCell onClick={() => openStatusModal(row.original)}>{toneBadge(getValue())}</StatusCell>,
+                meta: { title: 'Hasil Wawancara' },
             },
+            ...[
+                ['interview_decision', 'Keputusan', 120],
+                ['offering_status', 'Offering', 160],
+            ].map(([key, title, size]) => ({
+                id: key,
+                accessorFn: (app) => latestInterview(app)[key],
+                size,
+                minSize: size - 10,
+                header: ({ column }) => <DataTableColumnHeader column={column} title={title} className="justify-center" />,
+                cell: ({ row, getValue }) => (
+                    <StatusCell onClick={() => openDetailModal(row.original)} title="Klik untuk isi lewat catatan wawancara">{toneBadge(getValue())}</StatusCell>
+                ),
+                meta: { title },
+            })),
             {
                 accessorKey: 'onboarding_attendance',
                 size: 130,
                 minSize: 120,
                 header: ({ column }) => <DataTableColumnHeader column={column} title="Kehadiran Kerja" className="justify-center" />,
-                cell: ({ row }) => {
-                    const att = row.original.onboarding_attendance;
-                    return (
-                        <div className="text-center">
-                            {att === 'Hadir' ? (
-                                <Badge className="bg-emerald-500/10 text-emerald-700 text-[10px]">Hadir</Badge>
-                            ) : att === 'Tidak Hadir' ? (
-                                <Badge className="bg-rose-500/10 text-rose-700 text-[10px]">Tidak Hadir</Badge>
-                            ) : (
-                                <span className="text-zinc-400 text-xs">-</span>
-                            )}
-                        </div>
-                    );
-                },
+                cell: ({ row, getValue }) => <StatusCell onClick={() => openStatusModal(row.original)}>{toneBadge(getValue())}</StatusCell>,
                 meta: { title: 'Kehadiran Kerja' },
             },
             {
-                accessorKey: 'is_blacklisted',
+                id: 'is_blacklisted',
+                accessorFn: (app) => (app.is_blacklisted ? 'Ya' : 'Tidak'),
                 size: 110,
                 minSize: 100,
                 header: ({ column }) => <DataTableColumnHeader column={column} title="Blacklist" className="justify-center" />,
                 cell: ({ row }) => (
-                    <div className="text-center">
+                    <StatusCell onClick={() => openStatusModal(row.original)}>
                         {row.original.is_blacklisted ? (
                             <Badge className="bg-rose-600 text-white font-bold text-[10px] gap-1 shadow-xs">
                                 <ShieldAlert className="w-3 h-3" />
                                 Blacklist
                             </Badge>
                         ) : (
-                            <span className="text-zinc-400 text-xs">Tidak</span>
+                            'Tidak'
                         )}
-                    </div>
+                    </StatusCell>
                 ),
                 meta: { title: 'Blacklist' },
             },
-            {
-                accessorKey: 'hcm_notes',
-                size: 200,
-                minSize: 180,
-                header: ({ column }) => <DataTableColumnHeader column={column} title="Catatan HCM" />,
-                cell: ({ row }) => (
-                    <div className="text-[11px] text-zinc-600 dark:text-zinc-400 line-clamp-2 max-w-[200px]">
-                        {row.original.hcm_notes || row.original.rejection_reason || '-'}
-                    </div>
-                ),
-                meta: { title: 'Catatan HCM' },
-            },
+            textColumn('hcm_notes', 'Catatan HCM', (app) => app.hcm_notes || app.rejection_reason, 200),
+            textColumn('offering_notes', 'Catatan Wawancara', (app) => latestInterview(app).offering_notes, 200),
             {
                 id: 'actions',
                 size: 100,
@@ -487,263 +420,14 @@ export default function ApplicantsIndex({
                             >
                                 <Eye className="w-3.5 h-3.5" />
                             </Button>
-                            {app.converted_employee ? (
-                                <Link
-                                    href={route(
-                                        'hcm.employees.show',
-                                        app.converted_employee.employee_code || app.converted_employee.id
-                                    )}
-                                    className="p-1 rounded text-purple-600 hover:bg-purple-50"
-                                    title={`Lihat Karyawan: ${app.converted_employee.employee_code}`}
-                                >
-                                    <CheckCircle2 className="w-4 h-4" />
-                                </Link>
-                            ) : (
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-7 w-7 text-indigo-600 hover:text-indigo-700 hover:bg-indigo-50"
-                                    onClick={() => openConvertModal(app)}
-                                    title="1-Klik Konversi Karyawan"
-                                >
-                                    <Rocket className="w-3.5 h-3.5" />
-                                </Button>
-                            )}
-                        </div>
-                    );
-                },
-                enableSorting: false,
-                meta: { title: 'Aksi' },
-            },
-        ],
-        []
-    );
-
-    const columnsInterviews = useMemo(
-        () => [
-            {
-                accessorKey: 'apply_date',
-                size: 120,
-                minSize: 110,
-                header: ({ column }) => <DataTableColumnHeader column={column} title="Tgl Apply" />,
-                cell: ({ row }) => (
-                    <span className="text-xs font-mono text-zinc-500 whitespace-nowrap">
-                        {row.original.apply_date || row.original.created_at?.slice(0, 10) || '-'}
-                    </span>
-                ),
-                meta: { title: 'Tgl Apply' },
-            },
-            {
-                accessorKey: 'name',
-                size: 200,
-                minSize: 180,
-                header: ({ column }) => <DataTableColumnHeader column={column} title="Nama Pelamar" />,
-                cell: ({ row }) => {
-                    const app = row.original;
-                    return (
-                        <div className="min-w-[150px]">
-                            <div className="font-semibold text-xs text-zinc-900 dark:text-zinc-100">
-                                {app.name}
-                            </div>
-                            <div className="text-[10px] text-zinc-400 font-mono">
-                                {app.applicant_code}
-                            </div>
-                        </div>
-                    );
-                },
-                meta: { title: 'Nama Pelamar' },
-            },
-            {
-                id: 'age',
-                size: 90,
-                minSize: 80,
-                header: ({ column }) => <DataTableColumnHeader column={column} title="Umur" className="justify-center" />,
-                cell: ({ row }) => {
-                    const app = row.original;
-                    const latestIv = app.interviews?.[0] || {};
-                    const age =
-                        latestIv.age ||
-                        (app.birth_date
-                            ? Math.floor((new Date() - new Date(app.birth_date)) / 31557600000)
-                            : '-');
-                    return <div className="text-center text-xs font-mono">{age} Thn</div>;
-                },
-                meta: { title: 'Umur' },
-            },
-            {
-                id: 'marital_status',
-                size: 120,
-                minSize: 110,
-                header: ({ column }) => <DataTableColumnHeader column={column} title="Status Nikah" />,
-                cell: ({ row }) => {
-                    const app = row.original;
-                    const latestIv = app.interviews?.[0] || {};
-                    return (
-                        <div className="text-xs text-zinc-600 whitespace-nowrap">
-                            {latestIv.marital_status || app.marital_status || 'Belum Menikah'}
-                        </div>
-                    );
-                },
-                meta: { title: 'Status Nikah' },
-            },
-            {
-                id: 'education',
-                size: 120,
-                minSize: 110,
-                header: ({ column }) => <DataTableColumnHeader column={column} title="Pendidikan" />,
-                cell: ({ row }) => {
-                    const app = row.original;
-                    const latestIv = app.interviews?.[0] || {};
-                    return (
-                        <div className="text-xs text-zinc-700 whitespace-nowrap">
-                            {latestIv.education || app.education || '-'}
-                        </div>
-                    );
-                },
-                meta: { title: 'Pendidikan' },
-            },
-            {
-                id: 'last_experience',
-                size: 160,
-                minSize: 150,
-                header: ({ column }) => <DataTableColumnHeader column={column} title="Pengalaman Terakhir" />,
-                cell: ({ row }) => {
-                    const app = row.original;
-                    const latestIv = app.interviews?.[0] || {};
-                    return (
-                        <div className="text-xs text-zinc-600 max-w-[150px] truncate" title={latestIv.last_experience || app.experience_summary}>
-                            {latestIv.last_experience || app.experience_summary || 'Fresh Graduate'}
-                        </div>
-                    );
-                },
-                meta: { title: 'Pengalaman Terakhir' },
-            },
-            {
-                id: 'daily_activity',
-                size: 150,
-                minSize: 140,
-                header: ({ column }) => <DataTableColumnHeader column={column} title="Kegiatan Saat Ini" />,
-                cell: ({ row }) => {
-                    const app = row.original;
-                    const latestIv = app.interviews?.[0] || {};
-                    return (
-                        <div className="text-xs text-zinc-600 max-w-[140px] truncate" title={latestIv.daily_activity}>
-                            {latestIv.daily_activity || 'Mencari Kerja'}
-                        </div>
-                    );
-                },
-                meta: { title: 'Kegiatan Saat Ini' },
-            },
-            {
-                id: 'core_skills',
-                size: 150,
-                minSize: 140,
-                header: ({ column }) => <DataTableColumnHeader column={column} title="Skill Utama" />,
-                cell: ({ row }) => {
-                    const app = row.original;
-                    const latestIv = app.interviews?.[0] || {};
-                    return (
-                        <div className="text-xs text-zinc-700 max-w-[140px] truncate" title={latestIv.core_skills || app.skills}>
-                            {latestIv.core_skills || app.skills || '-'}
-                        </div>
-                    );
-                },
-                meta: { title: 'Skill Utama' },
-            },
-            {
-                accessorKey: 'expected_salary',
-                size: 140,
-                minSize: 130,
-                header: ({ column }) => <DataTableColumnHeader column={column} title="Ekspektasi Gaji" />,
-                cell: ({ row }) => {
-                    const val = row.original.expected_salary;
-                    return (
-                        <div className="text-xs font-semibold text-emerald-600 whitespace-nowrap">
-                            {val ? `Rp ${Number(val).toLocaleString('id-ID')}` : '-'}
-                        </div>
-                    );
-                },
-                meta: { title: 'Ekspektasi Gaji' },
-            },
-            {
-                id: 'offering_status',
-                size: 150,
-                minSize: 140,
-                header: ({ column }) => <DataTableColumnHeader column={column} title="Offering Response" className="justify-center" />,
-                cell: ({ row }) => {
-                    const latestIv = row.original.interviews?.[0] || {};
-                    const st = latestIv.offering_status;
-                    if (!st) return <div className="text-center text-zinc-400 text-xs">Pending</div>;
-                    return (
-                        <div className="text-center">
-                            <Badge
-                                className={`text-[10px] ${
-                                    st === 'Diterima (Join)'
-                                        ? 'bg-emerald-500/10 text-emerald-700 border-emerald-200'
-                                        : st === 'Dipertimbangkan Kembali'
-                                        ? 'bg-amber-500/10 text-amber-700 border-amber-200'
-                                        : 'bg-rose-500/10 text-rose-700 border-rose-200'
-                                }`}
-                            >
-                                {st}
-                            </Badge>
-                        </div>
-                    );
-                },
-                meta: { title: 'Offering Response' },
-            },
-            {
-                id: 'interview_decision',
-                size: 130,
-                minSize: 120,
-                header: ({ column }) => <DataTableColumnHeader column={column} title="Keputusan" className="justify-center" />,
-                cell: ({ row }) => {
-                    const app = row.original;
-                    const latestIv = app.interviews?.[0] || {};
-                    return (
-                        <div className="text-center">
-                            <Badge variant="outline" className="text-[10px]">
-                                {latestIv.interview_decision || app.interview_result || 'Pending'}
-                            </Badge>
-                        </div>
-                    );
-                },
-                meta: { title: 'Keputusan' },
-            },
-            {
-                id: 'offering_notes',
-                size: 180,
-                minSize: 160,
-                header: ({ column }) => <DataTableColumnHeader column={column} title="Catatan Kandidat" />,
-                cell: ({ row }) => {
-                    const app = row.original;
-                    const latestIv = app.interviews?.[0] || {};
-                    return (
-                        <div className="text-[11px] text-zinc-600 line-clamp-2 max-w-[180px]">
-                            {latestIv.offering_notes || app.hcm_notes || '-'}
-                        </div>
-                    );
-                },
-                meta: { title: 'Catatan Kandidat' },
-            },
-            {
-                id: 'actions',
-                size: 100,
-                minSize: 90,
-                pinned: 'right',
-                header: () => <div className="text-center text-xs font-semibold">Aksi</div>,
-                cell: ({ row }) => {
-                    const app = row.original;
-                    return (
-                        <div className="flex items-center justify-center gap-1">
                             <Button
                                 variant="ghost"
                                 size="icon"
                                 className="h-7 w-7 text-zinc-500 hover:text-indigo-600"
-                                onClick={() => openDetailModal(app)}
-                                title="Detail Berkas & Wawancara"
+                                onClick={() => openStatusModal(app)}
+                                title="Ubah Status"
                             >
-                                <Eye className="w-3.5 h-3.5" />
+                                <Pencil className="w-3.5 h-3.5" />
                             </Button>
                             {app.converted_employee ? (
                                 <Link
@@ -803,80 +487,31 @@ export default function ApplicantsIndex({
                     </Link>
                 </div>
 
-                {/* 1. Baris Metrik Ringkasan (Blueprint HRIS) */}
-                <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
-                    <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-xs p-3">
-                        <span className="text-[11px] text-zinc-500 font-medium">Total Pelamar</span>
-                        <div className="text-xl font-bold text-zinc-900 dark:text-zinc-100 font-mono mt-0.5">
-                            {metrics.total_applicants ?? 0}
-                        </div>
-                    </Card>
-
-                    <Card className="border border-blue-200/80 dark:border-blue-900/40 bg-blue-50/20 dark:bg-blue-950/20 shadow-xs p-3">
-                        <span className="text-[11px] text-blue-600 font-medium">Berkas Masuk</span>
-                        <div className="text-xl font-bold text-blue-700 dark:text-blue-300 font-mono mt-0.5">
-                            {metrics.submitted ?? 0}
-                        </div>
-                    </Card>
-
-                    <Card className="border border-amber-200/80 dark:border-amber-900/40 bg-amber-50/20 dark:bg-amber-950/20 shadow-xs p-3">
-                        <span className="text-[11px] text-amber-600 font-medium">Tahap Wawancara</span>
-                        <div className="text-xl font-bold text-amber-700 dark:text-amber-300 font-mono mt-0.5">
-                            {metrics.interview ?? 0}
-                        </div>
-                    </Card>
-
-                    <Card className="border border-emerald-200/80 dark:border-emerald-900/40 bg-emerald-50/20 dark:bg-emerald-950/20 shadow-xs p-3">
-                        <span className="text-[11px] text-emerald-600 font-medium">Diterima (Join)</span>
-                        <div className="text-xl font-bold text-emerald-700 dark:text-emerald-300 font-mono mt-0.5">
-                            {metrics.accepted ?? 0}
-                        </div>
-                    </Card>
-
-                    <Card className="border border-purple-200/80 dark:border-purple-900/40 bg-purple-50/20 dark:bg-purple-950/20 shadow-xs p-3">
-                        <span className="text-[11px] text-purple-600 font-medium">Dikonversi Karyawan</span>
-                        <div className="text-xl font-bold text-purple-700 dark:text-purple-300 font-mono mt-0.5">
-                            {metrics.converted ?? 0} Org
-                        </div>
-                    </Card>
-
-                    <Card className="border border-rose-200/80 dark:border-rose-900/40 bg-rose-50/20 dark:bg-rose-950/20 shadow-xs p-3">
-                        <span className="text-[11px] text-rose-600 font-medium">Blacklist (Mangkir)</span>
-                        <div className="text-xl font-bold text-rose-700 dark:text-rose-300 font-mono mt-0.5">
-                            {metrics.blacklisted ?? 0}
-                        </div>
-                    </Card>
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1" role="group" aria-label="Tahap seleksi">
+                    {[['all', 'Semua'], ...STAGES].map(([key, label]) => (
+                        <button
+                            key={key}
+                            type="button"
+                            aria-pressed={statusFilter === key}
+                            onClick={() => {
+                                setStatusFilter(key);
+                                handleFilterChange(search, key, jobFilter, blacklistFilter, 1);
+                            }}
+                            className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${
+                                statusFilter === key
+                                    ? 'border-indigo-600 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                                    : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800'
+                            }`}
+                        >
+                            {label}
+                            <span className={stageCounts[key] ? 'font-bold text-zinc-900 dark:text-zinc-100' : 'text-zinc-400'}>{stageCounts[key] || 0}</span>
+                        </button>
+                    ))}
                 </div>
 
-                {/* 2. Tab Switcher */}
-                <div className="flex items-center gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-1">
-                    <button
-                        onClick={() => setActiveTab('pipeline')}
-                        className={`pb-2 px-3 text-xs font-semibold border-b-2 transition flex items-center gap-1.5 ${
-                            activeTab === 'pipeline'
-                                ? 'border-indigo-600 text-indigo-600'
-                                : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100'
-                        }`}
-                    >
-                        <Users className="w-3.5 h-3.5" />
-                        Tabel 1: Pipeline Pelamar (Talent Pool)
-                    </button>
-                    <button
-                        onClick={() => setActiveTab('interviews')}
-                        className={`pb-2 px-3 text-xs font-semibold border-b-2 transition flex items-center gap-1.5 ${
-                            activeTab === 'interviews'
-                                ? 'border-indigo-600 text-indigo-600'
-                                : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100'
-                        }`}
-                    >
-                        <FileText className="w-3.5 h-3.5" />
-                        Tabel 2: Rekap Hasil Wawancara & Evaluasi
-                    </button>
-                </div>
-
-                {/* 3. DataTable Pelamar */}
                 <DataTable
-                    columns={activeTab === 'pipeline' ? columnsPipeline : columnsInterviews}
+                    columns={columns}
+                    initialColumnVisibility={HIDDEN_COLUMNS}
                     data={applicants.data || []}
                     serverPagination={applicants}
                     onServerPageChange={(page) => handleFilterChange(search, statusFilter, jobFilter, blacklistFilter, page)}
@@ -887,7 +522,7 @@ export default function ApplicantsIndex({
                     }}
                     searchValue={search}
                     searchPlaceholder="Cari nama, kode registrasi, no. WhatsApp..."
-                    exportFileName={`Pelamar_${activeTab === 'pipeline' ? 'Pipeline' : 'Wawancara'}_${toDateInput()}`}
+                    exportFileName="Pelamar"
                     filterSlot={
                         <div className="flex flex-wrap items-center gap-2">
                             <div className="min-w-[190px] w-auto">
@@ -909,26 +544,6 @@ export default function ApplicantsIndex({
                                 />
                             </div>
 
-                            <div className="min-w-[180px] w-auto">
-                                <SearchableSelect
-                                    value={statusFilter}
-                                    onValueChange={(val) => {
-                                        setStatusFilter(val);
-                                        handleFilterChange(search, val, jobFilter, blacklistFilter, 1);
-                                    }}
-                                    options={[
-                                        { label: 'Semua Status Tahapan', value: 'all' },
-                                        { label: 'Berkas Masuk (Submitted)', value: 'SUBMITTED' },
-                                        { label: 'Review Berkas (Screening)', value: 'SCREENING' },
-                                        { label: 'Wawancara (Interview)', value: 'INTERVIEW' },
-                                        { label: 'Diterima (Accepted)', value: 'ACCEPTED' },
-                                        { label: 'Ditolak (Rejected)', value: 'REJECTED' },
-                                    ]}
-                                    placeholder="Tahapan Seleksi"
-                                    className="text-xs h-8"
-                                />
-                            </div>
-
                             <div className="min-w-[150px] w-auto">
                                 <SearchableSelect
                                     value={blacklistFilter}
@@ -937,7 +552,7 @@ export default function ApplicantsIndex({
                                         handleFilterChange(search, statusFilter, jobFilter, val, 1);
                                     }}
                                     options={[
-                                        { label: 'Semua Talent', value: 'all' },
+                                        { label: 'Semua Pelamar', value: 'all' },
                                         { label: 'Bukan Blacklist', value: 'no' },
                                         { label: '⚠️ Masuk Blacklist', value: 'yes' },
                                     ]}
@@ -962,312 +577,12 @@ export default function ApplicantsIndex({
                 />
             </div>
 
-            {/* MODAL 1: Detail Berkas & Rekap Wawancara Pelamar */}
-            <Dialog open={isDetailModalOpen} onOpenChange={setIsDetailModalOpen}>
-                <DialogContent className="sm:max-w-xl max-h-[85vh] overflow-y-auto">
-                    <DialogHeader>
-                        <DialogTitle className="flex items-center gap-2 text-base font-bold text-indigo-600">
-                            <FileText className="w-5 h-5" />
-                            Dossier Berkas & Wawancara Pelamar
-                        </DialogTitle>
-                        <DialogDescription className="text-xs">
-                            No. Registrasi: <strong className="font-mono">{selectedApplicant?.applicant_code}</strong>
-                        </DialogDescription>
-                    </DialogHeader>
-
-                    {selectedApplicant && (
-                        <div className="space-y-4 pt-1 text-xs">
-                            {/* Profile Header */}
-                            <div className="flex items-center gap-3 p-3 rounded-xl border border-zinc-200 bg-zinc-50/50">
-                                {selectedApplicant.photo_url ? (
-                                    <img
-                                        src={selectedApplicant.photo_url}
-                                        alt={selectedApplicant.name}
-                                        className="w-14 h-16 rounded-lg object-cover border border-zinc-300 shadow-xs shrink-0"
-                                    />
-                                ) : (
-                                    <div className="w-14 h-16 rounded-lg bg-zinc-200 text-zinc-500 flex flex-col items-center justify-center text-[10px] font-medium shrink-0">
-                                        No Foto
-                                    </div>
-                                )}
-                                <div className="space-y-0.5 min-w-0">
-                                    <div className="font-bold text-sm text-zinc-900 truncate">
-                                        {selectedApplicant.name}
-                                    </div>
-                                    <div className="text-[11px] text-zinc-500 font-mono">
-                                        {selectedApplicant.applicant_code} - {selectedApplicant.gender}
-                                    </div>
-                                    <div className="text-[11px] font-semibold text-emerald-600">
-                                        Ekspektasi Gaji:{' '}
-                                        {selectedApplicant.expected_salary
-                                            ? `Rp ${Number(selectedApplicant.expected_salary).toLocaleString('id-ID')} / bln`
-                                            : 'Tidak dicantumkan'}
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* Details Grid */}
-                            <div className="p-3 rounded-lg border border-zinc-200 bg-zinc-50/30 grid grid-cols-2 gap-2 text-xs">
-                                <div>
-                                    <div className="text-[10px] text-zinc-400">Posisi Dilamar</div>
-                                    <div className="font-bold text-indigo-600">{selectedApplicant.job_posting?.title || 'Umum'}</div>
-                                </div>
-                                <div>
-                                    <div className="text-[10px] text-zinc-400">No. WhatsApp / HP</div>
-                                    <div className="font-mono font-medium">{selectedApplicant.phone_number}</div>
-                                </div>
-                                <div>
-                                    <div className="text-[10px] text-zinc-400">Email</div>
-                                    <div>{selectedApplicant.email || '-'}</div>
-                                </div>
-                                <div>
-                                    <div className="text-[10px] text-zinc-400">Pendidikan</div>
-                                    <div>{selectedApplicant.education} {selectedApplicant.major ? `(${selectedApplicant.major})` : ''}</div>
-                                </div>
-                                <div className="col-span-2">
-                                    <div className="text-[10px] text-zinc-400">Alamat Tempat Tinggal</div>
-                                    <div>{selectedApplicant.full_address || '-'}</div>
-                                </div>
-                                <div className="col-span-2">
-                                    <div className="text-[10px] text-zinc-400">Media Sosial</div>
-                                    <SocialLinks accounts={selectedApplicant.social_media} />
-                                </div>
-                            </div>
-
-                            {/* Attachments */}
-                            <div className="space-y-1.5">
-                                <div className="font-semibold text-zinc-700">Berkas Dokumen:</div>
-                                <div className="flex flex-wrap gap-2">
-                                    {selectedApplicant.resume_file_url ? (
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                setPreviewDoc({
-                                                    url: selectedApplicant.resume_file_url,
-                                                    name: `CV / Resume - ${selectedApplicant.name}`,
-                                                })
-                                            }
-                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 font-semibold hover:bg-indigo-100 text-xs transition"
-                                        >
-                                            <Eye className="w-3.5 h-3.5" />
-                                            Lihat CV / Resume (In-App)
-                                        </button>
-                                    ) : (
-                                        <span className="text-zinc-400 italic text-xs">CV tidak dilampirkan</span>
-                                    )}
-
-                                    {selectedApplicant.cover_letter_url && (
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                setPreviewDoc({
-                                                    url: selectedApplicant.cover_letter_url,
-                                                    name: `Surat Lamaran - ${selectedApplicant.name}`,
-                                                })
-                                            }
-                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-700 font-semibold hover:bg-zinc-100 text-xs transition"
-                                        >
-                                            <Eye className="w-3.5 h-3.5" />
-                                            Lihat Surat Lamaran
-                                        </button>
-                                    )}
-
-                                    {selectedApplicant.ktp_file_url && (
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                setPreviewDoc({
-                                                    url: selectedApplicant.ktp_file_url,
-                                                    name: `KTP - ${selectedApplicant.name}`,
-                                                })
-                                            }
-                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-700 font-semibold hover:bg-zinc-100 text-xs transition"
-                                        >
-                                            <Eye className="w-3.5 h-3.5" />
-                                            Lihat KTP
-                                        </button>
-                                    )}
-                                </div>
-                            </div>
-
-                            {/* Sesi Wawancara */}
-                            <div className="space-y-2 pt-2 border-t border-zinc-200">
-                                <div className="font-semibold text-zinc-800">Catatan & Sesi Wawancara:</div>
-                                <div className="space-y-2">
-                                    {(selectedApplicant.interviews || []).length > 0 ? (
-                                        selectedApplicant.interviews.map((iv) => (
-                                            <div key={iv.id} className="rounded-lg border border-zinc-200 p-2.5 text-xs bg-zinc-50/50">
-                                                <div className="flex items-center justify-between gap-2">
-                                                    <span className="font-semibold text-zinc-800">
-                                                        {iv.interview_round || 'Wawancara'}
-                                                        {iv.interviewer_name ? ` - ${iv.interviewer_name}` : ''}
-                                                    </span>
-                                                    <div className="flex items-center gap-2">
-                                                        <span className="text-[10px] text-zinc-400">
-                                                            {(iv.interview_date || '').slice(0, 10) || '-'}
-                                                        </span>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => openEditInterview(iv)}
-                                                            className="text-indigo-600 hover:text-indigo-800"
-                                                        >
-                                                            <Edit2 className="w-3.5 h-3.5" />
-                                                        </button>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleDeleteInterview(iv)}
-                                                            className="text-rose-600 hover:text-rose-800"
-                                                        >
-                                                            <Trash2 className="w-3.5 h-3.5" />
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                                <div className="mt-1 flex flex-wrap gap-1.5">
-                                                    {iv.interview_result && (
-                                                        <Badge className="text-[10px] bg-sky-500/10 text-sky-700">
-                                                            {iv.interview_result}
-                                                        </Badge>
-                                                    )}
-                                                    {iv.offering_status && (
-                                                        <Badge className="text-[10px] bg-emerald-500/10 text-emerald-700">
-                                                            {iv.offering_status}
-                                                        </Badge>
-                                                    )}
-                                                </div>
-                                                {iv.offering_notes && (
-                                                    <p className="mt-1 text-zinc-600 text-[11px]">{iv.offering_notes}</p>
-                                                )}
-                                            </div>
-                                        ))
-                                    ) : (
-                                        <p className="text-zinc-400 italic text-xs">Belum ada sesi wawancara yang dicatat.</p>
-                                    )}
-                                </div>
-
-                                {/* Form Tambah / Edit Wawancara */}
-                                <form
-                                    onSubmit={handleInterviewSubmit}
-                                    className={`rounded-lg border p-3 space-y-2 ${
-                                        editingInterview ? 'border-indigo-300 bg-indigo-50/30' : 'border-dashed border-zinc-200'
-                                    }`}
-                                >
-                                    <div className="text-xs font-semibold text-zinc-700">
-                                        {editingInterview ? 'Edit Sesi Wawancara' : '+ Catat Sesi Wawancara Baru'}
-                                    </div>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                        <Input
-                                            value={interviewForm.data.interview_round}
-                                            onChange={(e) => interviewForm.setData('interview_round', e.target.value)}
-                                            placeholder="Tahap (HRD / User / Praktik Jahit)"
-                                            className="h-8 text-xs"
-                                        />
-                                        <Input
-                                            value={interviewForm.data.interviewer_name}
-                                            onChange={(e) => interviewForm.setData('interviewer_name', e.target.value)}
-                                            placeholder="Nama Pewawancara"
-                                            className="h-8 text-xs"
-                                        />
-                                        <Input
-                                            type="date"
-                                            value={interviewForm.data.interview_date}
-                                            onChange={(e) => interviewForm.setData('interview_date', e.target.value)}
-                                            className="h-8 text-xs"
-                                        />
-                                        <SearchableSelect
-                                            value={interviewForm.data.interview_result}
-                                            onValueChange={(v) => interviewForm.setData('interview_result', v)}
-                                            options={[
-                                                { label: 'Disarankan Diterima', value: 'Disarankan Diterima' },
-                                                { label: 'Dipertimbangkan', value: 'Dipertimbangkan' },
-                                                { label: 'Ditolak', value: 'Ditolak' },
-                                            ]}
-                                            placeholder="Hasil Wawancara"
-                                            className="text-xs"
-                                        />
-                                        <SearchableSelect
-                                            value={interviewForm.data.offering_status}
-                                            onValueChange={(v) => interviewForm.setData('offering_status', v)}
-                                            options={[
-                                                { label: 'Diterima (Join)', value: 'Diterima (Join)' },
-                                                { label: 'Dipertimbangkan Kembali', value: 'Dipertimbangkan Kembali' },
-                                                { label: 'Ditolak Pelamar', value: 'Ditolak Pelamar' },
-                                                { label: 'Pending', value: 'Pending' },
-                                            ]}
-                                            placeholder="Status Offering"
-                                            className="text-xs"
-                                        />
-                                        <Input
-                                            type="number"
-                                            min="0"
-                                            value={interviewForm.data.salary_expectation}
-                                            onChange={(e) => interviewForm.setData('salary_expectation', e.target.value)}
-                                            placeholder="Ekspektasi Gaji (Rp)"
-                                            className="h-8 text-xs font-mono"
-                                        />
-                                    </div>
-                                    <Textarea
-                                        value={interviewForm.data.offering_notes}
-                                        onChange={(e) => interviewForm.setData('offering_notes', e.target.value)}
-                                        placeholder="Catatan hasil wawancara & offering..."
-                                        rows={2}
-                                        className="text-xs"
-                                    />
-                                    <div className="flex justify-end gap-2 pt-1">
-                                        {editingInterview && (
-                                            <Button type="button" variant="outline" size="sm" onClick={resetInterviewForm} className="text-xs">
-                                                Batal
-                                            </Button>
-                                        )}
-                                        <Button
-                                            type="submit"
-                                            size="sm"
-                                            disabled={interviewForm.processing}
-                                            className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs"
-                                        >
-                                            {editingInterview ? 'Perbarui Wawancara' : 'Simpan Wawancara'}
-                                        </Button>
-                                    </div>
-                                </form>
-                            </div>
-                        </div>
-                    )}
-
-                    <DialogFooter className="pt-2 gap-2">
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                                window.open(
-                                    route('hcm.recruitment.applicants.pdf', selectedApplicant?.applicant_code || selectedApplicant?.id) +
-                                        '?action=stream',
-                                    '_blank'
-                                )
-                            }
-                            className="text-xs gap-1.5"
-                        >
-                            <Printer className="w-3.5 h-3.5" /> Cetak Profil
-                        </Button>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                                window.location.href = route(
-                                    'hcm.recruitment.applicants.excel',
-                                    selectedApplicant?.applicant_code || selectedApplicant?.id
-                                );
-                            }}
-                            className="text-xs gap-1.5 text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
-                        >
-                            <FileSpreadsheet className="w-3.5 h-3.5" /> Unduh Excel
-                        </Button>
-                        <Button variant="outline" size="sm" onClick={() => setIsDetailModalOpen(false)} className="text-xs">
-                            Tutup
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            {selectedApplicant && isDetailModalOpen && (
+                <ApplicantDetailDialog
+                    applicant={(applicants.data || []).find((a) => a.id === selectedApplicant.id) || selectedApplicant}
+                    onClose={() => setIsDetailModalOpen(false)}
+                />
+            )}
 
             {/* MODAL 2: Ubah Status & Blacklist */}
             <Dialog open={isStatusModalOpen} onOpenChange={setIsStatusModalOpen}>
@@ -1298,6 +613,10 @@ export default function ApplicantsIndex({
                                 placeholder="Pilih status"
                                 className="text-xs"
                             />
+                            {statusForm.errors.status && <p className="text-[11px] text-rose-500">{statusForm.errors.status}</p>}
+                            {statusForm.data.status === 'ACCEPTED' && !selectedApplicant?.converted_employee && (
+                                <p className="text-[11px] text-zinc-500">Pelamar otomatis menjadi karyawan setelah disimpan.</p>
+                            )}
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1324,9 +643,7 @@ export default function ApplicantsIndex({
                                     onValueChange={(val) => statusForm.setData('interview_result', val)}
                                     options={[
                                         { label: '- (Belum ada)', value: '' },
-                                        { label: 'Disarankan Diterima', value: 'Disarankan Diterima' },
-                                        { label: 'Dipertimbangkan', value: 'Dipertimbangkan' },
-                                        { label: 'Ditolak', value: 'Ditolak' },
+                                        ...INTERVIEW_RESULTS.map((value) => ({ label: value, value })),
                                     ]}
                                     placeholder="Pilih hasil interview"
                                     className="text-xs"
@@ -1363,6 +680,48 @@ export default function ApplicantsIndex({
                                 </button>
                             </div>
                         </div>
+
+                        {(statusForm.data.status === 'INTERVIEW' || statusForm.data.invitation_status === 'Diundang' || statusForm.data.interview_date) && (
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <div className="space-y-1">
+                                    <Label className="text-xs font-semibold">Jadwal Wawancara</Label>
+                                    <div className="flex gap-2">
+                                        <Input
+                                            type="date"
+                                            aria-label="Tanggal wawancara"
+                                            value={statusForm.data.interview_date.slice(0, 10)}
+                                            onChange={(e) => statusForm.setData('interview_date', e.target.value && `${e.target.value}T${statusForm.data.interview_date.slice(11) || '09:00'}`)}
+                                            className="h-9 min-w-0 text-xs"
+                                        />
+                                        <TimePicker
+                                            aria-label="Jam wawancara"
+                                            value={statusForm.data.interview_date.slice(11)}
+                                            onChange={(time) => statusForm.setData('interview_date', `${statusForm.data.interview_date.slice(0, 10)}T${time}`)}
+                                            disabled={!statusForm.data.interview_date}
+                                            defaultHour="09"
+                                            className="h-9 w-24 shrink-0"
+                                        />
+                                    </div>
+                                </div>
+                                <div className="space-y-1">
+                                    <Label className="text-xs font-semibold">Lokasi Wawancara</Label>
+                                    <Input
+                                        value={statusForm.data.interview_location}
+                                        onChange={(e) => statusForm.setData('interview_location', e.target.value)}
+                                        placeholder="Contoh: Ruang Meeting HCM"
+                                        maxLength={200}
+                                        className="h-9 text-xs"
+                                    />
+                                </div>
+                            </div>
+                        )}
+
+                        {statusForm.data.status === 'REJECTED' && (
+                            <div className="space-y-1">
+                                <Label className="text-xs font-semibold">Alasan Ditolak</Label>
+                                <Input value={statusForm.data.rejection_reason} onChange={(e) => statusForm.setData('rejection_reason', e.target.value)} className="h-9 text-xs" />
+                            </div>
+                        )}
 
                         <div className="space-y-1">
                             <Label className="text-xs font-semibold">Catatan Rekam Jejak HCM / Alasan</Label>
@@ -1411,6 +770,7 @@ export default function ApplicantsIndex({
                     </DialogHeader>
 
                     <form onSubmit={handleConvertSubmit} className="space-y-3 pt-1">
+                        {convertForm.errors.status && <p className="rounded-md bg-rose-50 p-2 text-xs text-rose-700">{convertForm.errors.status}</p>}
                         <div className="p-2.5 rounded-lg border border-indigo-200 bg-indigo-50/50 text-xs text-indigo-900 leading-relaxed">
                             💡 Data biodata, kontak, alamat, media sosial, dan foto pelamar akan disalin ke Master Karyawan. Kuota loker otomatis bertambah 1.
                         </div>
@@ -1516,13 +876,6 @@ export default function ApplicantsIndex({
                 </DialogContent>
             </Dialog>
 
-            {/* Universal Document Viewer Modal */}
-            <UniversalDocumentViewer
-                isOpen={!!previewDoc}
-                onClose={() => setPreviewDoc(null)}
-                fileUrl={previewDoc?.url}
-                fileName={previewDoc?.name || 'Dokumen Pelamar'}
-            />
         </AppLayout>
     );
 }

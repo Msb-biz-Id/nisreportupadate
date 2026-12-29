@@ -710,6 +710,21 @@ export default function EmployeeShow({
                                     items={socialAccounts(employee.social_media).map((account) => [account.label, <SocialLink key={account.key} account={account} />])}
                                 />
                             )}
+                            {employee.job_applicant && (
+                                <InfoCard
+                                    title="Riwayat Lamaran"
+                                    icon={FileText}
+                                    items={[
+                                        ['Kode Pelamar', employee.job_applicant.applicant_code],
+                                        ['Posisi Dilamar', employee.job_applicant.job_posting?.title],
+                                        ['Tgl Melamar', formatDate(employee.job_applicant.apply_date, { month: 'long' })],
+                                        ['Jurusan', employee.job_applicant.major],
+                                        ['Pengalaman Kerja', employee.job_applicant.experience_summary, true],
+                                        ['Keahlian', employee.job_applicant.skills, true],
+                                        ['Berkas', <ApplicantFiles key="files" applicant={employee.job_applicant} onOpen={setPdfPreview} />, true],
+                                    ]}
+                                />
+                            )}
                             <InfoCard
                                 title="Status Kepegawaian"
                                 icon={Briefcase}
@@ -2708,6 +2723,25 @@ export default function EmployeeShow({
 const WEEKLY_OFF = { Sunday: 'Minggu', Monday: 'Senin', Tuesday: 'Selasa', Wednesday: 'Rabu', Thursday: 'Kamis', Friday: 'Jumat', Saturday: 'Sabtu' };
 
 /** Kartu data dengan urutan & label yang sama seperti PDF Buku Riwayat. */
+function ApplicantFiles({ applicant, onOpen }) {
+    const files = [
+        ['CV', applicant.resume_file_url],
+        ['Surat Lamaran', applicant.cover_letter_url],
+        ['KTP', applicant.ktp_file_url],
+    ].filter(([, url]) => url);
+    if (!files.length) return '-';
+
+    return (
+        <div className="flex flex-wrap gap-2">
+            {files.map(([label, url]) => (
+                <Button key={label} type="button" variant="outline" size="sm" className="h-8 text-xs" onClick={() => onOpen({ url, name: `${label} - ${applicant.applicant_code}` })}>
+                    {label}
+                </Button>
+            ))}
+        </div>
+    );
+}
+
 function InfoCard({ title, icon: Icon, items }) {
     return (
         <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-sm">

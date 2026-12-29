@@ -73,7 +73,7 @@
                 {{ \Carbon\Carbon::parse($batch->period_end)->isoFormat('D MMM Y') }}
             </div>
             @if($batch->name)<div class="vm-sub">{{ $batch->name }}</div>@endif
-            <div class="vm-sub">Total: {{ $batch->items->pluck('employee_id')->unique()->count() }} orang, {{ $batch->items->count() }} catatan lembur</div>
+            <div class="vm-sub">Total: {{ $batch->overtimes->pluck('employee_id')->unique()->count() }} orang, {{ $batch->overtimes->count() }} catatan lembur</div>
         </td>
         <td class="vm-col" style="width: 34%;">
             <div class="vm-label">Departemen / Divisi</div>
@@ -116,7 +116,7 @@
         </tr>
     </thead>
     <tbody>
-        @forelse($batch->items as $idx => $item)
+        @forelse($batch->overtimes as $idx => $item)
         <tr>
             <td class="center">{{ $idx + 1 }}</td>
             <td><strong>{{ $item->employee?->employee_code ?? '-' }}</strong></td>
@@ -137,8 +137,8 @@
     <tfoot>
         <tr class="total-row">
             <td colspan="5" style="text-align: right; padding-right: 10px;">TOTAL BIAYA UPAH LEMBUR:</td>
-            <td class="center">{{ \App\Models\Hcm\HcmOvertime::hoursText((float) $batch->items->sum('planned_hours')) }}</td>
-            <td class="center">{{ \App\Models\Hcm\HcmOvertime::hoursText((float) $batch->items->whereNotNull('confirmed_at')->sum('duration_hours')) }}</td>
+            <td class="center">{{ \App\Models\Hcm\HcmOvertime::hoursText((float) $batch->overtimes->sum('planned_hours')) }}</td>
+            <td class="center">{{ \App\Models\Hcm\HcmOvertime::hoursText((float) $batch->overtimes->whereNotNull('confirmed_at')->sum('duration_hours')) }}</td>
             <td></td>
             <td class="right" style="font-size: 9.5pt; color: {{ $profile['theme_color'] }};">Rp {{ number_format($batch->total_amount, 0, ',', '.') }}</td>
         </tr>

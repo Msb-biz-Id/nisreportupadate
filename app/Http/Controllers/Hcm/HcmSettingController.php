@@ -74,12 +74,7 @@ class HcmSettingController extends Controller
                 'stamp' => $stamp,
                 'stamp_url' => $stampUrl,
             ],
-            'overtime' => [
-                'weekday_hourly_rate' => (float) SystemSetting::get('hcm_overtime', 'weekday_hourly_rate', 10000),
-                'weekday_first_half_rate' => (float) SystemSetting::get('hcm_overtime', 'weekday_first_half_rate', 5000),
-                'weekend_hourly_rate' => (float) SystemSetting::get('hcm_overtime', 'weekend_hourly_rate', 15000),
-                'weekend_first_half_rate' => (float) SystemSetting::get('hcm_overtime', 'weekend_first_half_rate', 10000),
-            ],
+            'overtime' => HcmOvertimeController::getDynamicRates(),
             'meal_allowance' => [
                 'monthly_rate' => (float) SystemSetting::get('hcm_meal_allowance', 'monthly_rate', 280000),
                 'alpha_deduction_rate' => (float) SystemSetting::get('hcm_meal_allowance', 'alpha_deduction_rate', 14000),
@@ -162,43 +157,13 @@ class HcmSettingController extends Controller
         // Sinkronkan juga ke general company address agar modul lain tetap konsisten
         SystemSetting::set('company', 'address', $validated['company_address'], false, 'Alamat perusahaan terpadu');
 
-        /** @var \Illuminate\Filesystem\FilesystemAdapter $publicDisk */
-        $publicDisk = Storage::disk('public');
-
-        // 1. Penanganan Logo
-        if ($request->boolean('remove_logo')) {
-            $oldLogo = SystemSetting::get('hcm_profile', 'logo');
-            if ($oldLogo && $publicDisk->exists($oldLogo)) {
-                $publicDisk->delete($oldLogo);
+        // Berkas lama sengaja tidak dihapus: surat yang sudah terbit masih memakainya.
+        foreach (['logo' => 'hcm/logos', 'signature' => 'hcm/signatures', 'stamp' => 'hcm/stamps'] as $image => $folder) {
+            if ($request->hasFile($image)) {
+                SystemSetting::set('hcm_profile', $image, $request->file($image)->store($folder, 'public'), false, 'Gambar dokumen HCM');
+            } elseif ($request->boolean("remove_{$image}")) {
+                SystemSetting::set('hcm_profile', $image, null, false, 'Gambar dokumen HCM');
             }
-            SystemSetting::set('hcm_profile', 'logo', null, false, 'Logo resmi kop dokumen HCM');
-        } elseif ($request->hasFile('logo')) {
-            $path = $request->file('logo')->store('hcm/logos', 'public');
-            SystemSetting::set('hcm_profile', 'logo', $path, false, 'Logo resmi kop dokumen HCM');
-        }
-
-        // 2. Penanganan Tanda Tangan Digital (Signature)
-        if ($request->boolean('remove_signature')) {
-            $oldSig = SystemSetting::get('hcm_profile', 'signature');
-            if ($oldSig && $publicDisk->exists($oldSig)) {
-                $publicDisk->delete($oldSig);
-            }
-            SystemSetting::set('hcm_profile', 'signature', null, false, 'Tanda tangan digital pejabat HCM');
-        } elseif ($request->hasFile('signature')) {
-            $path = $request->file('signature')->store('hcm/signatures', 'public');
-            SystemSetting::set('hcm_profile', 'signature', $path, false, 'Tanda tangan digital pejabat HCM');
-        }
-
-        // 3. Penanganan Stempel / Cap Resmi (Stamp)
-        if ($request->boolean('remove_stamp')) {
-            $oldStamp = SystemSetting::get('hcm_profile', 'stamp');
-            if ($oldStamp && $publicDisk->exists($oldStamp)) {
-                $publicDisk->delete($oldStamp);
-            }
-            SystemSetting::set('hcm_profile', 'stamp', null, false, 'Stempel cap resmi divisi HCM');
-        } elseif ($request->hasFile('stamp')) {
-            $path = $request->file('stamp')->store('hcm/stamps', 'public');
-            SystemSetting::set('hcm_profile', 'stamp', $path, false, 'Stempel cap resmi divisi HCM');
         }
 
         ActivityLogger::log('update', 'hcm', null, 'Memperbarui profil divisi, penandatangan resmi, TTD digital, kop surat, dan stempel dokumen HCM.');
@@ -218,12 +183,16 @@ class HcmSettingController extends Controller
             'weekday_first_half_rate' => ['required', 'numeric', 'min:0'],
             'weekend_hourly_rate' => ['required', 'numeric', 'min:0'],
             'weekend_first_half_rate' => ['required', 'numeric', 'min:0'],
+            'block_minutes' => ['nullable', 'integer', 'in:30,60'],
         ]);
 
         SystemSetting::set('hcm_overtime', 'weekday_hourly_rate', (string) $validated['weekday_hourly_rate'], false, 'Tarif dasar lembur hari kerja per jam');
         SystemSetting::set('hcm_overtime', 'weekday_first_half_rate', (string) $validated['weekday_first_half_rate'], false, 'Tarif 30 menit pertama lembur hari kerja');
         SystemSetting::set('hcm_overtime', 'weekend_hourly_rate', (string) $validated['weekend_hourly_rate'], false, 'Tarif dasar lembur hari libur/weekend per jam');
         SystemSetting::set('hcm_overtime', 'weekend_first_half_rate', (string) $validated['weekend_first_half_rate'], false, 'Tarif 30 menit pertama lembur hari libur/weekend');
+        if (! empty($validated['block_minutes'])) {
+            SystemSetting::set('hcm_overtime', 'block_minutes', (string) $validated['block_minutes'], false, 'Kelipatan menit lembur yang dihitung; sisanya tidak dihitung');
+        }
 
         ActivityLogger::log('update', 'hcm', null, 'Memperbarui konfigurasi tarif lembur dinamis dari modul Pengaturan HCM.');
 
@@ -274,7 +243,6 @@ class HcmSettingController extends Controller
         $this->authorizeAccess();
 
         $validated = $request->validate([
-            'cutoff_day' => ['required', 'integer', 'between:1,31'],
             'auto_send_slip_email' => ['required', 'boolean'],
             'slip_email_delay_minutes' => ['required', 'integer', 'min:0', 'max:1440'],
             'send_salary_slip_email' => ['nullable', 'boolean'],
@@ -282,7 +250,6 @@ class HcmSettingController extends Controller
             'send_overtime_slip_email' => ['nullable', 'boolean'],
         ]);
 
-        SystemSetting::set('hcm_payroll', 'cutoff_day', (string) $validated['cutoff_day'], false, 'Tanggal batas cut-off payroll bulanan');
         SystemSetting::set('hcm_payroll', 'auto_send_slip_email', $validated['auto_send_slip_email'] ? '1' : '0', false, 'Opsi kirim slip ke email karyawan otomatis setelah pembayaran dicatat');
         SystemSetting::set('hcm_payroll', 'slip_email_delay_minutes', (string) $validated['slip_email_delay_minutes'], false, 'Jeda waktu (menit) sebelum slip dikirim ke email karyawan untuk penyetoran ke BRI');
         SystemSetting::set('hcm_payroll', 'send_salary_slip_email', $request->boolean('send_salary_slip_email') ? '1' : '0', false, 'Kirim otomatis slip gaji bulanan');

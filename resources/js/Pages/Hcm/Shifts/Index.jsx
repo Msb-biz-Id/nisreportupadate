@@ -28,7 +28,7 @@ import { Label } from '@/Components/ui/label';
 import { Badge } from '@/Components/ui/badge';
 import { Textarea } from '@/Components/ui/textarea';
 import { Switch } from '@/Components/ui/switch';
-import { DataTable, DataTableColumnHeader } from '@/Components/DataTable';
+import { DataTable, DataTableColumnHeader, DataTablePagination } from '@/Components/DataTable';
 import {
     Dialog,
     DialogContent,
@@ -67,8 +67,8 @@ export default function ShiftsIndex({
     daysList = [],
     departments = [],
     divisions = [],
-    employees = [],
     metrics = {},
+    pagination = { total: 0, per_page: 15, current_page: 1, last_page: 1 },
     filters = {},
 }) {
     const canManage = useCan('hcm.manage-attendance');
@@ -142,7 +142,7 @@ export default function ShiftsIndex({
         applyFilters(currentTab, nextMonthStr);
     };
 
-    const applyFilters = (tab = currentTab, month = currentMonth) => {
+    const applyFilters = (tab = currentTab, month = currentMonth, extra = {}) => {
         router.get(
             route('hcm.shifts.index'),
             {
@@ -151,6 +151,8 @@ export default function ShiftsIndex({
                 department: selectedDepartment,
                 division: selectedDivision,
                 search: searchTerm,
+                per_page: pagination.per_page,
+                ...extra,
             },
             { preserveState: true, preserveScroll: true }
         );
@@ -639,17 +641,7 @@ export default function ShiftsIndex({
                                     value={selectedDepartment}
                                     onChange={(e) => {
                                         setSelectedDepartment(e.target.value);
-                                        router.get(
-                                            route('hcm.shifts.index'),
-                                            {
-                                                tab: 'roster',
-                                                month: currentMonth,
-                                                department: e.target.value,
-                                                division: selectedDivision,
-                                                search: searchTerm,
-                                            },
-                                            { preserveState: true }
-                                        );
+                                        applyFilters('roster', currentMonth, { department: e.target.value });
                                     }}
                                     className="h-8 text-xs rounded-lg border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 focus:ring-indigo-500"
                                 >
@@ -666,11 +658,7 @@ export default function ShiftsIndex({
                                     value={selectedDivision}
                                     onChange={(e) => {
                                         setSelectedDivision(e.target.value);
-                                        router.get(
-                                            route('hcm.shifts.index'),
-                                            { tab: 'roster', month: currentMonth, department: selectedDepartment, division: e.target.value, search: searchTerm },
-                                            { preserveState: true }
-                                        );
+                                        applyFilters('roster', currentMonth, { division: e.target.value });
                                     }}
                                     className="h-8 text-xs rounded-lg border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-800 dark:text-zinc-200 focus:ring-indigo-500"
                                 >
@@ -797,7 +785,7 @@ export default function ShiftsIndex({
                                                     colSpan={daysList.length + 2}
                                                     className="py-12 text-center text-zinc-400"
                                                 >
-                                                    Tidak ada data karyawan yang cocok dengan kriteria pencarian.
+                                                    {filters.tab === 'shifts' ? 'Memuat data...' : 'Tidak ada data karyawan yang cocok dengan kriteria pencarian.'}
                                                 </td>
                                             </tr>
                                         ) : (
@@ -887,6 +875,13 @@ export default function ShiftsIndex({
                                         )}
                                     </tbody>
                                 </table>
+                            </div>
+                            <div className="border-t border-zinc-200 dark:border-zinc-800 px-2 print:hidden">
+                                <DataTablePagination
+                                    serverPagination={pagination}
+                                    onServerPageChange={(page) => applyFilters('roster', currentMonth, { page })}
+                                    onServerPerPageChange={(per_page) => applyFilters('roster', currentMonth, { per_page })}
+                                />
                             </div>
                         </div>
                     </div>

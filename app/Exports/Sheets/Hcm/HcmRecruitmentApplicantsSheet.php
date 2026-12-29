@@ -43,7 +43,7 @@ class HcmRecruitmentApplicantsSheet implements FromArray, WithTitle, ShouldAutoS
         // Header Kolom Tabel
         $out[] = [
             'No', 'Kode Pelamar', 'Posisi Dilamar', 'Nama Lengkap', 'L/P',
-            'Pendidikan', 'Institusi / Sekolah', 'Jurusan', 'No HP / WhatsApp', 'Email',
+            'Pendidikan', 'Jurusan', 'Keahlian', 'No HP / WhatsApp', 'Email',
             'Alamat Domisili', 'Tanggal Melamar', 'Sumber Info', 'Status Seleksi',
             'Tahap Interview', 'Hasil Evaluasi', 'Status Offering', 'Catatan / Feedback',
         ];
@@ -59,18 +59,18 @@ class HcmRecruitmentApplicantsSheet implements FromArray, WithTitle, ShouldAutoS
                 $a->name,
                 strtoupper(substr((string) ($a->gender ?? '-'), 0, 1)) ?: '-',
                 $a->education ?: '-',
-                $a->institution ?: '-',
                 $a->major ?: '-',
+                $a->skills ?: '-',
                 $a->phone_number ?: '-',
                 $a->email ?: '-',
                 $a->full_address ?: '-',
                 $a->apply_date ? $a->apply_date->format('d/m/Y') : '-',
-                $a->source ?: 'Website Karir',
-                $a->status ?: 'Review',
+                $a->jobPosting?->recruitment_channel ?: '-',
+                $a->status_label,
                 $latest?->interview_round ?: ($a->interviews && $a->interviews->count() > 0 ? 'Tahap ' . $a->interviews->count() : '-'),
                 $a->interview_result ?: ($latest?->interview_result ?? '-'),
                 $latest?->offering_status ?? '-',
-                $latest?->notes ?: ($a->notes ?: '-'),
+                $latest?->offering_notes ?: ($a->hcm_notes ?: '-'),
             ];
         }
         $this->endRow = count($out);

@@ -140,9 +140,9 @@ class HcmLeaveRequest extends Model
     public function syncAttendance(string $category, string $notes, ?string $replacing = null): void
     {
         $range = [$this->start_date->toDateString(), $this->end_date->toDateString()];
-        $records = HcmAttendance::where('employee_id', $this->employee_id)->whereDate('attendance_date', '>=', $range[0])->whereDate('attendance_date', '<=', $range[1])
+        $records = HcmAttendance::where('employee_id', $this->employee_id)->where('attendance_date', '>=', $range[0])->where('attendance_date', '<=', $range[1])
             ->get()->keyBy(fn ($a) => $a->attendance_date->toDateString());
-        $rosterOff = HcmShiftRoster::with('shift:id,is_off_day')->where('employee_id', $this->employee_id)->whereDate('roster_date', '>=', $range[0])->whereDate('roster_date', '<=', $range[1])
+        $rosterOff = HcmShiftRoster::with('shift:id,is_off_day')->where('employee_id', $this->employee_id)->where('roster_date', '>=', $range[0])->where('roster_date', '<=', $range[1])
             ->get()->filter(fn ($r) => $r->shift)->mapWithKeys(fn ($r) => [Carbon::parse($r->roster_date)->toDateString() => (bool) $r->shift->is_off_day]);
 
         foreach (CarbonPeriod::create(...$range) as $day) {

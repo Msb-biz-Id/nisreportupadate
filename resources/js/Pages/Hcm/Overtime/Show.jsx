@@ -5,7 +5,7 @@ import OvertimeDispatcher from '@/Components/Hcm/OvertimeDispatcher';
 import EmployeeFilter, { useEmployeeFilter } from '@/Components/Hcm/EmployeeFilter';
 import OvertimeConfirmation from '@/Components/Hcm/OvertimeConfirmation';
 import { TimePicker } from '@/Components/ui/time-picker';
-import { estimateAmount, hoursBetween, hoursText, OVERTIME_STATUS, parseTime, timeRange } from '@/lib/overtime';
+import { countedHours, estimateAmount, hoursBetween, hoursText, OVERTIME_STATUS, parseTime, timeRange } from '@/lib/overtime';
 import {
     ArrowLeft,
     ShieldCheck,
@@ -84,7 +84,7 @@ export default function OvertimeShow({
         renameForm.put(route('hcm.overtime.batches.rename', batch.batch_code), { preserveScroll: true, onSuccess: () => setIsRenameOpen(false) });
     };
 
-    const editHours = hoursBetween(editItemForm.data.start_time, editItemForm.data.end_time);
+    const editHours = countedHours(hoursBetween(editItemForm.data.start_time, editItemForm.data.end_time), rates.block_minutes);
     const editEstimatedAmount = estimateAmount(editHours, editItemForm.data.day_type, rates);
 
     // Open Edit Modal
@@ -259,7 +259,7 @@ export default function OvertimeShow({
             cell: ({ row }) => (row.original.confirmed_at
                 ? <div className="text-xs font-semibold" title={row.original.realization_note || undefined}>
                     {timeRange(row.original.actual_start, row.original.actual_end) && <div>{timeRange(row.original.actual_start, row.original.actual_end)}</div>}
-                    <div>{parseFloat(row.original.duration_hours) === 0 ? 'Tidak jadi' : hoursText(row.original.duration_hours)}</div>
+                    <div>{!row.original.actual_start && parseFloat(row.original.duration_hours) === 0 ? 'Tidak jadi' : hoursText(row.original.duration_hours)}</div>
                 </div>
                 : <span className="text-xs text-zinc-400">Menunggu</span>),
         },
@@ -496,7 +496,7 @@ export default function OvertimeShow({
                 )}
 
                 {showConfirmation ? (
-                    <OvertimeConfirmation batch={batch} overtimes={approvedRows} />
+                    <OvertimeConfirmation batch={batch} overtimes={approvedRows} rates={rates} />
                 ) : (
                 <div className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -671,7 +671,7 @@ export default function OvertimeShow({
                                 <span className="text-xs text-zinc-500">s.d.</span>
                                 <TimePicker value={editItemForm.data.end_time} onChange={(v) => editItemForm.setData('end_time', v)} aria-label="Jam selesai" className="h-9 w-24" />
                                 <span className="text-xs text-zinc-600 dark:text-zinc-300">
-                                    {editHours === null ? 'Isi jam mulai dan selesai' : `${hoursText(editHours)}, ${formatRupiah(editEstimatedAmount)}`}
+                                    {editHours === null ? 'Isi jam mulai dan selesai' : editHours === 0 ? `Kurang dari ${rates.block_minutes} menit, tidak dihitung` : `${hoursText(editHours)}, ${formatRupiah(editEstimatedAmount)}`}
                                 </span>
                             </div>
                             {Object.values(editItemForm.errors)[0] && <p className="text-[11px] text-rose-600">{Object.values(editItemForm.errors)[0]}</p>}
@@ -698,7 +698,7 @@ export default function OvertimeShow({
                             </Button>
                             <Button
                                 type="submit"
-                                disabled={editItemForm.processing || !(editHours >= 0.5)}
+                                disabled={editItemForm.processing || !editHours}
                                 className="bg-amber-600 hover:bg-amber-700 text-white text-xs"
                             >
                                 {editItemForm.processing ? 'Menyimpan...' : 'Simpan Perubahan'}

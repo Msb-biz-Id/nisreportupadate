@@ -65,18 +65,31 @@ class HcmJobApplicant extends Model
         'converted_at',
     ];
 
+    public function getStatusLabelAttribute(): string
+    {
+        return self::STATUS_LABELS[$this->status] ?? (string) $this->status;
+    }
+
+    public const STATUS_LABELS = [
+        'SUBMITTED' => 'Berkas Masuk',
+        'SCREENING' => 'Review Berkas',
+        'INTERVIEW' => 'Wawancara',
+        'ACCEPTED' => 'Diterima',
+        'REJECTED' => 'Ditolak',
+    ];
+
     protected $casts = [
         'birth_date' => 'date:Y-m-d',
         'available_start_date' => 'date:Y-m-d',
         'apply_date' => 'date:Y-m-d',
-        'interview_date' => 'datetime',
+        'interview_date' => 'datetime:Y-m-d H:i',
         'converted_at' => 'datetime',
         'expected_salary' => 'decimal:2',
         'is_blacklisted' => 'boolean',
         'social_media' => 'array',
     ];
 
-    protected $appends = ['full_address'];
+    protected $appends = ['full_address', 'address_details'];
 
     // photo_path & photo_base64 sengaja tidak di-append: isi foto & path server tidak boleh ikut ke JSON.
 
@@ -115,8 +128,78 @@ class HcmJobApplicant extends Model
             return null;
         }
 
+        if ($portrait = \App\Support\HcmPhoto::toPortrait($path)) {
+            return 'data:image/jpeg;base64,' . base64_encode($portrait);
+        }
+
         $mime = mime_content_type($path) ?: 'image/jpeg';
         return 'data:' . $mime . ';base64,' . base64_encode(file_get_contents($path));
+    }
+
+    /**
+     * Seluruh isi berkas pelamar, dikelompokkan. Sumber tunggal PDF profil, PDF laporan loker, dan Excel.
+     *
+     * @return array<string, list<array{0: string, 1: ?string, 2?: bool}>> true di akhir = selebar halaman
+     */
+    public function detailSections(): array
+    {
+        $date = fn ($value, string $format = 'D MMMM Y') => $value?->isoFormat($format);
+        $rupiah = fn ($value) => $value ? 'Rp ' . number_format((float) $value, 0, ',', '.') : null;
+        $job = $this->jobPosting;
+        $born = implode(', ', array_filter([$this->birth_place, $date($this->birth_date)]));
+        $files = array_keys(array_filter([
+            'Foto' => $this->photo ?: $this->photo_url,
+            'CV' => $this->resume_file_url,
+            'Surat Lamaran' => $this->cover_letter_url,
+            'KTP' => $this->ktp_file_url,
+        ]));
+
+        return [
+            'Data Lamaran' => [
+                ['Posisi Dilamar', $job?->title ?? 'Umum'],
+                ['Departemen', $job?->department],
+                ['Badan Usaha', $job?->legal_entity],
+                ['Lokasi Kerja', $job?->location],
+                ['Tanggal Melamar', $date($this->apply_date)],
+                ['Sumber Loker', $job?->recruitment_channel],
+                ['Ekspektasi Gaji', $rupiah($this->expected_salary)],
+                ['Siap Bekerja', $date($this->available_start_date)],
+                ['Berkas Terlampir', implode(', ', $files)],
+                ['Ukuran Seragam', $this->shirt_size],
+                ...($this->portfolio_file_url ? [['Portofolio', $this->portfolio_file_url, true]] : []),
+            ],
+            'Data Pribadi' => [
+                ['Nama Lengkap', $this->name],
+                ['Nama Panggilan', $this->nickname],
+                ['No. KTP / NIK', $this->nik_ktp],
+                ['Jenis Kelamin', $this->gender],
+                ['Tempat, Tgl Lahir', $born . ($this->birth_date ? " ({$this->birth_date->age} tahun)" : '')],
+                ['Status Pernikahan', $this->marital_status],
+                ['No. HP / WhatsApp', $this->phone_number],
+                ['Email', $this->email],
+            ],
+            'Pendidikan & Kualifikasi' => [
+                ['Pendidikan Terakhir', $this->education],
+                ['Jurusan', $this->major],
+                ['Pengalaman Kerja', $this->experience_summary, true],
+                ['Keahlian', $this->skills, true],
+            ],
+            // RT/RW pelamar ditulis di kolom Jalan
+            'Alamat Domisili' => array_values(array_filter($this->address_details, fn ($row) => ! in_array($row[0], ['RT', 'RW'], true))),
+            'Media Sosial' => \App\Support\HcmSocialMedia::details($this->social_media),
+            'Proses Seleksi' => [
+                ['Tahap', $this->status_label],
+                ['Status Undangan', $this->invitation_status ?: 'Belum Diundang'],
+                ['Jadwal Wawancara', $date($this->interview_date, 'D MMMM Y, HH:mm')],
+                ['Lokasi Wawancara', $this->interview_location],
+                ['Hasil Wawancara', $this->interview_result],
+                ['Kehadiran Kerja', $this->onboarding_attendance],
+                ['Blacklist', $this->is_blacklisted ? 'Ya' : 'Tidak'],
+                ['ID Karyawan', $this->convertedEmployee ? $this->convertedEmployee->employee_code . ' (sejak ' . $date($this->converted_at) . ')' : null],
+                ['Catatan HCM', implode("\n", array_filter([$this->hcm_notes, $this->interviewer_notes])), true],
+                ...($this->status === 'REJECTED' ? [['Alasan Ditolak', $this->rejection_reason, true]] : []),
+            ],
+        ];
     }
 
     public function jobPosting(): BelongsTo

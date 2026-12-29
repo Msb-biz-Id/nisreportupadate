@@ -125,9 +125,7 @@ class HcmOvertimeBatch extends Model
         ]);
     }
 
-    /**
-     * Alias relasi items untuk template voucher / laporan.
-     */
+    /** Nama yang sama dengan batch uang makan, dipakai HcmPayoutService. Untuk menampilkan data pakai overtimes. */
     public function items(): HasMany
     {
         return $this->overtimes();

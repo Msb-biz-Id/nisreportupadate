@@ -6,10 +6,12 @@ use App\Models\Hcm\HcmJobApplicant;
 use App\Services\HcmPdfHelper;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
+use Maatwebsite\Excel\Concerns\WithCustomValueBinder;
 use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Concerns\WithMultipleSheets;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use Maatwebsite\Excel\Events\AfterSheet;
+use PhpOffice\PhpSpreadsheet\Cell\StringValueBinder;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
@@ -21,7 +23,8 @@ class HcmApplicantDossierExport implements WithMultipleSheets
     public function sheets(): array
     {
         return [
-            new class($this->applicant) implements FromArray, WithTitle, ShouldAutoSize, WithEvents {
+            // NIK 16 digit rusak bila disimpan sebagai angka, jadi semua sel berupa teks.
+            new class($this->applicant) extends StringValueBinder implements WithCustomValueBinder, FromArray, WithTitle, ShouldAutoSize, WithEvents {
                 private int $bioEndRow = 0;
 
                 public function __construct(private HcmJobApplicant $applicant) {}
@@ -33,10 +36,9 @@ class HcmApplicantDossierExport implements WithMultipleSheets
 
                 public function array(): array
                 {
-                    $profile = HcmPdfHelper::getProfileData();
+                    $profile = HcmPdfHelper::getProfileData(entity: $this->applicant->jobPosting?->legal_entity);
                     $companyName = $profile['company_name'] ?? 'PT Nusantara Inti Solusindo';
                     $divisionName = $profile['division_name'] ?? 'Divisi Human Capital Management';
-                    $age = $this->applicant->birth_date ? $this->applicant->birth_date->age . ' tahun' : '-';
 
                     $out = [];
                     $out[] = [$companyName];
@@ -45,34 +47,17 @@ class HcmApplicantDossierExport implements WithMultipleSheets
                     $out[] = [
                         'Kode Pelamar: ' . $this->applicant->applicant_code,
                         '',
-                        'Status Saat Ini: ' . strtoupper($this->applicant->status ?? 'REVIEW'),
+                        'Status Saat Ini: ' . $this->applicant->status_label,
                     ];
                     $out[] = [''];
 
-                    $out[] = ['DATA PRIBADI & KUALIFIKASI KANDIDAT', '', '', ''];
-                    $out[] = ['Parameter / Biodata', 'Data / Informasi Pelamar', 'Kategori', 'Keterangan'];
-                    $out[] = ['Nama Lengkap', $this->applicant->name, 'Identitas', ''];
-                    $out[] = ['Kode Pelamar', $this->applicant->applicant_code, 'Identitas', 'Sistem Rekrutmen'];
-                    $out[] = ['Posisi yang Dilamar', $this->applicant->jobPosting?->title ?? 'Umum', 'Lowongan', $this->applicant->jobPosting?->department ?? '-'];
-                    $out[] = ['Status Seleksi', strtoupper($this->applicant->status ?? '-'), 'Status', ''];
-                    $out[] = ['Jenis Kelamin', $this->applicant->gender ?: '-', 'Identitas', ''];
-                    $out[] = [
-                        'Tempat, Tanggal Lahir',
-                        ($this->applicant->birth_place ?: '-') . ', ' . ($this->applicant->birth_date ? $this->applicant->birth_date->isoFormat('D MMMM Y') : '-'),
-                        'Identitas',
-                        "Usia: {$age}"
-                    ];
-                    $out[] = ['Pendidikan Terakhir', $this->applicant->education ?: '-', 'Kualifikasi', ''];
-                    $out[] = ['Institusi / Kampus / Sekolah', $this->applicant->institution ?: '-', 'Kualifikasi', ''];
-                    $out[] = ['Jurusan / Bidang Keahlian', $this->applicant->major ?: '-', 'Kualifikasi', ''];
-                    $out[] = ['Nomor WhatsApp / HP', $this->applicant->phone_number ?: '-', 'Kontak', ''];
-                    $out[] = ['Alamat Email Aktif', $this->applicant->email ?: '-', 'Kontak', ''];
-                    $out[] = ['Alamat Domisili', $this->applicant->full_address ?: '-', 'Domisili', ''];
-                    foreach (\App\Support\HcmSocialMedia::details($this->applicant->social_media) as [$platform, $account]) {
-                        $out[] = [$platform, $account, 'Media Sosial', ''];
+                    $out[] = ['DATA PELAMAR', '', ''];
+                    $out[] = ['Kelompok', 'Data', 'Isi'];
+                    foreach ($this->applicant->detailSections() as $section => $fields) {
+                        foreach ($fields as [$label, $value]) {
+                            $out[] = [$section, $label, filled($value) ? $value : '-'];
+                        }
                     }
-                    $out[] = ['Tanggal Melamar', $this->applicant->apply_date ? $this->applicant->apply_date->isoFormat('D MMMM Y') : '-', 'Riwayat', ''];
-                    $out[] = ['Sumber Informasi Loker', $this->applicant->source ?: 'Website Karir', 'Akuisisi', ''];
                     $this->bioEndRow = count($out);
 
                     return $out;
@@ -86,21 +71,21 @@ class HcmApplicantDossierExport implements WithMultipleSheets
                             $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(13)->getColor()->setRGB('0F172A');
                             $sheet->getStyle('A2')->getFont()->setBold(true)->setSize(11)->getColor()->setRGB('A8001C');
                             $sheet->getStyle('A3')->getFont()->setBold(true)->setSize(11)->getColor()->setRGB('1E293B');
-                            $sheet->getStyle('A4:D4')->getFont()->setSize(9)->getColor()->setRGB('64748B');
+                            $sheet->getStyle('A4:C4')->getFont()->setSize(9)->getColor()->setRGB('64748B');
 
-                            $sheet->getStyle('A6:D6')->applyFromArray([
+                            $sheet->getStyle('A6:C6')->applyFromArray([
                                 'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF'], 'size' => 9],
                                 'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '1E293B']],
                                 'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
                             ]);
 
                             if ($this->bioEndRow >= 7) {
-                                $sheet->getStyle("A7:D{$this->bioEndRow}")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN)->getColor()->setRGB('CBD5E1');
+                                $sheet->getStyle("A7:C{$this->bioEndRow}")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN)->getColor()->setRGB('CBD5E1');
                                 for ($r = 7; $r <= $this->bioEndRow; $r++) {
                                     $sheet->getStyle("A{$r}")->getFont()->setBold(true)->getColor()->setRGB('475569');
-                                    $sheet->getStyle("B{$r}")->getFont()->setBold(true)->getColor()->setRGB('0F172A');
+                                    $sheet->getStyle("C{$r}")->getFont()->setBold(true)->getColor()->setRGB('0F172A');
                                     if ($r % 2 === 0) {
-                                        $sheet->getStyle("A{$r}:D{$r}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('F8FAFC');
+                                        $sheet->getStyle("A{$r}:C{$r}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('F8FAFC');
                                     }
                                 }
                             }
@@ -121,7 +106,7 @@ class HcmApplicantDossierExport implements WithMultipleSheets
 
                 public function array(): array
                 {
-                    $profile = HcmPdfHelper::getProfileData();
+                    $profile = HcmPdfHelper::getProfileData(entity: $this->applicant->jobPosting?->legal_entity);
                     $companyName = $profile['company_name'] ?? 'PT Nusantara Inti Solusindo';
 
                     $out = [];
@@ -130,23 +115,24 @@ class HcmApplicantDossierExport implements WithMultipleSheets
                     $out[] = ['Kandidat: ' . $this->applicant->name . ' (' . $this->applicant->applicant_code . ')'];
                     $out[] = [''];
 
-                    $out[] = ['No', 'Tahap / Babak', 'Pewawancara / Tim Penilai', 'Tanggal Sesi', 'Hasil Wawancara', 'Offering Status', 'Catatan & Masukan Wawancara'];
+                    $out[] = ['No', 'Tahap / Babak', 'Pewawancara / Tim Penilai', 'Tanggal Sesi', 'Hasil Wawancara', 'Keputusan', 'Offering', 'Catatan & Masukan Wawancara'];
 
                     $no = 1;
                     $interviews = $this->applicant->interviews ?? collect();
                     foreach ($interviews as $iv) {
                         $out[] = [
                             $no++,
-                            $iv->interview_round ?: 'Tahap 1',
+                            $iv->interview_round ?: '-',
                             $iv->interviewer_name ?: ($iv->creator?->name ?? '-'),
                             $iv->interview_date ? $iv->interview_date->format('d/m/Y') : '-',
                             $iv->interview_result ?: '-',
+                            $iv->interview_decision ?: '-',
                             $iv->offering_status ?: '-',
-                            $iv->offering_notes ?: ($iv->notes ?: '-'),
+                            $iv->offering_notes ?: '-',
                         ];
                     }
                     if ($interviews->isEmpty()) {
-                        $out[] = ['-', '-', 'Belum ada sesi wawancara tercatat untuk pelamar ini.', '-', '-', '-', '-'];
+                        $out[] = ['-', '-', 'Belum ada sesi wawancara tercatat untuk pelamar ini.', '-', '-', '-', '-', '-'];
                     }
                     $this->ivEndRow = count($out);
 
@@ -162,20 +148,20 @@ class HcmApplicantDossierExport implements WithMultipleSheets
                             $sheet->getStyle('A2')->getFont()->setBold(true)->setSize(11)->getColor()->setRGB('A8001C');
                             $sheet->getStyle('A3')->getFont()->setSize(9)->getColor()->setRGB('64748B');
 
-                            $sheet->getStyle('A5:G5')->applyFromArray([
+                            $sheet->getStyle('A5:H5')->applyFromArray([
                                 'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF'], 'size' => 9],
                                 'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '1E293B']],
                                 'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER],
                             ]);
 
                             if ($this->ivEndRow >= 6) {
-                                $sheet->getStyle("A6:G{$this->ivEndRow}")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN)->getColor()->setRGB('CBD5E1');
+                                $sheet->getStyle("A6:H{$this->ivEndRow}")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN)->getColor()->setRGB('CBD5E1');
                                 for ($r = 6; $r <= $this->ivEndRow; $r++) {
                                     $sheet->getStyle("A{$r}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
                                     $sheet->getStyle("D{$r}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
                                     $sheet->getStyle("E{$r}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
                                     if ($r % 2 === 0) {
-                                        $sheet->getStyle("A{$r}:G{$r}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('F8FAFC');
+                                        $sheet->getStyle("A{$r}:H{$r}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('F8FAFC');
                                     }
                                 }
                             }

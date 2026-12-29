@@ -71,7 +71,7 @@ class HcmContractController extends Controller
                     $q->where('review_status', 'like', '%H-14%')
                       ->orWhere(function ($dq) {
                           $dq->whereNotNull('end_date')
-                             ->whereBetween('end_date', [Carbon::today(), Carbon::today()->addDays(14)]);
+                             ->whereBetween('end_date', [today()->toDateString(), today()->addDays(14)->toDateString()]);
                       });
                 });
             } elseif ($reviewStatus === 'H-30' || str_contains($reviewStatus, 'H-30') || str_contains($reviewStatus, 'Review')) {
@@ -79,7 +79,7 @@ class HcmContractController extends Controller
                     $q->where('review_status', 'like', '%H-30%')
                       ->orWhere(function ($dq) {
                           $dq->whereNotNull('end_date')
-                             ->whereBetween('end_date', [Carbon::today(), Carbon::today()->addDays(30)]);
+                             ->whereBetween('end_date', [today()->toDateString(), today()->addDays(30)->toDateString()]);
                       });
                 });
             } elseif ($reviewStatus === 'H-60' || str_contains($reviewStatus, 'H-60') || str_contains($reviewStatus, 'Evaluasi')) {
@@ -100,7 +100,7 @@ class HcmContractController extends Controller
         $contracts = $query->paginate($perPage)->withQueryString();
 
         // Metrik Ringkasan Kontrak
-        $today = Carbon::today();
+        $today = today()->toDateString();
 
         $metrics = [
             'total_contracts' => HcmContract::count(),

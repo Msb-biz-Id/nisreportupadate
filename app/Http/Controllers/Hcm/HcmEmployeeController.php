@@ -141,11 +141,11 @@ class HcmEmployeeController extends Controller
             'interns_active' => (int) ($internCounts->active ?? 0),
             'interns_expiring_soon' => HcmIntern::whereHas('employee', fn ($q) => $q->where('is_active', true))
                 ->whereNotNull('end_date')
-                ->whereBetween('end_date', [now()->startOfDay(), now()->addDays(30)->endOfDay()])
+                ->whereBetween('end_date', [today()->toDateString(), today()->addDays(30)->toDateString()])
                 ->count(),
             'total_intern_schools' => count($schools),
             'interns_completed' => HcmIntern::whereNotNull('end_date')
-                ->where('end_date', '<', now()->startOfDay())
+                ->where('end_date', '<', today()->toDateString())
                 ->count(),
         ];
 
@@ -604,9 +604,12 @@ class HcmEmployeeController extends Controller
             'overtimes' => fn ($q) => $q->with('batch')->orderBy('overtime_date', 'desc')->limit(20),
             'rewards' => fn ($q) => $q->orderByDesc('reward_year')->orderByDesc('id'),
             'fieldHistories.creator:id,name',
+            'jobApplicant.jobPosting:id,title',
             'issuedLetters' => fn ($q) => $q->with('creator:id,name')
                 ->when(! $canViewSalary, fn ($w) => $w->where('contains_salary', false)),
         ]);
+
+        $employee->jobApplicant?->setVisible(['applicant_code', 'apply_date', 'major', 'experience_summary', 'skills', 'resume_file_url', 'cover_letter_url', 'ktp_file_url', 'jobPosting']);
 
         return Inertia::render('Hcm/Employees/Show', [
             'employee' => $employee->append(['address_details', 'tenure_text']),

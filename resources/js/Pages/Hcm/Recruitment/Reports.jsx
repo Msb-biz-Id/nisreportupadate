@@ -6,6 +6,7 @@ import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Badge } from '@/Components/ui/badge';
 import { SearchableSelect } from '@/Components/ui/searchable-select';
+import ApplicantDetailDialog, { applicantStatusBadge } from '@/Components/Hcm/ApplicantDetailDialog';
 import { DataTable } from '@/Components/DataTable/DataTable';
 import { DataTableColumnHeader } from '@/Components/DataTable/DataTableColumnHeader';
 import {
@@ -31,6 +32,9 @@ export default function RecruitmentReports({
 }) {
     const [departmentFilter, setDepartmentFilter] = useState('all');
     const [statusFilter, setStatusFilter] = useState('all');
+    const [detailId, setDetailId] = useState(null);
+    const detailApplicant = selectedApplicants.find((a) => a.id === detailId);
+    const jobRow = selectedJob ? rows[0] : null;
 
     const openDetail = (job) => {
         router.get(
@@ -341,11 +345,7 @@ export default function RecruitmentReports({
                 header: ({ column }) => <DataTableColumnHeader column={column} title="Tahap" />,
                 size: 120,
                 minSize: 100,
-                cell: ({ row }) => (
-                    <Badge variant="outline" className="text-[10px] font-medium">
-                        {row.original.status}
-                    </Badge>
-                ),
+                cell: ({ row }) => applicantStatusBadge(row.original.status),
             },
             {
                 id: 'interview_result',
@@ -388,19 +388,27 @@ export default function RecruitmentReports({
             },
             {
                 id: 'actions',
-                size: 100,
-                minSize: 90,
+                size: 170,
+                minSize: 160,
                 pinned: 'right',
-                header: () => <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">Cetak</span>,
+                header: () => <span className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">Aksi</span>,
                 cell: ({ row }) => (
-                    <div className="flex items-center justify-end">
+                    <div className="flex items-center justify-end gap-1">
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setDetailId(row.original.id)}
+                            className="h-6 text-[10px] px-2 gap-1 text-indigo-600 dark:text-indigo-400 border-indigo-200 dark:border-indigo-800"
+                        >
+                            <Eye className="h-3 w-3" /> Detail
+                        </Button>
                         <Button
                             variant="outline"
                             size="sm"
                             onClick={() => printApplicant(row.original)}
                             className="h-6 text-[10px] px-2 gap-1"
                         >
-                            <Printer className="h-3 w-3" /> Profil
+                            <Printer className="h-3 w-3" /> Cetak
                         </Button>
                     </div>
                 ),
@@ -477,8 +485,18 @@ export default function RecruitmentReports({
             <Head title="Laporan Rekrutmen - HCM" />
 
             <div className="space-y-5">
-                <div className="flex flex-wrap items-center justify-end gap-2">
-                    <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                        {selectedJob && (
+                            <>
+                                <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-100">{selectedJob.title}</h2>
+                                <p className="text-xs text-zinc-500">
+                                    {[selectedJob.job_code, selectedJob.department, selectedJob.legal_entity, jobRow?.status].filter(Boolean).join(' · ')}
+                                </p>
+                            </>
+                        )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
                         {selectedJob && (
                             <Button variant="outline" size="sm" onClick={resetDetail} className="text-xs gap-1.5">
                                 <ArrowLeft className="h-3.5 w-3.5" /> Semua Loker
@@ -507,9 +525,9 @@ export default function RecruitmentReports({
                     <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-xs">
                         <CardContent className="p-4">
                             <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
-                                <Target className="h-3.5 w-3.5 text-indigo-500" /> Total Loker
+                                <Target className="h-3.5 w-3.5 text-indigo-500" /> {selectedJob ? 'Kuota' : 'Total Loker'}
                             </div>
-                            <div className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 mt-1">{summary.total_jobs ?? 0}</div>
+                            <div className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 mt-1">{selectedJob ? jobRow?.quota : summary.total_jobs ?? 0}</div>
                         </CardContent>
                     </Card>
                     <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-xs">
@@ -531,7 +549,7 @@ export default function RecruitmentReports({
                     <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-xs">
                         <CardContent className="p-4">
                             <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-zinc-400">
-                                <Clock className="h-3.5 w-3.5 text-amber-500" /> Rata-rata Pemenuhan
+                                <Clock className="h-3.5 w-3.5 text-amber-500" /> {selectedJob ? 'Pemenuhan' : 'Rata-rata Pemenuhan'}
                             </div>
                             <div className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 mt-1">{summary.avg_fulfillment ?? 0}%</div>
                         </CardContent>
@@ -539,7 +557,7 @@ export default function RecruitmentReports({
                 </div>
 
                 {/* Tabel Performa per Loker */}
-                <div className="space-y-2">
+                {!selectedJob && <div className="space-y-2">
                     <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                         Performa Per Loker / Posisi
                     </div>
@@ -553,15 +571,15 @@ export default function RecruitmentReports({
                         exportFilename={`laporan_rekrutmen_${toDateInput()}`}
                         exportTitle="Laporan Performa Rekrutmen"
                     />
-                </div>
+                </div>}
 
                 {/* Detail Pelamar per Loker */}
                 {selectedJob && (
-                    <div className="space-y-2 pt-2">
+                    <div className="space-y-2">
                         <div className="flex items-center justify-between">
                             <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-2">
                                 <FileText className="h-4 w-4 text-indigo-600" />
-                                Detail Pelamar — {selectedJob.title} ({selectedJob.job_code})
+                                Detail Pelamar
                             </div>
                             <Badge className="text-[10px]">{selectedApplicants.length} pelamar</Badge>
                         </div>
@@ -578,13 +596,15 @@ export default function RecruitmentReports({
                 )}
 
                 {/* Performa per Saluran Rekrutmen (ROI Saluran) - DataTable (sticky filter, sticky footer, salin Excel) */}
-                <DataTable
+                {!selectedJob && <DataTable
                     columns={channelColumns}
                     data={channels}
                     searchPlaceholder="Cari saluran / sumber kandidat..."
                     exportFileName={`ROI_Saluran_Rekrutmen_${toDateInput()}`}
                     emptyMessage="Belum ada data saluran rekrutmen."
-                />
+                />}
+
+                {detailApplicant && <ApplicantDetailDialog applicant={detailApplicant} onClose={() => setDetailId(null)} />}
             </div>
         </AppLayout>
     );

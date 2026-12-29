@@ -16,6 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -71,11 +72,16 @@ class HcmShiftController extends Controller
             ->orderBy('name')
             ->get();
 
-        // 3. Ambil data Roster untuk bulan terpilih
-        $employeeIds = $employees->pluck('id')->toArray();
-        $rosters = HcmShiftRoster::with('shift')
-            ->whereIn('employee_id', $employeeIds)
-            ->whereBetween('roster_date', [$startOfMonth->format('Y-m-d'), $endOfMonth->format('Y-m-d')])
+        // 3. Roster hanya dimuat untuk karyawan di halaman yang dibuka; angka ringkasan tetap semua karyawan
+        $employeeIds = $employees->pluck('id');
+        $perPage = min(200, max(5, (int) $request->query('per_page', 15)));
+        $lastPage = max(1, (int) ceil($employees->count() / $perPage));
+        $page = min($lastPage, max(1, (int) $request->query('page', 1)));
+        $pageEmployees = $activeTab === 'roster' ? $employees->forPage($page, $perPage)->values() : collect();
+        $monthRosters = HcmShiftRoster::whereIn('employee_id', $employeeIds)
+            ->whereBetween('roster_date', [$startOfMonth->format('Y-m-d'), $endOfMonth->format('Y-m-d')]);
+        $rosters = (clone $monthRosters)->with('shift')
+            ->whereIn('employee_id', $pageEmployees->pluck('id'))
             ->get()
             ->groupBy(fn ($item) => $item->employee_id . '_' . $item->roster_date->format('Y-m-d'));
 
@@ -86,6 +92,7 @@ class HcmShiftController extends Controller
             $daysList[] = [
                 'date' => $dt->format('Y-m-d'),
                 'day' => (int) $dt->format('j'),
+                'day_of_week' => $dt->dayOfWeek,
                 'day_name' => HcmDateHelper::dayName($dt, true),
                 'day_name_full' => HcmDateHelper::dayName($dt),
                 'is_sunday' => $dt->isSunday(),
@@ -98,7 +105,8 @@ class HcmShiftController extends Controller
         $defaultGlobalShift = $shifts->firstWhere('shift_code', 'REG') ?: $shifts->firstWhere('is_off_day', false);
 
         // 5. Susun Matriks Roster Karyawan
-        $rosterMatrix = $employees->map(function ($emp) use ($daysList, $rosters, $defaultGlobalShift) {
+        $rosterMatrix = $pageEmployees->map(function ($emp) use ($daysList, $rosters, $defaultGlobalShift) {
+            $offDay = $emp->getWeeklyOffDayNumber();
             $empDefaultShift = $emp->defaultShift ?: $defaultGlobalShift;
             $rosterDays = [];
             $shiftCountSummary = [];
@@ -113,7 +121,7 @@ class HcmShiftController extends Controller
                     $rosterNotes = $assignedRoster->notes;
                 } else {
                     // Fallback ke default shift karyawan; libur rutin mengikuti pengaturan per karyawan
-                    $resolvedShift = $emp->isWeeklyOffDay($day['date'])
+                    $resolvedShift = $day['day_of_week'] === $offDay
                         ? null
                         : $empDefaultShift;
                     $isExplicitRoster = false;
@@ -124,13 +132,10 @@ class HcmShiftController extends Controller
                 $shiftCountSummary[$shiftCode] = ($shiftCountSummary[$shiftCode] ?? 0) + 1;
 
                 $rosterDays[$day['day']] = [
-                    'date' => $day['date'],
                     'shift_id' => $resolvedShift?->id,
                     'shift_code' => $shiftCode,
                     'shift_name' => $resolvedShift?->name ?? 'Libur Rutin',
                     'color_code' => $resolvedShift?->color_code ?? '#64748b',
-                    'start_time' => $resolvedShift?->start_time ? substr($resolvedShift->start_time, 0, 5) : null,
-                    'end_time' => $resolvedShift?->end_time ? substr($resolvedShift->end_time, 0, 5) : null,
                     'is_off_day' => $resolvedShift ? $resolvedShift->is_off_day : true,
                     'is_explicit' => $isExplicitRoster,
                     'notes' => $rosterNotes,
@@ -161,7 +166,8 @@ class HcmShiftController extends Controller
 
         // 7. Metrik Ringkasan
         $todayStr = date('Y-m-d');
-        $todayRosterCounts = HcmShiftRoster::whereDate('roster_date', $todayStr)
+        $todayRosterCounts = HcmShiftRoster::where('roster_date', $todayStr)
+            ->whereIn('employee_id', $employeeIds)
             ->join('hcm_work_shifts', 'hcm_shift_rosters.shift_id', '=', 'hcm_work_shifts.id')
             ->select('hcm_work_shifts.shift_code', 'hcm_work_shifts.name', 'hcm_work_shifts.color_code', DB::raw('count(*) as total'))
             ->groupBy('hcm_work_shifts.shift_code', 'hcm_work_shifts.name', 'hcm_work_shifts.color_code')
@@ -171,7 +177,7 @@ class HcmShiftController extends Controller
             'total_shifts' => $shifts->count(),
             'active_shifts' => $shifts->where('is_active', true)->count(),
             'total_employees' => $employees->count(),
-            'rostered_this_month' => $rosters->count(),
+            'rostered_this_month' => $monthRosters->count(),
             'today_distribution' => $todayRosterCounts,
         ];
 
@@ -183,14 +189,12 @@ class HcmShiftController extends Controller
             'daysList' => $daysList,
             'departments' => $departments,
             'divisions' => $divisions,
-            'employees' => $employees->map(fn ($e) => [
-                'id' => $e->id,
-                'name' => $e->name,
-                'employee_code' => $e->employee_code,
-                'department' => $e->department,
-                'division' => $e->division ?: $e->position,
-                'default_shift_id' => $e->default_shift_id,
-            ]),
+            'pagination' => [
+                'total' => $employees->count(),
+                'per_page' => $perPage,
+                'current_page' => $page,
+                'last_page' => $lastPage,
+            ],
             'metrics' => $metrics,
             'filters' => [
                 'month' => $selectedMonth,
@@ -364,46 +368,44 @@ class HcmShiftController extends Controller
         }
 
         $period = CarbonPeriod::create($startDate, $endDate);
-        $totalAssigned = 0;
-
-        DB::transaction(function () use ($period, $employeeIds, $shiftId, $daysOfWeek, $override, $notes, $userId, &$totalAssigned) {
-            foreach ($period as $dt) {
-                // Cek filter hari dalam minggu jika ada
-                if ($daysOfWeek !== null && !empty($daysOfWeek)) {
-                    $dayOfWeek = $dt->dayOfWeek; // 0=Sunday, 6=Saturday
-                    if (!in_array($dayOfWeek, $daysOfWeek) && !in_array((string) $dayOfWeek, $daysOfWeek)) {
-                        continue;
-                    }
-                }
-
-                $dateStr = $dt->format('Y-m-d');
-
-                foreach ($employeeIds as $empId) {
-                    if (!$override) {
-                        $exists = HcmShiftRoster::where('employee_id', $empId)
-                            ->whereDate('roster_date', $dateStr)
-                            ->exists();
-                        if ($exists) {
-                            continue;
-                        }
-                    }
-
-                    HcmShiftRoster::updateOrCreate(
-                        [
-                            'employee_id' => $empId,
-                            'roster_date' => $dateStr,
-                        ],
-                        [
-                            'shift_id' => $shiftId,
-                            'notes' => $notes,
-                            'created_by' => $userId,
-                        ]
-                    );
-
-                    $totalAssigned++;
+        // Jadwal yang sudah ada hanya perlu diketahui bila tidak boleh ditimpa
+        $existing = $override ? [] : HcmShiftRoster::whereIn('employee_id', $employeeIds)
+            ->whereBetween('roster_date', [$startDate->toDateString(), $endDate->toDateString()])
+            ->toBase()->get(['employee_id', 'roster_date'])
+            ->mapWithKeys(fn ($r) => [$r->employee_id . '_' . substr($r->roster_date, 0, 10) => true])->all();
+        $rows = [];
+        foreach ($period as $dt) {
+            // Cek filter hari dalam minggu jika ada
+            if ($daysOfWeek !== null && !empty($daysOfWeek)) {
+                $dayOfWeek = $dt->dayOfWeek; // 0=Sunday, 6=Saturday
+                if (!in_array($dayOfWeek, $daysOfWeek) && !in_array((string) $dayOfWeek, $daysOfWeek)) {
+                    continue;
                 }
             }
+
+            $dateStr = $dt->format('Y-m-d');
+
+            foreach ($employeeIds as $empId) {
+                if (isset($existing[$empId . '_' . $dateStr])) {
+                    continue;
+                }
+                $rows[] = [
+                    'uuid' => (string) Str::uuid(),
+                    'employee_id' => $empId,
+                    'roster_date' => $dateStr,
+                    'shift_id' => $shiftId,
+                    'notes' => $notes,
+                    'created_by' => $userId,
+                ];
+            }
+        }
+
+        DB::transaction(function () use ($rows) {
+            foreach (array_chunk($rows, 200) as $chunk) {
+                HcmShiftRoster::upsert($chunk, ['employee_id', 'roster_date'], ['shift_id', 'notes', 'created_by']);
+            }
         });
+        $totalAssigned = count($rows);
 
         $shift = HcmWorkShift::find($shiftId);
         return redirect()->back()->with('success', "Berhasil menugaskan {$totalAssigned} jadwal roster untuk shift '{$shift?->name}' (" . HcmDateHelper::formatDateShort($startDate) . ' - ' . HcmDateHelper::formatDateShort($endDate) . ').');
@@ -431,7 +433,7 @@ class HcmShiftController extends Controller
         if (empty($shiftId)) {
             // Hapus assignment roster khusus (kembali ke default)
             HcmShiftRoster::where('employee_id', $employeeId)
-                ->whereDate('roster_date', $rosterDate)
+                ->where('roster_date', $rosterDate)
                 ->delete();
 
             return redirect()->back()->with('success', 'Jadwal shift tanggal tersebut dikembalikan ke shift default karyawan.');

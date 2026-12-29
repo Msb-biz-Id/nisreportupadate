@@ -79,7 +79,13 @@ class HcmOvertime extends Model
         'settled_at' => 'datetime',
     ];
 
-    /** Upah: < 30 menit tidak dihitung, 30 s.d. < 60 menit tarif flat, >= 1 jam proporsional. */
+    /** Jam yang dihitung: dibulatkan ke bawah per kelipatan menit (Pengaturan HCM); sisanya tidak dihitung. */
+    public static function countedHours(float $hours, int $blockMinutes): float
+    {
+        return intdiv((int) round($hours * 60), $blockMinutes) * $blockMinutes / 60;
+    }
+
+    /** Upah dari jam yang dihitung: 30 menit pertama tarif khusus, mulai 1 jam memakai jam x tarif per jam. */
     public static function amountFor(float $hours, float $hourlyRate, float $firstHalfRate): float
     {
         return $hours < 0.5 ? 0 : ($hours < 1 ? $firstHalfRate : round($hours * $hourlyRate));
@@ -131,7 +137,7 @@ class HcmOvertime extends Model
     /** Estimasi upah menurut durasi pengajuan. */
     public function getPlannedAmountAttribute(): float
     {
-        return self::amountFor($this->planned_start ? self::hoursBetween($this->planned_start, $this->planned_end) : (float) $this->planned_hours, (float) $this->hourly_rate, (float) $this->first_half_rate);
+        return self::amountFor((float) $this->planned_hours, (float) $this->hourly_rate, (float) $this->first_half_rate);
     }
 
     /** Hanya lembur yang realisasinya sudah dikonfirmasi HCM. */

@@ -57,7 +57,7 @@ class HcmApplicantInterview extends Model
     protected function casts(): array
     {
         return [
-            'interview_date' => 'date',
+            'interview_date' => 'date:Y-m-d',
             'age' => 'integer',
             'salary_expectation' => 'decimal:2',
         ];

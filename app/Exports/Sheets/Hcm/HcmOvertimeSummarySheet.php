@@ -36,7 +36,7 @@ class HcmOvertimeSummarySheet implements FromArray, WithTitle, ShouldAutoSize, W
         $companyName = $profile['company_name'] ?? 'PT Nusantara Inti Solusindo';
         $divisionName = $profile['division_name'] ?? 'Divisi Human Capital Management';
 
-        $totalEmployees = $this->batch->items ? $this->batch->items->pluck('employee_id')->unique()->count() : 0;
+        $totalEmployees = $this->batch->overtimes ? $this->batch->overtimes->pluck('employee_id')->unique()->count() : 0;
         $totalHours = (float) ($this->batch->total_hours ?? 0);
         $totalAmount = (float) ($this->batch->total_amount ?? 0);
         $avgHours = $totalEmployees > 0 ? round($totalHours / $totalEmployees, 1) : 0;
@@ -78,7 +78,7 @@ class HcmOvertimeSummarySheet implements FromArray, WithTitle, ShouldAutoSize, W
         $out[] = [''];
 
         // ===== 2. REKAP PER JENIS HARI =====
-        $items = $this->batch->items ?? collect();
+        $items = $this->batch->overtimes ?? collect();
         if ($items->isNotEmpty()) {
             $byDay = $items->groupBy('day_type');
             $out[] = ['REKAPITULASI BERDASARKAN JENIS HARI KERJA', '', '', ''];

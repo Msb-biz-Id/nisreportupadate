@@ -7,7 +7,7 @@ import { Input } from '@/Components/ui/input';
 import { formatDate, toDateInput, formatRupiah } from '@/lib/utils';
 import EmployeeFilter, { useEmployeeFilter } from '@/Components/Hcm/EmployeeFilter';
 import { TimePicker } from '@/Components/ui/time-picker';
-import { crossesMidnight, hoursBetween, hoursText, overtimeAmount, parseTime, timeRange } from '@/lib/overtime';
+import { countedHours, crossesMidnight, hoursBetween, hoursText, overtimeAmount, parseTime, timeRange } from '@/lib/overtime';
 
 /** Alasan sebuah entri belum / tidak bisa dikonfirmasi. */
 const lockReason = (o) => {
@@ -18,12 +18,13 @@ const lockReason = (o) => {
 };
 
 /** Konfirmasi realisasi: durasi pengajuan tetap tersimpan, yang diisi di sini jam mulai-selesai aktual. */
-const actualHours = (r) => {
-    if (r.cancelled) return 0;
-    // Entri lama yang jam aktualnya tidak tercatat: pakai durasi yang sudah tersimpan.
-    if (r.locked && !r.start) return r.confirmed_at ? parseFloat(r.duration_hours) : null;
-    return hoursBetween(r.start, r.end);
+const isSaved = (r) => !!r.confirmed_at && !r.checked;
+const actualHours = (r, block) => {
+    // Yang sudah dikonfirmasi dan tidak sedang diubah: tampilkan angka yang tersimpan.
+    if (isSaved(r)) return parseFloat(r.duration_hours);
+    return r.cancelled ? 0 : countedHours(hoursBetween(r.start, r.end), block);
 };
+const actualAmount = (r, block) => (isSaved(r) ? parseFloat(r.total_amount) : overtimeAmount(actualHours(r, block), r.hourly_rate, r.first_half_rate));
 
 const toRow = (o) => ({
     ...o,
@@ -31,13 +32,14 @@ const toRow = (o) => ({
     // Awalnya sama dengan jam pengajuan, tinggal diubah yang berbeda.
     start: (o.confirmed_at ? o.actual_start : o.planned_start) || '',
     end: (o.confirmed_at ? o.actual_end : o.planned_end) || '',
-    cancelled: !!o.confirmed_at && parseFloat(o.duration_hours) === 0,
+    cancelled: !!o.confirmed_at && !o.actual_start && parseFloat(o.duration_hours) === 0,
     note: o.realization_note || '',
     checked: !o.confirmed_at && !lockReason(o) && !!o.planned_start,
 });
 
 /** `overtimes` = entri yang sudah disetujui. */
-export default function OvertimeConfirmation({ batch, overtimes }) {
+export default function OvertimeConfirmation({ batch, overtimes, rates }) {
+    const block = rates.block_minutes;
     const [rows, setRows] = useState(() => overtimes.map(toRow));
     // Pengajuan tambahan yang baru disetujui ikut masuk tanpa menghapus isian yang belum dikonfirmasi.
     useEffect(() => {
@@ -84,7 +86,7 @@ export default function OvertimeConfirmation({ batch, overtimes }) {
                 <div className="border-b border-zinc-100 p-4 dark:border-zinc-800">
                     <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Konfirmasi Realisasi Lembur</h3>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        Isi jam mulai dan selesai yang sebenarnya; awalnya sama dengan pengajuan. Durasi dan upah dihitung otomatis. Centang Tidak jadi bila lembur batal.
+                        Isi jam mulai dan selesai yang sebenarnya; awalnya sama dengan pengajuan. Durasi dan upah dihitung otomatis per {block} menit; sisa menitnya tidak dihitung. Centang Tidak jadi bila lembur batal.
                     </p>
                     <div className="mt-3 flex flex-wrap items-center gap-2">
                         <EmployeeFilter filter={filter} />
@@ -119,7 +121,8 @@ export default function OvertimeConfirmation({ batch, overtimes }) {
                         <tbody>
                             {visible.length === 0 && <tr><td colSpan={10} className="p-6 text-center text-zinc-400">Tidak ada karyawan yang cocok dengan filter.</td></tr>}
                             {visible.map((r) => {
-                                const hours = actualHours(r);
+                                const hours = actualHours(r, block);
+                                const worked = r.cancelled ? null : hoursBetween(r.start, r.end);
                                 const diff = hours === null ? null : Math.round((hours - parseFloat(r.planned_hours)) * 60) / 60;
                                 return (
                                     <tr key={r.id} className="border-t border-zinc-100 dark:border-zinc-800">
@@ -154,12 +157,13 @@ export default function OvertimeConfirmation({ batch, overtimes }) {
                                         </td>
                                         <td className="px-2 py-2 text-right font-semibold tabular-nums">
                                             {hours === null ? '-' : hoursText(hours)}
+                                            {hours !== null && worked !== null && Math.abs(worked - hours) > 0.01 && <div className="text-[10px] font-normal text-zinc-400">dari {hoursText(worked)}</div>}
                                             {!r.cancelled && crossesMidnight(r.start, r.end) && <div className="text-[10px] font-normal text-zinc-400">+1 hari</div>}
                                         </td>
                                         <td className={`px-2 py-2 text-right tabular-nums ${diff > 0 ? 'text-emerald-600' : diff < 0 ? 'text-rose-600' : 'text-zinc-400'}`}>
                                             {diff === null ? '-' : diff === 0 ? 'Sama' : `${diff > 0 ? '+' : ''}${hoursText(diff)}`}
                                         </td>
-                                        <td className="px-2 py-2 text-right font-medium tabular-nums">{formatRupiah(overtimeAmount(actualHours(r), r.hourly_rate, r.first_half_rate))}</td>
+                                        <td className="px-2 py-2 text-right font-medium tabular-nums">{formatRupiah(actualAmount(r, block))}</td>
                                         <td className="px-2 py-2">
                                             <Input value={r.note} disabled={!!r.locked} maxLength={255} onChange={(e) => patch(r.id, { note: e.target.value, checked: true })} placeholder="Opsional" className="h-8 text-xs" />
                                         </td>
@@ -178,7 +182,7 @@ export default function OvertimeConfirmation({ batch, overtimes }) {
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-100 p-3 dark:border-zinc-800">
                     <p className={`text-xs ${error || invalid ? 'text-rose-600' : 'text-zinc-500'}`}>
-                        {error || (invalid && 'Ada jam realisasi yang belum lengkap pada baris yang dicentang.') || `${picked.length} dipilih, realisasi ${hoursText(picked.reduce((s, r) => s + (actualHours(r) || 0), 0))}, upah ${formatRupiah(picked.reduce((s, r) => s + overtimeAmount(actualHours(r), r.hourly_rate, r.first_half_rate), 0))}`}
+                        {error || (invalid && 'Ada jam realisasi yang belum lengkap pada baris yang dicentang.') || `${picked.length} dipilih, realisasi ${hoursText(picked.reduce((s, r) => s + (actualHours(r, block) || 0), 0))}, upah ${formatRupiah(picked.reduce((s, r) => s + actualAmount(r, block), 0))}`}
                     </p>
                     <Button type="button" onClick={submit} size="sm" disabled={processing || picked.length === 0 || invalid} className="gap-1.5 bg-indigo-600 text-xs text-white hover:bg-indigo-700">
                         <Check className="h-3.5 w-3.5" />

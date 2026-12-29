@@ -35,6 +35,7 @@ export function DataTable({
     enableExportExcel = true,
     exportFileName = 'export_data',
     enableColumnVisibility = true,
+    initialColumnVisibility = {},
     enableRowSelection = false,
     isLoading = false,
     emptyMessage = 'Tidak ada data ditemukan.',
@@ -47,7 +48,7 @@ export function DataTable({
 
     // Table State
     const [sorting, setSorting] = useState([]);
-    const [columnVisibility, setColumnVisibility] = useState({});
+    const [columnVisibility, setColumnVisibility] = useState(initialColumnVisibility);
     const [rowSelection, setRowSelection] = useState({});
     const [clientGlobalFilter, setClientGlobalFilter] = useState('');
     const [clientPagination, setClientPagination] = useState({

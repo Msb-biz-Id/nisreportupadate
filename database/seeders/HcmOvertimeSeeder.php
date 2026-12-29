@@ -150,8 +150,8 @@ class HcmOvertimeSeeder extends Seeder
                 $selectedEmps = $productionEmployees->take(3);
                 foreach ($selectedEmps as $emp) {
                     $hours = ($i % 2 === 0) ? 2.0 : 2.5;
-                    $hourlyRate = 15000;
-                    $firstHalf = 7500;
+                    $hourlyRate = 10000;
+                    $firstHalf = 5000;
                     // Realisasi hanya ada pada batch yang sudah lewat tahap konfirmasi; sebagian beda dari pengajuan.
                     $confirmed = $bData['finance_signed'];
                     $actual = $confirmed && $i === 1 ? $hours + 0.5 : $hours;

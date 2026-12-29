@@ -54,7 +54,7 @@ class HcmOfficeExitPermit extends Model
     protected function casts(): array
     {
         return [
-            'permit_date' => 'date',
+            'permit_date' => 'date:Y-m-d',
             'employee_id' => 'integer',
             'created_by' => 'integer',
         ];

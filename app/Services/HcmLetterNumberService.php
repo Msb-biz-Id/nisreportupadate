@@ -119,6 +119,21 @@ class HcmLetterNumberService
         return $this->firstFree($settings, $template, $companyCode, $date, $this->lastNumber($template, $companyCode, $date))[0];
     }
 
+    /** Nomor terakhir semua template x perusahaan dalam satu query: [uuid template => [kode PT => nomor]]. */
+    public function lastNumbers(iterable $templates, array $companyCodes, Carbon $date): array
+    {
+        $settings = self::settings();
+        $keys = [];
+        foreach ($templates as $template) {
+            foreach ($companyCodes as $code) {
+                $keys[$template->uuid][$code] = $this->counterKey($settings, $template->code, $code, $date);
+            }
+        }
+        $last = DB::table('hcm_letter_counters')->whereIn('counter_key', array_unique(array_merge(...array_map('array_values', array_values($keys)))))->pluck('last_number', 'counter_key');
+
+        return array_map(fn ($row) => array_map(fn ($key) => (int) $last->get($key, 0), $row), $keys);
+    }
+
     public function lastNumber(HcmLetterTemplate $template, string $companyCode, Carbon $date): int
     {
         return (int) DB::table('hcm_letter_counters')

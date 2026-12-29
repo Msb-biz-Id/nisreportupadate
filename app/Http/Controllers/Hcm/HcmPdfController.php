@@ -7,7 +7,6 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Hcm\HcmRecruitmentController;
 use App\Models\Hcm\HcmEmployee;
 use App\Models\Hcm\HcmJobApplicant;
-use App\Models\Hcm\HcmJobPosting;
 use App\Models\Hcm\HcmMealAllowanceBatch;
 use App\Models\Hcm\HcmMealAllowanceItem;
 use App\Models\Hcm\HcmOvertimeBatch;
@@ -157,28 +156,11 @@ class HcmPdfController extends Controller
     {
         Gate::authorize('hcm.manage-recruitment');
 
-        $rows = HcmRecruitmentController::buildJobPerformance();
+        $data = HcmRecruitmentController::reportData($request->query('job_id'));
+        $selectedJob = $data['selectedJob'];
+        $profile = HcmPdfHelper::getProfileData(entity: $selectedJob?->legal_entity);
 
-        $jobId = $request->query('job_id');
-        $selectedJob = $jobId
-            ? (is_numeric($jobId) ? HcmJobPosting::find($jobId) : HcmJobPosting::where('slug', $jobId)->first())
-            : null;
-        $applicants = $selectedJob
-            ? HcmJobApplicant::with('interviews')->where('job_posting_id', $selectedJob->id)->orderByDesc('id')->get()
-            : collect();
-
-        $summary = [
-            'total_jobs' => $rows->count(),
-            'total_applicants' => $rows->sum('total_applicants'),
-            'total_hired' => $rows->sum('hired'),
-            'avg_fulfillment' => $rows->count() > 0 ? round($rows->avg('fulfillment_rate'), 1) : 0,
-        ];
-
-        $channels = HcmRecruitmentController::channelPerformance();
-
-        $profile = HcmPdfHelper::getProfileData();
-
-        $pdf = Pdf::loadView('pdf.hcm.recruitment_report', compact('rows', 'selectedJob', 'applicants', 'summary', 'channels', 'profile'))
+        $pdf = Pdf::loadView('pdf.hcm.recruitment_report', [...$data, 'applicants' => $data['selectedApplicants'], 'profile' => $profile])
             ->setPaper('a4', 'landscape')
             ->setOptions([
                 'isHtml5ParserEnabled' => true,
@@ -206,9 +188,10 @@ class HcmPdfController extends Controller
     {
         Gate::authorize('hcm.manage-recruitment');
 
-        $applicant->load(['jobPosting', 'interviews.creator:id,name']);
+        $applicant->load(['jobPosting', 'interviews.creator:id,name', 'convertedEmployee:id,employee_code']);
 
-        $profile = HcmPdfHelper::getProfileData();
+        // Kop mengikuti badan usaha di loker; kosong = profil umum HCM.
+        $profile = HcmPdfHelper::getProfileData(entity: $applicant->jobPosting?->legal_entity);
 
         $pdf = Pdf::loadView('pdf.hcm.recruitment_applicant', compact('applicant', 'profile'))
             ->setPaper('a4', 'portrait')

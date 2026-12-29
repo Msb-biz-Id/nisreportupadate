@@ -42,9 +42,9 @@ class HcmEventController extends Controller
             ->when($typeFilter !== 'all', fn ($q) => $q->where('event_type', $typeFilter))
             ->when($yearFilter !== 'all', fn ($q) => $q->whereYear('start_date', (int) $yearFilter))
             ->when($monthFilter !== 'all', fn ($q) => $q->whereMonth('start_date', (int) $monthFilter))
-            ->when($statusFilter === 'upcoming', fn ($q) => $q->whereDate('start_date', '>', $todayStr))
-            ->when($statusFilter === 'ongoing', fn ($q) => $q->whereDate('start_date', '<=', $todayStr)->whereDate('end_date', '>=', $todayStr))
-            ->when($statusFilter === 'completed', fn ($q) => $q->whereDate('end_date', '<', $todayStr))
+            ->when($statusFilter === 'upcoming', fn ($q) => $q->where('start_date', '>', $todayStr))
+            ->when($statusFilter === 'ongoing', fn ($q) => $q->where('start_date', '<=', $todayStr)->where('end_date', '>=', $todayStr))
+            ->when($statusFilter === 'completed', fn ($q) => $q->where('end_date', '<', $todayStr))
             ->orderBy('start_date', 'asc');
 
         $events = $eventsQuery->get();
@@ -52,9 +52,9 @@ class HcmEventController extends Controller
         // Metrik Ringkasan Agenda Acara
         $metrics = [
             'total_events' => HcmCompanyEvent::count(),
-            'upcoming_events' => HcmCompanyEvent::whereDate('start_date', '>', $todayStr)->count(),
-            'ongoing_events' => HcmCompanyEvent::whereDate('start_date', '<=', $todayStr)->whereDate('end_date', '>=', $todayStr)->count(),
-            'completed_events' => HcmCompanyEvent::whereDate('end_date', '<', $todayStr)->count(),
+            'upcoming_events' => HcmCompanyEvent::where('start_date', '>', $todayStr)->count(),
+            'ongoing_events' => HcmCompanyEvent::where('start_date', '<=', $todayStr)->where('end_date', '>=', $todayStr)->count(),
+            'completed_events' => HcmCompanyEvent::where('end_date', '<', $todayStr)->count(),
             'national_holidays' => HcmCompanyEvent::where('event_type', 'Libur Nasional')->whereYear('start_date', $now->year)->count(),
         ];
 

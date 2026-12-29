@@ -1,6 +1,6 @@
 @php
     $p = $profile ?? \App\Services\HcmPdfHelper::getProfileData();
-    $title = $selectedJob ? 'Laporan Performa Rekrutmen — ' . strtoupper($selectedJob->title) : 'Laporan Performa Rekrutmen Terpadu';
+    $title = $selectedJob ? 'Laporan Rekrutmen - ' . $selectedJob->title : 'Laporan Performa Rekrutmen Terpadu';
 @endphp
 <!DOCTYPE html>
 <html lang="id">
@@ -25,8 +25,8 @@
     color: #0f172a; 
     font-size: 7.8pt; 
     font-weight: 700; 
-    padding: 4.5px 10px; 
-    margin: 10px 0 6px 0; 
+    padding: 2.5px 10px; 
+    margin: 5px 0 2px 0; 
     border-radius: 0 4px 4px 0; 
     text-transform: uppercase; 
     letter-spacing: 0.6px; 
@@ -34,15 +34,22 @@
 
   table.data-table { width: 100%; border-collapse: collapse; border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden; font-size: 7.5pt; margin-bottom: 8px; }
   table.data-table thead th { background: #f1f5f9; color: #1e293b; font-size: 7pt; font-weight: 700; text-transform: uppercase; letter-spacing: 0.35px; padding: 5px 6px; text-align: left; border-bottom: 1.5px solid #cbd5e1; }
-  table.data-table tbody td { padding: 4.5px 6px; color: #1e293b; border-bottom: 1px solid #f1f5f9; }
+  table.data-table tbody td { vertical-align: top; padding: 4.5px 6px; color: #1e293b; border-bottom: 1px solid #f1f5f9; }
   table.data-table tbody tr:last-child td { border-bottom: none; }
   table.data-table tbody tr:nth-child(even) td { background: #fbfcfe; }
+
+  .applicant-title { border-top: 2px solid {{ $profile['theme_color'] }}; padding: 6px 4px 0; margin-top: 12px; font-size: 10pt; font-weight: 700; color: #0f172a; }
+  table.kv-table { width: 100%; border-collapse: collapse; margin-bottom: 4px; }
+  table.kv-table td { padding: 1.2px 4px; font-size: 8pt; vertical-align: top; word-wrap: break-word; }
+  table.kv-table td.lb { width: 17%; color: #64748b; }
+  table.kv-table td.vl { width: 33%; font-weight: 700; color: #0f172a; }
+  .empty { padding: 2px 4px; font-size: 8pt; color: #64748b; }
 
   .c { text-align: center; }
   .r { text-align: right; }
   .bold { font-weight: 700; }
 
-  .sign-duo-table { width: 100%; margin-top: 12px; border-collapse: collapse; }
+  .sign-duo-table { width: 100%; margin-top: 12px; page-break-inside: avoid; border-collapse: collapse; }
   .sign-duo-cell { width: 50%; text-align: center; vertical-align: top; padding: 0 16px; }
   .sign-duo-card { border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 10px; background: #fff; }
   .sign-duo-holder { position: relative; height: 56px; margin: 2px auto; width: 150px; }
@@ -61,6 +68,26 @@
     'badgeSub' => now()->isoFormat('D MMMM Y')
 ])
 
+@if($selectedJob)
+@php $job = $rows->first(); @endphp
+<div style="font-size: 12pt; font-weight: 700; color: #0f172a; margin-bottom: 1px;">{{ $selectedJob->title }}</div>
+<div style="color: #64748b; margin-bottom: 7px;">{{ collect([$selectedJob->job_code, $selectedJob->department, $selectedJob->position, $selectedJob->legal_entity, 'Status: ' . $job['status']])->filter()->implode(' | ') }}</div>
+<table class="meta-cards-table">
+  <tr>
+    <td class="mct-card"><div class="k">Kuota</div><div class="v">{{ $job['quota'] }} Orang</div></td>
+    <td class="mct-card"><div class="k">Pelamar</div><div class="v">{{ $job['total_applicants'] }} Orang</div></td>
+    <td class="mct-card"><div class="k">Diterima</div><div class="v" style="color: #15803d;">{{ $job['hired'] }} Orang</div></td>
+    <td class="mct-card"><div class="k">Pemenuhan Kuota</div><div class="v" style="color: #b45309;">{{ $job['fulfillment_rate'] }}%</div></td>
+  </tr>
+</table>
+
+@forelse($applicants as $applicant)
+<div class="applicant-title">{{ $loop->iteration }}. {{ $applicant->name }} <span style="font-weight: 400; color: #64748b;">({{ $applicant->applicant_code }}) - {{ $applicant->status_label }}</span></div>
+@include('pdf.hcm.partials.applicant_detail')
+@empty
+<div class="c empty">Belum ada pelamar untuk loker ini.</div>
+@endforelse
+@else
 {{-- 2. METRIC SUMMARY --}}
 <table class="meta-cards-table">
   <tr>
@@ -119,39 +146,6 @@
     @endforelse
   </tbody>
 </table>
-
-{{-- 4. JIKA ADA DETAIL PELAMAR SPESIFIK --}}
-@if($selectedJob && $applicants->isNotEmpty())
-<div class="section-heading">Daftar Kandidat Pelamar: {{ $selectedJob->title }}</div>
-<table class="data-table">
-  <thead>
-    <tr>
-      <th style="width: 75px;">Kode Pelamar</th>
-      <th>Nama Lengkap</th>
-      <th class="c" style="width: 45px;">L/P</th>
-      <th>Pendidikan</th>
-      <th class="c" style="width: 75px;">Tgl Melamar</th>
-      <th class="c" style="width: 75px;">Status Akhir</th>
-      <th>Hasil Wawancara</th>
-      <th>Offering Status</th>
-    </tr>
-  </thead>
-  <tbody>
-    @foreach($applicants as $a)
-      @php $latest = $a->interviews->first(); @endphp
-      <tr>
-        <td style="font-family: monospace;">{{ $a->applicant_code }}</td>
-        <td class="bold">{{ $a->name }}</td>
-        <td class="c">{{ strtoupper(substr($a->gender ?? '-', 0, 1)) }}</td>
-        <td>{{ $a->education ?: '-' }}</td>
-        <td class="c">{{ $a->apply_date ? $a->apply_date->isoFormat('D MMM Y') : '-' }}</td>
-        <td class="c">{{ $a->status }}</td>
-        <td>{{ $a->interview_result ?: ($latest->interview_result ?? '-') }}</td>
-        <td>{{ $latest->offering_status ?? '-' }}</td>
-      </tr>
-    @endforeach
-  </tbody>
-</table>
 @endif
 
 {{-- 5. BLOK TANDA TANGAN (REKRUTER & KEPALA HCM) --}}
@@ -168,10 +162,10 @@
     <td class="sign-duo-cell">
       <div class="sign-duo-card">
         <div style="font-size: 7.2pt; font-weight: 700; color: #475569; text-transform: uppercase;">Disusun Oleh</div>
-        <div style="font-size: 6.8pt; color: #64748b;">Divisi Talent Acquisition & Recruitment</div>
+        <div style="font-size: 6.8pt; color: #64748b;">{{ $p['division_name'] }}</div>
         <div class="sign-duo-holder"></div>
-        <div class="sign-duo-name">( ______________________ )</div>
-        <div style="font-size: 6.8pt; color: #64748b; margin-top: 1px;">Admin Rekrutmen & Seleksi</div>
+        <div class="sign-duo-name">{{ auth()->user()?->name ?: '( ______________________ )' }}</div>
+        <div style="font-size: 6.8pt; color: #64748b; margin-top: 1px;">Petugas Rekrutmen</div>
       </div>
     </td>
     <td class="sign-duo-cell">

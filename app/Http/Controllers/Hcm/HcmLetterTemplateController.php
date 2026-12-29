@@ -25,7 +25,6 @@ class HcmLetterTemplateController extends Controller
     {
         $templates = HcmLetterTemplate::orderBy('order_index')->orderBy('name')->get();
         $companies = HcmLetterService::companies();
-        $service = app(Numbers::class);
 
         return [
             'templates' => $templates->map(fn ($t) => [...$t->toArray(), 'has_default' => HcmLetterDefaults::find($t->code) !== null]),
@@ -33,8 +32,7 @@ class HcmLetterTemplateController extends Controller
             'numbering' => Numbers::settings(),
             'tokens' => Numbers::TOKENS,
             'companies' => $companies,
-            'counters' => $templates->mapWithKeys(fn ($t) => [$t->uuid => collect($companies)
-                ->mapWithKeys(fn ($c) => [$c['code'] => $service->lastNumber($t, $c['code'], now())])]),
+            'counters' => app(Numbers::class)->lastNumbers($templates, array_column($companies, 'code'), now()),
         ];
     }
 

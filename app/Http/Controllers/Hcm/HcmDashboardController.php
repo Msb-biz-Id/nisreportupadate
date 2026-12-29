@@ -63,7 +63,7 @@ class HcmDashboardController extends Controller
         $birthdayAlerts = $this->getBirthdayAlerts($activeEmployees, $today);
         $anniversaryAlerts = $this->getAnniversaryAlerts($activeEmployees, $today);
 
-        $upcomingEvents = HcmCompanyEvent::whereDate('end_date', '>=', $todayStr)
+        $upcomingEvents = HcmCompanyEvent::where('end_date', '>=', $todayStr)
             ->orderBy('start_date', 'asc')
             ->limit(5)
             ->get();
@@ -122,7 +122,7 @@ class HcmDashboardController extends Controller
                 'total_contracts' => HcmContract::count(),
                 'active' => HcmContract::running()->count(),
                 'expiring_h30' => HcmContract::expiringWithin(30)->count(),
-                'expired' => HcmContract::whereDate('end_date', '<', $todayStr)->count(),
+                'expired' => HcmContract::where('end_date', '<', $todayStr)->count(),
             ],
 
             // 3. Modul Presensi Harian
@@ -141,8 +141,8 @@ class HcmDashboardController extends Controller
                 'pending' => HcmLeaveRequest::pending()->count(),
                 'approved_month' => HcmLeaveRequest::approved()->whereBetween('start_date', [$startOfMonth, $endOfMonth])->count(),
                 'active_today' => HcmLeaveRequest::approved()
-                    ->whereDate('start_date', '<=', $todayStr)
-                    ->whereDate('end_date', '>=', $todayStr)
+                    ->where('start_date', '<=', $todayStr)
+                    ->where('end_date', '>=', $todayStr)
                     ->count(),
             ],
 
@@ -173,7 +173,7 @@ class HcmDashboardController extends Controller
             // 8. Modul Agenda Acara Perusahaan
             'events' => [
                 'total_year' => HcmCompanyEvent::whereYear('start_date', $today->year)->count(),
-                'upcoming' => HcmCompanyEvent::whereDate('start_date', '>=', $todayStr)->count(),
+                'upcoming' => HcmCompanyEvent::where('start_date', '>=', $todayStr)->count(),
                 'holidays' => HcmCompanyEvent::where('event_type', 'Libur Nasional')->whereYear('start_date', $today->year)->count(),
             ],
         ];
@@ -239,8 +239,8 @@ class HcmDashboardController extends Controller
     private function getActiveLeavesToday(string $todayStr): Collection
     {
         return HcmLeaveRequest::approved()
-            ->whereDate('start_date', '<=', $todayStr)
-            ->whereDate('end_date', '>=', $todayStr)
+            ->where('start_date', '<=', $todayStr)
+            ->where('end_date', '>=', $todayStr)
             ->with('employee:id,employee_code,name,department,division')
             ->get()
             ->map(function ($l) {
@@ -265,16 +265,16 @@ class HcmDashboardController extends Controller
      */
     private function getUnexcusedAbsenceAlerts(Collection $activeEmployees, string $todayStr): Collection
     {
-        $todayAttendances = HcmAttendance::whereDate('attendance_date', $todayStr)->get()->keyBy('employee_id');
+        $todayAttendances = HcmAttendance::where('attendance_date', $todayStr)->get()->keyBy('employee_id');
         $activeLeavesEmpIds = HcmLeaveRequest::approved()
-            ->whereDate('start_date', '<=', $todayStr)
-            ->whereDate('end_date', '>=', $todayStr)
+            ->where('start_date', '<=', $todayStr)
+            ->where('end_date', '>=', $todayStr)
             ->pluck('employee_id')
             ->all();
 
         $rejectedLeaveEmpIds = HcmLeaveRequest::where('status', 'REJECTED')
-            ->whereDate('start_date', '<=', $todayStr)
-            ->whereDate('end_date', '>=', $todayStr)
+            ->where('start_date', '<=', $todayStr)
+            ->where('end_date', '>=', $todayStr)
             ->pluck('employee_id')
             ->all();
 
@@ -282,13 +282,10 @@ class HcmDashboardController extends Controller
                 if (in_array($emp->id, $activeLeavesEmpIds)) {
                     return false;
                 }
-                if ($emp->isWeeklyOffDay($todayStr)) {
-                    return false;
-                }
                 $att = $todayAttendances->get($emp->id);
                 if (!$att) {
                     // Tanpa catatan berarti hadir; yang perlu dipastikan hanya yang izinnya ditolak.
-                    return in_array($emp->id, $rejectedLeaveEmpIds);
+                    return in_array($emp->id, $rejectedLeaveEmpIds) && ! $emp->isWeeklyOffDay($todayStr);
                 }
                 return HcmAttendanceYearService::label($att->attendance_category) === 'Alpha';
             })->map(function ($emp) use ($todayAttendances, $rejectedLeaveEmpIds) {
@@ -342,10 +339,12 @@ class HcmDashboardController extends Controller
     private function getPayrollCutoffReminder(Carbon $today): array
     {
         $cutoffDay = (int) SystemSetting::get('hcm_payroll', 'cutoff_day', 25);
-        $currentCutoff = Carbon::create($today->year, $today->month, min($cutoffDay, 28));
+        $month = $today->copy()->startOfMonth();
         if ($today->day > $cutoffDay) {
-            $currentCutoff = $currentCutoff->addMonth();
+            $month->addMonth();
         }
+        // Bulan yang lebih pendek memakai tanggal terakhirnya
+        $currentCutoff = $month->setDay(min($cutoffDay, $month->daysInMonth));
         $daysToCutoff = (int) $today->diffInDays($currentCutoff, false);
         $draftMealBatches = HcmMealAllowanceBatch::where('status', 'DRAFT')
             ->orderBy('created_at', 'desc')

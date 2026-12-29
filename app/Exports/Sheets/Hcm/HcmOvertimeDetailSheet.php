@@ -49,7 +49,7 @@ class HcmOvertimeDetailSheet implements FromArray, WithTitle, ShouldAutoSize, Wi
         $this->headerRow = count($out);
 
         $no = 1;
-        $items = $this->batch->items ?? collect();
+        $items = $this->batch->overtimes ?? collect();
         foreach ($items as $ot) {
             $out[] = [
                 $no++,

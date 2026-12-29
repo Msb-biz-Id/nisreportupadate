@@ -33,8 +33,8 @@ class HcmOnboarding extends Model
     {
         return [
             'status_checklist' => 'array',
-            'join_date' => 'date',
-            'approved_date' => 'date',
+            'join_date' => 'date:Y-m-d',
+            'approved_date' => 'date:Y-m-d',
         ];
     }
 

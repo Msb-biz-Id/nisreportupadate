@@ -361,6 +361,14 @@ class HcmEmployee extends Model
     }
 
     /**
+     * Lamaran asal karyawan yang diterima lewat rekrutmen.
+     */
+    public function jobApplicant(): HasOne
+    {
+        return $this->hasOne(HcmJobApplicant::class, 'converted_employee_id')->latestOfMany();
+    }
+
+    /**
      * Riwayat Kontrak Kerja PKWT.
      */
     public function contracts(): HasMany

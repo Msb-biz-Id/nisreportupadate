@@ -54,7 +54,7 @@ class HcmDailyAlerts extends Command
         }
 
         // Rekap uang makan disimpan saat digenerate, jadi draf yang sudah ada tidak ikut berubah.
-        $staleMeal = HcmMealAllowanceBatch::where('status', 'DRAFT')->whereDate('period_start', '<=', $expired->max('end_date'))->whereDate('period_end', '>=', $expired->min('start_date'))->exists();
+        $staleMeal = HcmMealAllowanceBatch::where('status', 'DRAFT')->where('period_start', '<=', $expired->max('end_date')->toDateString())->where('period_end', '>=', $expired->min('start_date')->toDateString())->exists();
 
         IdealNotificationService::dispatch('hcm_leave_proof', [
             'title' => 'Izin Tanpa Bukti Menjadi Alpha',
@@ -70,7 +70,7 @@ class HcmDailyAlerts extends Command
      */
     private function leaveProofReminder(): void
     {
-        $waiting = HcmLeaveRequest::with('employee:id,name')->where('status', 'APPROVED')->whereDate('end_date', '<=', today())->orderBy('proof_due_date')->get();
+        $waiting = HcmLeaveRequest::with('employee:id,name')->where('status', 'APPROVED')->where('end_date', '<=', today())->orderBy('proof_due_date')->get();
         $this->info("Menunggu bukti izin: {$waiting->count()}");
         if ($waiting->isEmpty()) {
             return;
@@ -95,8 +95,8 @@ class HcmDailyAlerts extends Command
      */
     private function probationWarnings(): void
     {
-        $from = now()->addDays(3)->startOfDay();
-        $to = now()->addDays(7)->endOfDay();
+        $from = today()->addDays(3)->toDateString();
+        $to = today()->addDays(7)->toDateString();
 
         $names = collect();
 
@@ -187,8 +187,8 @@ class HcmDailyAlerts extends Command
         $alphaIds = $recorded->filter(fn ($category) => HcmAttendanceYearService::label($category) === 'Alpha')->keys();
         $recordedIds = $recorded->keys();
         $rejectedIds = HcmLeaveRequest::where('status', 'REJECTED')
-            ->whereDate('start_date', '<=', $today)
-            ->whereDate('end_date', '>=', $today)
+            ->where('start_date', '<=', $today)
+            ->where('end_date', '>=', $today)
             ->whereNotIn('employee_id', $recordedIds)
             ->pluck('employee_id');
 
@@ -196,7 +196,7 @@ class HcmDailyAlerts extends Command
             ->whereIn('id', $alphaIds->merge($rejectedIds)->unique())
             ->orderBy('name')
             ->get()
-            ->reject(fn ($e) => $e->isWeeklyOffDay($today));
+            ->reject(fn ($e) => ! $alphaIds->contains($e->id) && $e->isWeeklyOffDay($today));
         $count = $employees->count();
 
         if ($count <= 0) {

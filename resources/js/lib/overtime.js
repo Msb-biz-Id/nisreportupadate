@@ -9,6 +9,10 @@ export const OVERTIME_STATUS = {
 export const WORKDAY = 'Lembur Hari Kerja';
 export const HOLIDAY = 'Lembur Hari Libur';
 
+/** Jam yang dihitung, dibulatkan ke bawah per kelipatan menit; sama dengan HcmOvertime::countedHours(). */
+export const countedHours = (hours, blockMinutes = 30) =>
+    hours == null ? null : (Math.floor(Math.round(hours * 60) / blockMinutes) * blockMinutes) / 60;
+
 /** Sama dengan HcmOvertime::amountFor(). */
 export const overtimeAmount = (hours, hourlyRate, firstHalfRate) => {
     const h = parseFloat(hours) || 0;
