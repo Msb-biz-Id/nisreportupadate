@@ -337,42 +337,46 @@
     <table class="overtime-table">
         <thead>
             <tr>
-                <th style="width: 5%; text-align: center;">No</th>
-                <th style="width: 15%;">Tanggal</th>
-                <th style="width: 14%;">Jenis Hari</th>
-                <th style="width: 12%; text-align: center;">Durasi (Jam)</th>
-                <th style="width: 16%; text-align: right;">Tarif Satuan</th>
-                <th style="width: 18%; text-align: right;">Subtotal Upah</th>
-                <th style="width: 20%;">Uraian Pekerjaan / Task</th>
+                <th style="width: 4%; text-align: center;">No</th>
+                <th style="width: 12%;">Tanggal</th>
+                <th style="width: 11%;">Jenis Hari</th>
+                <th style="width: 14%; text-align: center;">Pengajuan</th>
+                <th style="width: 14%; text-align: center;">Realisasi</th>
+                <th style="width: 13%; text-align: right;">Tarif / Jam</th>
+                <th style="width: 13%; text-align: right;">Subtotal</th>
+                <th style="width: 19%;">Uraian Tugas</th>
             </tr>
         </thead>
         <tbody>
             @php 
                 $totalHours = 0;
+                $totalPlanned = 0;
                 $totalAmount = 0;
             @endphp
             @forelse($overtimes as $index => $ot)
                 @php
-                    $totalHours += (float) $ot->duration_hours;
+                    $totalHours += $ot->confirmed_at ? (float) $ot->duration_hours : 0;
+                    $totalPlanned += (float) $ot->planned_hours;
                     $totalAmount += (float) $ot->total_amount;
-                    $isWeekend = in_array(strtolower($ot->day_type), ['weekend', 'libur', 'akhir pekan']);
+                    $isWeekend = $ot->day_type === 'Lembur Hari Libur';
                 @endphp
                 <tr>
                     <td style="text-align: center; color: #64748b;">{{ $index + 1 }}</td>
                     <td style="font-weight: 600;">{{ \Carbon\Carbon::parse($ot->overtime_date)->translatedFormat('d M Y') }}</td>
                     <td>
                         <span class="day-badge {{ $isWeekend ? 'day-badge-weekend' : 'day-badge-weekday' }}">
-                            {{ $isWeekend ? 'Akhir Pekan' : 'Hari Kerja' }}
+                            {{ $isWeekend ? 'Hari Libur' : 'Hari Kerja' }}
                         </span>
                     </td>
-                    <td style="text-align: center; font-weight: 700; font-family: monospace;">{{ number_format((float) $ot->duration_hours, 1) }} jam</td>
-                    <td class="amount">Rp {{ number_format((float) $ot->hourly_rate, 0, ',', '.') }}/jam</td>
+                    <td style="text-align: center; color: #64748b; white-space: nowrap;">{{ $ot->plannedTime() }}<br>{{ \App\Models\Hcm\HcmOvertime::hoursText((float) $ot->planned_hours) }}</td>
+                    <td style="text-align: center; font-weight: 700; white-space: nowrap;">@if($ot->confirmed_at){{ $ot->actualTime() }}<br>{{ \App\Models\Hcm\HcmOvertime::hoursText((float) $ot->duration_hours) }}@else Menunggu @endif</td>
+                    <td class="amount">Rp {{ number_format((float) $ot->hourly_rate, 0, ',', '.') }}</td>
                     <td class="amount" style="color: {{ $profile['theme_color'] }}; font-weight: 700;">Rp {{ number_format((float) $ot->total_amount, 0, ',', '.') }}</td>
                     <td style="font-size: 7.2pt; color: #475569;">{{ $ot->task_description ?: '-' }}</td>
                 </tr>
             @empty
                 <tr>
-                    <td colspan="7" style="text-align: center; padding: 12px; color: #94a3b8;">
+                    <td colspan="8" style="text-align: center; padding: 12px; color: #94a3b8;">
                         Tidak ada catatan lembur tercatat dalam batch ini.
                     </td>
                 </tr>
@@ -381,7 +385,8 @@
         <tfoot>
             <tr class="total-row">
                 <td colspan="3" style="text-align: right;">TOTAL KUMULATIF:</td>
-                <td style="text-align: center; font-family: monospace;">{{ number_format($totalHours, 1) }} jam</td>
+                <td style="text-align: center; white-space: nowrap;">{{ \App\Models\Hcm\HcmOvertime::hoursText($totalPlanned) }}</td>
+                <td style="text-align: center; white-space: nowrap;">{{ \App\Models\Hcm\HcmOvertime::hoursText($totalHours) }}</td>
                 <td></td>
                 <td class="amount" style="color: {{ $profile['theme_color'] }}; font-size: 9.5pt;">Rp {{ number_format($totalAmount, 0, ',', '.') }}</td>
                 <td></td>

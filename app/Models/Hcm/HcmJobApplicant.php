@@ -2,6 +2,7 @@
 
 namespace App\Models\Hcm;
 
+use App\Models\Concerns\HasStructuredAddress;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -9,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class HcmJobApplicant extends Model
 {
-    use HasFactory;
+    use HasFactory, HasStructuredAddress;
 
     protected $table = 'hcm_job_applicants';
 
@@ -27,6 +28,16 @@ class HcmJobApplicant extends Model
         'education',
         'major',
         'address',
+        'provinsi_code',
+        'provinsi_nama',
+        'kabupaten_code',
+        'kabupaten_nama',
+        'kecamatan_code',
+        'kecamatan_nama',
+        'desa_code',
+        'desa_nama',
+        'kodepos',
+        'social_media',
         'nik_ktp',
         'marital_status',
         'shirt_size',
@@ -35,6 +46,7 @@ class HcmJobApplicant extends Model
         'experience_summary',
         'skills',
         'resume_file_url',
+        'cover_letter_url',
         'ktp_file_url',
         'portfolio_file_url',
         'photo',
@@ -61,7 +73,10 @@ class HcmJobApplicant extends Model
         'converted_at' => 'datetime',
         'expected_salary' => 'decimal:2',
         'is_blacklisted' => 'boolean',
+        'social_media' => 'array',
     ];
+
+    protected $appends = ['full_address'];
 
     // photo_path & photo_base64 sengaja tidak di-append: isi foto & path server tidak boleh ikut ke JSON.
 

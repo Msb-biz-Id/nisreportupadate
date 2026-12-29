@@ -5,8 +5,13 @@ namespace App\Http\Controllers\Hcm;
 use App\Http\Controllers\Controller;
 use App\Models\Hcm\HcmJobApplicant;
 use App\Models\Hcm\HcmJobPosting;
+use App\Models\Hcm\HcmMasterOption;
+use App\Services\HcmFileStorageService;
+use App\Support\HcmSocialMedia;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -47,6 +52,8 @@ class HcmPublicCareerController extends Controller
         return Inertia::render('Career/Apply', [
             'job' => $job,
             'company' => $this->getCareerCompanyInfo(),
+            // Pilihan yang sama dengan form karyawan, supaya datanya cocok saat pelamar diterima.
+            'dropdowns' => array_intersect_key(HcmMasterOption::getAllDropdowns(), array_flip(['educations', 'marital_statuses', 'shirt_sizes'])),
         ]);
     }
 
@@ -110,8 +117,11 @@ class HcmPublicCareerController extends Controller
             'email' => ['nullable', 'email', 'max:100'],
             'education' => ['required', 'string', 'max:50'],
             'major' => ['nullable', 'string', 'max:100'],
-            'address' => ['nullable', 'string'],
-            'nik_ktp' => ['nullable', 'string', 'max:20'],
+            'address' => ['nullable', 'string', 'max:500'],
+            ...HcmJobApplicant::regionRules(),
+            'kodepos' => ['nullable', 'digits:5'],
+            ...HcmSocialMedia::rules(),
+            'nik_ktp' => ['nullable', 'digits:16'],
             'marital_status' => ['nullable', 'string', 'max:30'],
             'shirt_size' => ['nullable', 'string', 'max:10'],
             'expected_salary' => ['nullable', 'numeric', 'min:0'],
@@ -119,72 +129,59 @@ class HcmPublicCareerController extends Controller
             'experience_summary' => ['nullable', 'string'],
             'skills' => ['nullable', 'string'],
             'resume_file' => ['nullable', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png,webp', 'max:5120'], // Max 5MB
+            'cover_letter_file' => ['required', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png,webp', 'max:5120'],
             'ktp_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'],
             'photo_file' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:3072'], // Pasfoto resmi max 3MB
             'portfolio_url' => ['nullable', 'string', 'max:255'],
-        ]);
+        ], [
+            'cover_letter_file.required' => 'Surat lamaran kerja wajib diunggah.',
+            'cover_letter_file.max' => 'Ukuran surat lamaran maksimal 5MB.',
+            'cover_letter_file.mimes' => 'Format surat lamaran harus PDF, DOC, DOCX, atau foto (JPG/PNG).',
+            'nik_ktp.digits' => 'NIK KTP harus 16 digit angka.',
+            'kodepos.digits' => 'Kode pos harus 5 digit angka.',
+        ], HcmSocialMedia::labels());
 
-        $resumeUrl = null;
-        if ($request->hasFile('resume_file')) {
-            $uploadedResume = \App\Services\HcmFileStorageService::uploadFile(
-                $request->file('resume_file'),
-                \App\Services\HcmFileStorageService::FOLDER_RECRUITMENT,
-                $validated['name'],
-                'pelamar'
-            );
-            $resumeUrl = $uploadedResume['url'];
-        }
+        $applicant = DB::transaction(function () use ($request, $job, $validated) {
+            $applicant = HcmJobApplicant::create([
+                'job_posting_id' => $job->id,
+                'name' => $validated['name'],
+                'nickname' => $validated['nickname'] ?? null,
+                'gender' => $validated['gender'],
+                'birth_place' => $validated['birth_place'] ?? null,
+                'birth_date' => $validated['birth_date'] ?? null,
+                'phone_number' => $validated['phone_number'],
+                'email' => $validated['email'] ?? null,
+                'education' => $validated['education'],
+                'major' => $validated['major'] ?? null,
+                'address' => $validated['address'] ?? null,
+                ...Arr::only($validated, [...array_keys(HcmJobApplicant::regionRules()), 'kodepos']),
+                'social_media' => HcmSocialMedia::clean($validated['social_media'] ?? null),
+                'nik_ktp' => $validated['nik_ktp'] ?? null,
+                'marital_status' => $validated['marital_status'] ?? 'Belum Menikah',
+                'shirt_size' => $validated['shirt_size'] ?? 'L',
+                'expected_salary' => $validated['expected_salary'] ?? null,
+                'available_start_date' => $validated['available_start_date'] ?? null,
+                'experience_summary' => $validated['experience_summary'] ?? null,
+                'skills' => $validated['skills'] ?? null,
+                'portfolio_file_url' => $validated['portfolio_url'] ?? null,
+                'status' => 'SUBMITTED',
+            ]);
 
-        $ktpUrl = null;
-        if ($request->hasFile('ktp_file')) {
-            $uploadedKtp = \App\Services\HcmFileStorageService::uploadFile(
-                $request->file('ktp_file'),
-                \App\Services\HcmFileStorageService::FOLDER_RECRUITMENT,
-                $validated['name'],
-                'pelamar'
-            );
-            $ktpUrl = $uploadedKtp['url'];
-        }
+            // Berkas disimpan setelah kode pelamar ada, karena foldernya memakai kode itu.
+            $store = fn (string $field, string $folder = HcmFileStorageService::FOLDER_RECRUITMENT) => $request->hasFile($field)
+                ? HcmFileStorageService::uploadFile($request->file($field), $folder, $applicant)
+                : null;
+            $photo = $store('photo_file', HcmFileStorageService::FOLDER_APPLICANT_PHOTOS);
+            $applicant->update([
+                'cover_letter_url' => $store('cover_letter_file')['url'],
+                'resume_file_url' => $store('resume_file')['url'] ?? null,
+                'ktp_file_url' => $store('ktp_file')['url'] ?? null,
+                'photo' => $photo['path'] ?? null,
+                'photo_url' => $photo['url'] ?? null,
+            ]);
 
-        $photoPath = null;
-        $photoUrl = null;
-        if ($request->hasFile('photo_file')) {
-            $uploadedPhoto = \App\Services\HcmFileStorageService::uploadFile(
-                $request->file('photo_file'),
-                \App\Services\HcmFileStorageService::FOLDER_APPLICANT_PHOTOS,
-                $validated['name'],
-                'pelamar'
-            );
-            $photoPath = $uploadedPhoto['path'];
-            $photoUrl = $uploadedPhoto['url'];
-        }
-
-        $applicant = HcmJobApplicant::create([
-            'job_posting_id' => $job->id,
-            'name' => $validated['name'],
-            'nickname' => $validated['nickname'] ?? null,
-            'gender' => $validated['gender'],
-            'birth_place' => $validated['birth_place'] ?? null,
-            'birth_date' => $validated['birth_date'] ?? null,
-            'phone_number' => $validated['phone_number'],
-            'email' => $validated['email'] ?? null,
-            'education' => $validated['education'],
-            'major' => $validated['major'] ?? null,
-            'address' => $validated['address'] ?? null,
-            'nik_ktp' => $validated['nik_ktp'] ?? null,
-            'marital_status' => $validated['marital_status'] ?? 'Belum Menikah',
-            'shirt_size' => $validated['shirt_size'] ?? 'L',
-            'expected_salary' => $validated['expected_salary'] ?? null,
-            'available_start_date' => $validated['available_start_date'] ?? null,
-            'experience_summary' => $validated['experience_summary'] ?? null,
-            'skills' => $validated['skills'] ?? null,
-            'resume_file_url' => $resumeUrl,
-            'ktp_file_url' => $ktpUrl,
-            'portfolio_file_url' => $validated['portfolio_url'] ?? null,
-            'photo' => $photoPath,
-            'photo_url' => $photoUrl,
-            'status' => 'SUBMITTED',
-        ]);
+            return $applicant;
+        });
 
         return redirect()->back()->with('success', "Terima kasih, lamaran Anda telah berhasil dikirim dengan Kode Registrasi: {$applicant->applicant_code}. Tim HRD akan menghubungi Anda melalui WhatsApp / Email.");
     }

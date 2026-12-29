@@ -60,6 +60,14 @@ Route::middleware('throttle:60,1')->group(function () {
     Route::get('/hcm/letters/verify/{uuid}', [\App\Http\Controllers\Hcm\HcmIssuedLetterController::class, 'verify'])->whereUuid('uuid')->middleware('throttle:60,1')->name('hcm.letters.verify');
 });
 
+// Daftar wilayah Indonesia: publik karena dipakai form lamaran di Portal Karir
+Route::prefix('api/regions')->middleware('throttle:120,1,regions')->group(function () {
+    Route::get('/provinces', [RegionController::class, 'provinces'])->name('regions.provinces');
+    Route::get('/cities', [RegionController::class, 'cities'])->name('regions.cities');
+    Route::get('/districts', [RegionController::class, 'districts'])->name('regions.districts');
+    Route::get('/villages', [RegionController::class, 'villages'])->name('regions.villages');
+});
+
 // Webhook Sidobe — public endpoint, no auth, CSRF excluded via VerifyCsrfToken
 Route::post('/webhooks/sidobe', [\App\Http\Controllers\WebhookController::class, 'sidobe'])
     ->name('webhooks.sidobe')
@@ -108,14 +116,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/master/pelanggan', [CustomerController::class, 'store'])->name('master.pelanggan.store');
     Route::put('/master/pelanggan/{customer}', [CustomerController::class, 'update'])->name('master.pelanggan.update');
     Route::delete('/master/pelanggan/{customer}', [CustomerController::class, 'destroy'])->name('master.pelanggan.destroy');
-
-    // Phase 2: Region API
-    Route::prefix('api/regions')->group(function () {
-        Route::get('/provinces', [RegionController::class, 'provinces'])->name('regions.provinces');
-        Route::get('/cities', [RegionController::class, 'cities'])->name('regions.cities');
-        Route::get('/districts', [RegionController::class, 'districts'])->name('regions.districts');
-        Route::get('/villages', [RegionController::class, 'villages'])->name('regions.villages');
-    });
 
     // Phase 2: Master Data Generic
     Route::get('/master/{slug}', [MasterController::class, 'index'])->name('master.index');
@@ -375,6 +375,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/', [\App\Http\Controllers\Hcm\HcmLeaveRequestController::class, 'index'])->name('index');
             Route::post('/', [\App\Http\Controllers\Hcm\HcmLeaveRequestController::class, 'store'])->name('store');
             Route::post('/{leaveRequest}/approve', [\App\Http\Controllers\Hcm\HcmLeaveRequestController::class, 'approve'])->name('approve');
+            Route::post('/{leaveRequest}/confirm', [\App\Http\Controllers\Hcm\HcmLeaveRequestController::class, 'confirm'])->name('confirm');
             Route::post('/{leaveRequest}/reject', [\App\Http\Controllers\Hcm\HcmLeaveRequestController::class, 'reject'])->name('reject');
             Route::delete('/{leaveRequest}', [\App\Http\Controllers\Hcm\HcmLeaveRequestController::class, 'destroy'])->name('destroy');
         });
@@ -384,12 +385,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('/', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'index'])->name('index');
             Route::post('/batches', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'storeBatch'])->name('batches.store');
             Route::put('/batches/{batch}', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'updateBatch'])->name('batches.update');
+            Route::put('/batches/{batch}/name', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'renameBatch'])->name('batches.rename');
             Route::delete('/batches/{batch}', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'destroyBatch'])->name('batches.destroy');
             Route::get('/batches/{batch}', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'show'])->name('show');
             Route::post('/batches/{batch}/items', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'storeOvertimeItems'])->name('items.store');
             Route::put('/batches/{batch}/items/{overtime}', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'updateOvertimeItem'])->name('items.update');
             Route::delete('/batches/{batch}/items/{overtime}', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'destroyOvertimeItem'])->name('items.destroy');
             Route::post('/batches/{batch}/sign-hcm', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'signHcm'])->name('sign-hcm');
+            Route::post('/batches/{batch}/confirm', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'confirmRealization'])->name('confirm');
             Route::post('/batches/{batch}/mark-paid', [\App\Http\Controllers\Hcm\HcmOvertimeController::class, 'markPaid'])->name('mark-paid');
             // PDF
             Route::get('/batches/{batch}/pdf', [\App\Http\Controllers\Hcm\HcmPdfController::class, 'overtimeVoucher'])->name('pdf');

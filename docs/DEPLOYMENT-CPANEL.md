@@ -153,6 +153,7 @@ cd ~
 
 # Atau langsung ke public_html (document root)
 cd ~/public_html
+cd ~/nis.msb.biz.id
 ```
 
 > **Catatan:** Document root cPanel biasanya `~/public_html` atau `~/public_html/yourdomain.com`. Sesuaikan dengan konfigurasi server Anda.
@@ -410,6 +411,7 @@ Setelah file ter-extract, buka **cPanel Terminal** untuk menjalankan commands:
 
 ```bash
 cd ~/public_html/protrack  # atau lokasi extract
+cd ~/nis.msb.biz.id
 
 # Install Composer dependencies (jika vendor belum di-upload)
 curl -sS https://getcomposer.org/installer | php

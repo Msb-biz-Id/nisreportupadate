@@ -131,8 +131,8 @@ class PermissionCatalog
                     ],
                     'Lembur' => [
                         'hcm.view-overtime' => ['Lihat lembur', 'Melihat batch lembur tanpa mengubah'],
-                        'hcm.manage-overtime' => ['Kelola lembur', 'Membuat dan mengubah batch lembur'],
-                        'hcm.sign-overtime' => ['Setujui & catat bayar lembur', 'Menyetujui batch dan mencatat pembayarannya'],
+                        'hcm.manage-overtime' => ['Kelola lembur', 'Mengajukan lembur dan mengonfirmasi realisasi jamnya'],
+                        'hcm.sign-overtime' => ['Setujui & catat bayar lembur', 'Menyetujui pengajuan lembur dan mencatat pembayarannya'],
                     ],
                     'Uang Makan' => [
                         'hcm.view-meal-allowance' => ['Lihat uang makan', 'Melihat rekap uang makan tanpa mengubah'],

@@ -6,12 +6,12 @@ use App\Support\HcmAccess;
 use App\Http\Controllers\Controller;
 use App\Exports\HcmOvertimeBatchExport;
 use App\Models\Hcm\HcmEmployee;
-use App\Models\Hcm\HcmMasterOption;
 use App\Models\Hcm\HcmOvertime;
 use App\Models\Hcm\HcmOvertimeBatch;
 use App\Jobs\Hcm\SendHcmSlipEmailJob;
 use App\Models\Settings\SystemSetting;
 use App\Services\ActivityLogger;
+use App\Services\HcmAttendanceYearService;
 use App\Services\HcmPayoutService;
 use App\Services\Notifications\IdealNotificationService;
 use Carbon\Carbon;
@@ -52,21 +52,10 @@ class HcmOvertimeController extends Controller
         $hourlyRate = $isWeekend ? $rates['weekend_hourly_rate'] : $rates['weekday_hourly_rate'];
         $firstHalfRate = $isWeekend ? $rates['weekend_first_half_rate'] : $rates['weekday_first_half_rate'];
 
-        if ($hours < 0.5) {
-            // Durasi < 30 menit: tidak dihitung lembur (dibulatkan ke bawah).
-            $totalAmount = 0;
-        } elseif ($hours < 1) {
-            // Durasi 30 s.d. < 60 menit: tarif 30 menit pertama (flat).
-            $totalAmount = $firstHalfRate;
-        } else {
-            // Durasi >= 1 jam: proporsional per jam.
-            $totalAmount = round($hours * $hourlyRate, 2);
-        }
-
         return [
             'hourly_rate' => $hourlyRate,
             'first_half_rate' => $firstHalfRate,
-            'total_amount' => $totalAmount,
+            'total_amount' => HcmOvertime::amountFor($hours, $hourlyRate, $firstHalfRate),
         ];
     }
 
@@ -89,8 +78,10 @@ class HcmOvertimeController extends Controller
             'financeSigner:id,name',
             'creator:id,name',
         ])
+            ->withSum('overtimes as planned_hours', 'planned_hours')
+            ->withCount(['overtimes', 'overtimes as confirmed_count' => fn ($q) => $q->whereNotNull('confirmed_at'), 'overtimes as unapproved_count' => fn ($q) => $q->whereNull('approved_at')])
             ->when($escapedSearch, function ($q, $term) {
-                $q->where('batch_code', 'like', "%{$term}%");
+                $q->where(fn ($sub) => $sub->where('batch_code', 'like', "%{$term}%")->orWhere('name', 'like', "%{$term}%"));
             })
             ->when($statusFilter !== 'all', fn ($q) => $q->where('status', $statusFilter))
             ->when($monthFilter !== 'all', function ($q) use ($monthFilter) {
@@ -117,7 +108,8 @@ class HcmOvertimeController extends Controller
         // Metrik Ringkasan
         $metrics = [
             'draft_batches' => HcmOvertimeBatch::where('status', 'DRAFT')->count(),
-            'pending_payment' => HcmOvertimeBatch::whereIn('status', ['APPROVED_BY_HCM', 'PENDING_FINANCE_SIGN'])->count(),
+            'pending_confirmation' => HcmOvertimeBatch::where('status', 'APPROVED_BY_HCM')->count(),
+            'pending_payment' => HcmOvertimeBatch::where('status', 'CONFIRMED')->count(),
             'paid_completed' => HcmOvertimeBatch::where('status', 'PAID_COMPLETED')->count(),
             'total_paid_amount' => HcmOvertimeBatch::where('status', 'PAID_COMPLETED')->sum('total_amount'),
         ];
@@ -152,13 +144,15 @@ class HcmOvertimeController extends Controller
     /**
      * Tampilkan Detail Lembar Kerja Batch Lembur Mingguan.
      */
-    public function show(HcmOvertimeBatch $batch): Response
+    public function show(HcmOvertimeBatch $batch, HcmAttendanceYearService $attendance): Response
     {
         HcmAccess::authorizeView('overtime');
 
         $batch->load([
             'overtimes.employee:id,employee_code,name,nickname,department,division',
             'overtimes.creator:id,name',
+            'overtimes.confirmer:id,name',
+            'overtimes.payroll:id,period_code',
             'hcmSigner:id,name',
             'financeSigner:id,name',
             'creator:id,name',
@@ -166,42 +160,19 @@ class HcmOvertimeController extends Controller
 
         $rates = self::getDynamicRates();
 
-        // Ambil daftar karyawan aktif untuk Bulk Dispatcher
-        $employees = HcmEmployee::where('is_active', true)
-            ->select('id', 'employee_code', 'name', 'department', 'division')
-            ->orderBy('department')
-            ->orderBy('division')
-            ->orderBy('name')
-            ->get();
-
-        // Master departemen
-        $departments = HcmMasterOption::getOptions('departemen');
-        if (empty($departments)) {
-            $departments = HcmEmployee::whereNotNull('department')
-                ->where('department', '!=', '')
-                ->distinct()
-                ->orderBy('department')
-                ->pluck('department')
-                ->all();
-        }
-
-        // Master divisi kerja
-        $divisions = HcmMasterOption::getOptions('divisi');
-        if (empty($divisions)) {
-            $divisions = HcmEmployee::whereNotNull('division')
-                ->where('division', '!=', '')
-                ->distinct()
-                ->orderBy('division')
-                ->pluck('division')
-                ->all();
+        // Karyawan aktif untuk form pengajuan, beserta tanggal liburnya (menentukan tarif hari libur).
+        $employees = collect();
+        if ($batch->acceptsSubmissions()) {
+            $active = HcmEmployee::where('is_active', true)->orderBy('department')->orderBy('division')->orderBy('name')->get();
+            $labels = $attendance->dayLabels($active, $batch->period_start, $batch->period_end, true);
+            $employees = $active->map(fn ($e) => $e->only(['id', 'employee_code', 'name', 'department', 'division'])
+                + ['off_dates' => array_keys($labels[$e->id] ?? [], 'Libur', true)]);
         }
 
         return Inertia::render('Hcm/Overtime/Show', [
             'batch' => $batch,
             'rates' => $rates,
             'employees' => $employees,
-            'divisions' => $divisions,
-            'departments' => $departments,
         ]);
     }
 
@@ -213,6 +184,7 @@ class HcmOvertimeController extends Controller
         Gate::authorize('hcm.manage-overtime');
 
         $validated = $request->validate([
+            'name' => ['nullable', 'string', 'max:100'],
             'period_start' => ['nullable', 'date'],
             'period_end' => ['nullable', 'date'],
             'payout_date' => ['required', 'date'],
@@ -250,6 +222,7 @@ class HcmOvertimeController extends Controller
 
         $batch = HcmOvertimeBatch::create([
             'batch_code' => $batchCode,
+            'name' => $validated['name'] ?? null,
             'period_start' => $periodStart->toDateString(),
             'period_end' => $periodEnd->toDateString(),
             'payout_date' => $payout->toDateString(),
@@ -275,6 +248,7 @@ class HcmOvertimeController extends Controller
         }
 
         $validated = $request->validate([
+            'name' => ['sometimes', 'nullable', 'string', 'max:100'],
             'period_start' => ['required', 'date'],
             'period_end' => ['required', 'date', 'after_or_equal:period_start'],
             'payout_date' => ['required', 'date'],
@@ -299,6 +273,7 @@ class HcmOvertimeController extends Controller
         }
 
         $batch->update([
+            'name' => array_key_exists('name', $validated) ? $validated['name'] : $batch->name,
             'period_start' => $validated['period_start'],
             'period_end' => $validated['period_end'],
             'payout_date' => $validated['payout_date'],
@@ -311,6 +286,21 @@ class HcmOvertimeController extends Controller
     }
 
     /**
+     * Ubah nama batch. Boleh di semua status karena hanya label, tidak mengubah jam atau upah.
+     */
+    public function renameBatch(Request $request, HcmOvertimeBatch $batch): RedirectResponse
+    {
+        Gate::authorize('hcm.manage-overtime');
+
+        $validated = $request->validate(['name' => ['nullable', 'string', 'max:100']]);
+        $batch->update(['name' => $validated['name'] ?? null]);
+
+        ActivityLogger::log('update', 'hcm', $batch, "Mengubah nama batch lembur: {$batch->label()}");
+
+        return redirect()->back()->with('success', $batch->name ? "Nama batch disimpan: {$batch->name}." : "Nama batch dikosongkan, kembali memakai kode {$batch->batch_code}.");
+    }
+
+    /**
      * Hapus Batch Mingguan (Hanya jika DRAFT).
      */
     public function destroyBatch(HcmOvertimeBatch $batch): RedirectResponse
@@ -319,6 +309,10 @@ class HcmOvertimeController extends Controller
 
         if ($batch->status !== 'DRAFT') {
             return redirect()->back()->with('error', 'Hanya batch berstatus DRAF yang dapat dihapus.');
+        }
+
+        if ($batch->overtimes()->where(fn ($q) => $q->whereNotNull('settled_at')->orWhereNotNull('payroll_id'))->exists()) {
+            return redirect()->back()->with('error', 'Sebagian lembur di batch ini sudah dibayar atau sudah masuk payroll, jadi batch tidak bisa dihapus.');
         }
 
         $batchCode = $batch->batch_code;
@@ -340,120 +334,147 @@ class HcmOvertimeController extends Controller
     {
         Gate::authorize('hcm.manage-overtime');
 
-        if ($batch->status !== 'DRAFT') {
-            return redirect()->back()->with('error', 'Batch ini telah ditandatangani dan terkunci.');
+        if (! $batch->acceptsSubmissions()) {
+            return redirect()->back()->with('error', 'Batch ini sudah dibayar, jadi pengajuan lembur tidak bisa ditambah lagi.');
         }
 
         $validated = $request->validate([
-            'overtime_date' => ['required', 'date'],
-            'day_type' => ['required', 'string', 'in:Lembur Hari Kerja,Lembur Hari Libur'],
-            'duration_hours' => ['required', 'numeric', 'gt:0', 'max:24'],
-            'task_description' => ['nullable', 'string', 'max:500'],
-            'employee_ids' => ['required', 'array', 'min:1'],
-            'employee_ids.*' => ['required', 'distinct', 'exists:hcm_employees,id'],
-        ]);
-        $this->guardEntry($batch, $validated, $validated['employee_ids']);
+            'items' => ['required', 'array', 'min:1', 'max:2000'],
+            'items.*.employee_id' => ['required', 'integer'],
+            'items.*.overtime_date' => ['required', 'date'],
+            'items.*.day_type' => ['required', 'string', 'in:Lembur Hari Kerja,Lembur Hari Libur'],
+            'items.*.start_time' => ['required', 'date_format:H:i'],
+            'items.*.end_time' => ['required', 'date_format:H:i'],
+            'items.*.task_description' => ['nullable', 'string', 'max:500'],
+        ], [], ['items' => 'daftar lembur', 'items.*.start_time' => 'jam mulai', 'items.*.end_time' => 'jam selesai']);
+        $entries = $validated['items'];
+
+        $employees = HcmEmployee::where('is_active', true)->whereIn('id', array_unique(array_column($entries, 'employee_id')))->get()->keyBy('id');
+        foreach ($entries as $entry) {
+            if (! $employees->has($entry['employee_id'])) {
+                throw ValidationException::withMessages(['items' => 'Ada karyawan yang tidak ditemukan atau sudah tidak aktif.']);
+            }
+        }
+        $this->guardEntries($batch, $entries);
 
         $rates = self::getDynamicRates();
-        $calc = self::calculateAmount((float) $validated['duration_hours'], $validated['day_type'], $rates);
-
-        DB::transaction(function () use ($batch, $validated, $calc) {
-            $employees = HcmEmployee::whereIn('id', $validated['employee_ids'])->get();
-
-            foreach ($employees as $emp) {
+        DB::transaction(function () use ($batch, $entries, $employees, $rates) {
+            // Batch bisa saja dibayar orang lain saat form ini masih terbuka.
+            $batch->setRawAttributes(HcmOvertimeBatch::whereKey($batch->id)->lockForUpdate()->firstOrFail()->getAttributes(), true);
+            if (! $batch->acceptsSubmissions()) {
+                throw ValidationException::withMessages(['items' => 'Batch ini baru saja dibayar, jadi pengajuan lembur tidak bisa ditambah lagi.']);
+            }
+            foreach ($entries as $entry) {
+                $employee = $employees[$entry['employee_id']];
                 HcmOvertime::create([
                     'batch_id' => $batch->id,
-                    'overtime_date' => $validated['overtime_date'],
-                    'employee_id' => $emp->id,
-                    'position' => $emp->division ?? $emp->department,
-                    'day_type' => $validated['day_type'],
-                    'duration_hours' => $validated['duration_hours'],
-                    'hourly_rate' => $calc['hourly_rate'],
-                    'first_half_rate' => $calc['first_half_rate'],
-                    'total_amount' => $calc['total_amount'],
-                    'task_description' => $validated['task_description'] ?? null,
+                    'overtime_date' => $entry['overtime_date'],
+                    'employee_id' => $employee->id,
+                    'position' => $employee->division ?? $employee->department,
+                    'day_type' => $entry['day_type'],
+                    'task_description' => $entry['task_description'] ?? null,
                     'created_by' => Auth::id(),
-                ]);
+                ] + self::plannedAttributes($entry, $rates));
             }
-
-            // Recalculate totals on batch
-            $batch->update([
-                'total_hours' => $batch->overtimes()->sum('duration_hours'),
-                'total_amount' => $batch->overtimes()->sum('total_amount'),
-            ]);
+            $batch->refreshProgress();
         });
 
-        $totalAdded = count($validated['employee_ids']);
-        ActivityLogger::log('create', 'hcm', $batch, "Input lembur massal {$totalAdded} karyawan pada batch {$batch->batch_code}");
+        $summary = count($entries) . ' pengajuan lembur untuk ' . $employees->count() . ' karyawan';
+        ActivityLogger::log('create', 'hcm', $batch, "Input {$summary} pada batch {$batch->batch_code}");
 
-        return redirect()->back()->with('success', "Berhasil menambahkan lembur untuk {$totalAdded} karyawan.");
+        return redirect()->back()->with('success', $batch->status === 'DRAFT'
+            ? "Draft tersimpan: {$summary}."
+            : "Pengajuan tambahan tersimpan: {$summary}. Setujui dulu sebelum realisasinya diisi.");
+    }
+
+    /** Jam pengajuan beserta durasi dan estimasi upahnya. */
+    private static function plannedAttributes(array $entry, array $rates): array
+    {
+        $hours = HcmOvertime::hoursBetween($entry['start_time'], $entry['end_time']);
+
+        return [
+            'planned_start' => $entry['start_time'],
+            'planned_end' => $entry['end_time'],
+            'planned_hours' => round($hours, 2),
+            'duration_hours' => round($hours, 2),
+        ] + self::calculateAmount($hours, $entry['day_type'], $rates);
     }
 
     /**
-     * Tolak entri di luar periode batch, entri yang sama persis, dan total lebih dari 24 jam sehari.
+     * Tolak entri di luar periode batch, kurang dari 30 menit, atau yang jamnya bertabrakan dengan lembur lain
+     * milik karyawan yang sama (data tersimpan maupun sesama baris dalam satu kiriman).
      */
-    private function guardEntry(HcmOvertimeBatch $batch, array $entry, array $employeeIds, ?int $exceptId = null): void
+    private function guardEntries(HcmOvertimeBatch $batch, array $entries, ?int $exceptId = null): void
     {
-        $date = Carbon::parse($entry['overtime_date'])->toDateString();
-        if ($date < $batch->period_start->toDateString() || $date > $batch->period_end->toDateString()) {
+        $dates = array_map(fn ($entry) => Carbon::parse($entry['overtime_date'])->toDateString(), $entries);
+        if (min($dates) < $batch->period_start->toDateString() || max($dates) > $batch->period_end->toDateString()) {
             throw ValidationException::withMessages(['overtime_date' => "Tanggal lembur harus di dalam periode batch: {$batch->period_start->format('d/m/Y')} s.d. {$batch->period_end->format('d/m/Y')}."]);
         }
 
-        $sameDay = HcmOvertime::with('employee:id,name')->whereIn('employee_id', $employeeIds)->where('overtime_date', $date)
-            ->when($exceptId, fn ($q) => $q->where('id', '!=', $exceptId))->get()->groupBy('employee_id');
-        $task = mb_strtolower(trim((string) ($entry['task_description'] ?? '')));
+        $employeeIds = array_unique(array_column($entries, 'employee_id'));
+        $names = HcmEmployee::whereIn('id', $employeeIds)->pluck('name', 'id');
 
-        foreach ($sameDay as $rows) {
-            $name = $rows->first()->employee?->name ?? 'Karyawan';
-            $duplicate = $rows->contains(fn ($o) => (float) $o->duration_hours === (float) $entry['duration_hours']
-                && $o->day_type === $entry['day_type'] && mb_strtolower(trim((string) $o->task_description)) === $task);
-            if ($duplicate) {
-                throw ValidationException::withMessages(['overtime_date' => "{$name} sudah punya entri lembur yang sama pada tanggal ini. Bila memang dua kali lembur, bedakan uraian tugasnya."]);
+        // Sehari sebelum dan sesudahnya ikut dicek karena lembur bisa melewati tengah malam.
+        $slots = [];
+        $around = [Carbon::parse(min($dates))->subDay()->toDateString(), Carbon::parse(max($dates))->addDay()->toDateString()];
+        foreach (HcmOvertime::whereIn('employee_id', $employeeIds)->whereBetween('overtime_date', $around)
+            ->when($exceptId, fn ($q) => $q->where('id', '!=', $exceptId))->get() as $row) {
+            if ($slot = $row->currentSlot()) {
+                $slots[$row->employee_id][] = $slot;
             }
-            if ($rows->sum('duration_hours') + $entry['duration_hours'] > 24) {
-                throw ValidationException::withMessages(['duration_hours' => "Total lembur {$name} pada tanggal ini melebihi 24 jam."]);
+        }
+
+        foreach ($entries as $i => $entry) {
+            $who = ($names[$entry['employee_id']] ?? 'Karyawan') . ' tanggal ' . Carbon::parse($dates[$i])->format('d/m/Y');
+            if (HcmOvertime::hoursBetween($entry['start_time'], $entry['end_time']) < 0.5) {
+                throw ValidationException::withMessages(['end_time' => "Lembur {$who} kurang dari 30 menit."]);
             }
+            $slot = HcmOvertime::slot($dates[$i], $entry['start_time'], $entry['end_time']);
+            foreach ($slots[$entry['employee_id']] ?? [] as $other) {
+                if (self::overlaps($slot, $other)) {
+                    throw ValidationException::withMessages(['start_time' => "Jam lembur {$who} ({$entry['start_time']}-{$entry['end_time']}) bertabrakan dengan lembur {$other[0]->format('d/m/Y H:i')}-{$other[1]->format('H:i')}."]);
+                }
+            }
+            $slots[$entry['employee_id']][] = $slot;
         }
     }
 
+    private static function overlaps(array $a, array $b): bool
+    {
+        return $a[0]->lt($b[1]) && $a[1]->gt($b[0]);
+    }
+
     /**
-     * Perbarui satu item rincian lembur karyawan (Hanya jika DRAFT).
+     * Perbarui satu item rincian lembur karyawan (hanya yang belum disetujui).
      */
     public function updateOvertimeItem(Request $request, HcmOvertimeBatch $batch, HcmOvertime $overtime): RedirectResponse
     {
         Gate::authorize('hcm.manage-overtime');
 
-        if ($batch->status !== 'DRAFT') {
-            return redirect()->back()->with('error', 'Batch ini telah dikunci.');
-        }
         abort_unless($overtime->batch_id === $batch->id, 404);
+        if (! $batch->acceptsSubmissions() || $overtime->approved_at) {
+            return redirect()->back()->with('error', 'Entri ini sudah disetujui atau batch-nya sudah dibayar, jadi pengajuannya tidak bisa diubah atau dihapus.');
+        }
+        if ($overtime->settled_at || $overtime->payroll_id) {
+            return redirect()->back()->with('error', 'Entri ini sudah dibayar atau sudah masuk payroll, jadi tidak bisa diubah atau dihapus.');
+        }
 
         $validated = $request->validate([
             'overtime_date' => ['required', 'date'],
             'day_type' => ['required', 'string', 'in:Lembur Hari Kerja,Lembur Hari Libur'],
-            'duration_hours' => ['required', 'numeric', 'gt:0', 'max:24'],
+            'start_time' => ['required', 'date_format:H:i'],
+            'end_time' => ['required', 'date_format:H:i'],
             'task_description' => ['nullable', 'string', 'max:500'],
-        ]);
-        $this->guardEntry($batch, $validated, [$overtime->employee_id], $overtime->id);
-
-        $rates = self::getDynamicRates();
-        $calc = self::calculateAmount((float) $validated['duration_hours'], $validated['day_type'], $rates);
+        ], [], ['start_time' => 'jam mulai', 'end_time' => 'jam selesai']);
+        $this->guardEntries($batch, [['employee_id' => $overtime->employee_id] + $validated], $overtime->id);
 
         $overtime->update([
             'overtime_date' => $validated['overtime_date'],
             'day_type' => $validated['day_type'],
-            'duration_hours' => $validated['duration_hours'],
-            'hourly_rate' => $calc['hourly_rate'],
-            'first_half_rate' => $calc['first_half_rate'],
-            'total_amount' => $calc['total_amount'],
             'task_description' => $validated['task_description'] ?? null,
-        ]);
+        ] + self::plannedAttributes($validated, self::getDynamicRates()));
 
-        // Recalculate totals on batch
-        $batch->update([
-            'total_hours' => $batch->overtimes()->sum('duration_hours'),
-            'total_amount' => $batch->overtimes()->sum('total_amount'),
-        ]);
+        $batch->refreshProgress();
 
         ActivityLogger::log('update', 'hcm', $batch, "Memperbarui rincian lembur karyawan {$overtime->employee?->name} pada batch {$batch->batch_code}");
 
@@ -461,61 +482,148 @@ class HcmOvertimeController extends Controller
     }
 
     /**
-     * Hapus satu item lembur dari batch (Hanya jika DRAFT).
+     * Hapus satu item lembur dari batch (hanya yang belum disetujui).
      */
     public function destroyOvertimeItem(HcmOvertimeBatch $batch, HcmOvertime $overtime): RedirectResponse
     {
         Gate::authorize('hcm.manage-overtime');
 
-        if ($batch->status !== 'DRAFT') {
-            return redirect()->back()->with('error', 'Batch ini telah dikunci.');
-        }
         abort_unless($overtime->batch_id === $batch->id, 404);
+        if (! $batch->acceptsSubmissions() || $overtime->approved_at) {
+            return redirect()->back()->with('error', 'Entri ini sudah disetujui atau batch-nya sudah dibayar, jadi pengajuannya tidak bisa diubah atau dihapus.');
+        }
+        if ($overtime->settled_at || $overtime->payroll_id) {
+            return redirect()->back()->with('error', 'Entri ini sudah dibayar atau sudah masuk payroll, jadi tidak bisa diubah atau dihapus.');
+        }
 
         $overtime->delete();
 
-        // Recalculate
-        $batch->update([
-            'total_hours' => $batch->overtimes()->sum('duration_hours'),
-            'total_amount' => $batch->overtimes()->sum('total_amount'),
-        ]);
+        $batch->refreshProgress();
 
         return redirect()->back()->with('success', 'Rincian lembur karyawan berhasil dihapus.');
     }
 
     /**
-     * Tahap 1: Persetujuan HCM (Gatekeeper Data Jam Lembur).
+     * Tahap 2: Approval pengajuan. Jam pengajuan terkunci, lalu menunggu konfirmasi realisasi.
+     * Dipakai juga untuk menyetujui pengajuan tambahan pada batch yang sudah disetujui; entri lama tidak tersentuh.
      */
     public function signHcm(HcmOvertimeBatch $batch): RedirectResponse
     {
         Gate::authorize('hcm.sign-overtime');
 
-        if ($batch->status !== 'DRAFT') {
-            return redirect()->back()->with('error', 'Batch ini sudah disetujui sebelumnya.');
+        $pending = $batch->overtimes()->whereNull('approved_at')->count();
+        if (! $batch->acceptsSubmissions() || $pending === 0) {
+            return redirect()->back()->with('error', 'Tidak ada pengajuan lembur yang menunggu persetujuan di batch ini.');
         }
 
-        if ($batch->overtimes()->count() === 0) {
-            return redirect()->back()->with('error', 'Batch tidak boleh kosong saat disetujui.');
+        DB::transaction(function () use ($batch) {
+            HcmOvertime::where('batch_id', $batch->id)->whereNull('approved_at')->update(['approved_at' => now(), 'approved_by' => Auth::id()]);
+            if ($batch->status === 'DRAFT') {
+                $batch->update(['status' => 'APPROVED_BY_HCM', 'hcm_signed_by' => Auth::id(), 'hcm_signed_at' => now()]);
+            }
+        });
+
+        ActivityLogger::log('sign-off', 'hcm', $batch, "Menyetujui {$pending} pengajuan lembur {$batch->batch_code}");
+
+        return redirect()->back()->with('success', 'Pengajuan lembur disetujui. Setelah lembur dilaksanakan, konfirmasi durasi aktualnya.');
+    }
+
+    /**
+     * Tahap 3: Konfirmasi realisasi dengan jam mulai-selesai aktual; durasinya dihitung sistem.
+     * Boleh lebih lama, lebih singkat, atau ditandai tidak jadi lembur (0 jam),
+     * boleh dicicil per karyawan, dan masih bisa dikoreksi selama belum dibayar / belum masuk payroll.
+     */
+    public function confirmRealization(Request $request, HcmOvertimeBatch $batch): RedirectResponse
+    {
+        Gate::authorize('hcm.manage-overtime');
+
+        if (! in_array($batch->status, ['APPROVED_BY_HCM', 'CONFIRMED'], true)) {
+            return redirect()->back()->with('error', $batch->status === 'DRAFT'
+                ? 'Pengajuan harus disetujui dulu sebelum realisasinya dikonfirmasi.'
+                : 'Batch ini sudah dibayar, jadi realisasinya tidak bisa diubah.');
         }
 
-        $batch->update([
-            'status' => 'APPROVED_BY_HCM',
-            'hcm_signed_by' => Auth::id(),
-            'hcm_signed_at' => now(),
-        ]);
+        $validated = $request->validate([
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.id' => ['required', 'integer', 'distinct'],
+            'items.*.cancelled' => ['nullable', 'boolean'],
+            'items.*.actual_start' => ['nullable', 'required_unless:items.*.cancelled,true,1', 'date_format:H:i'],
+            'items.*.actual_end' => ['nullable', 'required_unless:items.*.cancelled,true,1', 'date_format:H:i'],
+            'items.*.realization_note' => ['nullable', 'string', 'max:255'],
+        ], [], ['items' => 'daftar realisasi', 'items.*.actual_start' => 'jam mulai aktual', 'items.*.actual_end' => 'jam selesai aktual']);
+        $input = collect($validated['items'])->keyBy('id');
 
-        ActivityLogger::log('sign-off', 'hcm', $batch, "Verifikasi sign-off HCM batch lembur {$batch->batch_code}");
+        $completed = DB::transaction(function () use ($batch, $input) {
+            $rows = $batch->overtimes()->with('employee:id,name')->whereIn('id', $input->keys())->lockForUpdate()->get();
+            if ($rows->count() !== $input->count()) {
+                throw ValidationException::withMessages(['items' => 'Ada entri yang tidak termasuk batch ini. Muat ulang halaman.']);
+            }
 
-        IdealNotificationService::dispatch('hcm_overtime_ready_to_pay', [
-            'title' => 'Rekap Lembur Siap Dicairkan',
-            'body' => "Rekap Lembur {$batch->batch_code} periode " . Carbon::parse($batch->period_start)->isoFormat('D MMM') . ' s/d ' . Carbon::parse($batch->period_end)->isoFormat('D MMM Y') . ' telah disetujui HCM & siap dicairkan.',
-            'action_url' => route('hcm.overtime.index'),
-            'batch_code' => $batch->batch_code,
-            'emoji' => '💸',
-            'sound' => 'cash-register',
-        ]);
+            foreach ($rows as $row) {
+                $who = ($row->employee?->name ?? 'Karyawan') . ' tanggal ' . $row->overtime_date->format('d/m/Y');
+                if ($row->payroll_id || $row->settled_at) {
+                    throw ValidationException::withMessages(['items' => "Lembur {$who} sudah masuk payroll atau sudah dibayar."]);
+                }
+                if (! $row->approved_at) {
+                    throw ValidationException::withMessages(['items' => "Pengajuan lembur {$who} belum disetujui."]);
+                }
+                if ($row->overtime_date->isFuture()) {
+                    throw ValidationException::withMessages(['items' => "Lembur {$who} belum dilaksanakan."]);
+                }
+                $cancelled = (bool) ($input[$row->id]['cancelled'] ?? false);
+                $start = $cancelled ? null : $input[$row->id]['actual_start'];
+                $end = $cancelled ? null : $input[$row->id]['actual_end'];
+                $hours = $cancelled ? 0.0 : HcmOvertime::hoursBetween($start, $end);
+                if (! $cancelled && $hours <= 0) {
+                    throw ValidationException::withMessages(['items' => "Jam mulai dan selesai {$who} sama. Bila tidak jadi lembur, centang Tidak jadi."]);
+                }
+                $row->update([
+                    'actual_start' => $start,
+                    'actual_end' => $end,
+                    'duration_hours' => round($hours, 2),
+                    'total_amount' => HcmOvertime::amountFor($hours, (float) $row->hourly_rate, (float) $row->first_half_rate),
+                    'realization_note' => $input[$row->id]['realization_note'] ?? null,
+                    'confirmed_at' => now(),
+                    'confirmed_by' => Auth::id(),
+                ]);
+            }
 
-        return redirect()->back()->with('success', 'Batch lembur berhasil ditandatangani oleh HCM dan siap dibayarkan.');
+            // Realisasi tidak boleh bertabrakan dengan realisasi lain milik karyawan yang sama.
+            foreach ($rows as $row) {
+                if (! $slot = $row->currentSlot()) {
+                    continue;
+                }
+                $others = HcmOvertime::confirmed()->where('employee_id', $row->employee_id)->where('id', '!=', $row->id)
+                    ->whereBetween('overtime_date', [$row->overtime_date->copy()->subDay()->toDateString(), $row->overtime_date->copy()->addDay()->toDateString()])->get();
+                foreach ($others as $other) {
+                    if (($taken = $other->currentSlot()) && self::overlaps($slot, $taken)) {
+                        throw ValidationException::withMessages(['items' => "Jam realisasi {$row->employee?->name} tanggal {$row->overtime_date->format('d/m/Y')} bertabrakan dengan lembur {$taken[0]->format('d/m/Y H:i')}-{$taken[1]->format('H:i')}."]);
+                    }
+                }
+            }
+
+            $before = $batch->status;
+            $batch->refreshProgress();
+
+            return $before !== 'CONFIRMED' && $batch->status === 'CONFIRMED';
+        });
+
+        ActivityLogger::log('update', 'hcm', $batch, "Konfirmasi realisasi {$input->count()} entri lembur pada batch {$batch->batch_code}");
+
+        if ($completed) {
+            IdealNotificationService::dispatch('hcm_overtime_ready_to_pay', [
+                'title' => 'Rekap Lembur Siap Dicairkan',
+                'body' => "Rekap Lembur {$batch->batch_code} periode " . $batch->period_start->isoFormat('D MMM') . ' s/d ' . $batch->period_end->isoFormat('D MMM Y') . ' sudah dikonfirmasi realisasinya & siap dicairkan.',
+                'action_url' => route('hcm.overtime.index'),
+                'batch_code' => $batch->batch_code,
+                'emoji' => '💸',
+                'sound' => 'cash-register',
+            ]);
+        }
+
+        return redirect()->back()->with('success', $batch->status === 'CONFIRMED'
+            ? 'Realisasi lembur tersimpan. Semua sudah dikonfirmasi dan siap dibayar.'
+            : "{$input->count()} realisasi lembur dikonfirmasi. Masih ada yang menunggu konfirmasi.");
     }
 
     /**
@@ -526,8 +634,8 @@ class HcmOvertimeController extends Controller
     {
         Gate::authorize('hcm.sign-overtime');
 
-        if (!in_array($batch->status, ['APPROVED_BY_HCM', 'PENDING_FINANCE_SIGN'], true)) {
-            return redirect()->back()->with('error', 'Batch harus disetujui oleh HCM terlebih dahulu sebelum dibayarkan.');
+        if ($batch->status !== 'CONFIRMED') {
+            return redirect()->back()->with('error', 'Realisasi lembur harus dikonfirmasi semua terlebih dahulu sebelum dibayarkan.');
         }
 
         $validated = $request->validate([

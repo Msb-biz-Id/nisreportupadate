@@ -16,20 +16,22 @@ class HcmOvertimeReminder extends Command
     {
         $draftCount = HcmOvertimeBatch::where('status', 'DRAFT')->count();
 
-        if ($draftCount <= 0) {
-            $this->info('Tidak ada batch lembur draft.');
+        $approvedCount = HcmOvertimeBatch::where('status', 'APPROVED_BY_HCM')->count();
+
+        if ($draftCount + $approvedCount <= 0) {
+            $this->info('Tidak ada batch lembur yang menunggu persetujuan atau konfirmasi.');
             return self::SUCCESS;
         }
 
         IdealNotificationService::dispatch('hcm_overtime_validation_reminder', [
             'title' => 'Pengingat Validasi Lembur Mingguan',
-            'body' => "Ada {$draftCount} batch lembur menunggu validasi. Mohon validasi total jam lembur minggu ini sebelum dibayarkan.",
+            'body' => "{$draftCount} batch lembur menunggu persetujuan dan {$approvedCount} menunggu konfirmasi realisasi. Mohon selesaikan sebelum dibayarkan.",
             'action_url' => route('hcm.overtime.index'),
             'action_label' => 'Buka Lembur',
             'emoji' => '⏰',
         ]);
 
-        $this->info("Pengingat lembur terkirim: {$draftCount} batch draft.");
+        $this->info("Pengingat lembur terkirim: {$draftCount} draft, {$approvedCount} menunggu konfirmasi.");
 
         return self::SUCCESS;
     }

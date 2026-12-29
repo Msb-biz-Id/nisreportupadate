@@ -275,6 +275,41 @@ function buildMenu(user, reportsList = []) {
             active: route().current('hcm.dashboard.*'),
         });
 
+        // Presensi Harian (Matriks Absensi)
+        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-attendance') || hasPermission(user, 'hcm.view-attendance')) {
+            hcmItems.push({
+                name: 'Presensi Harian',
+                href: route('hcm.attendance.index'),
+                icon: CalendarCheck,
+                active: route().current('hcm.attendance.*'),
+            });
+            hcmItems.push({
+                name: 'Cuti & Perizinan',
+                href: route('hcm.leaves.index'),
+                icon: CalendarDays,
+                active: route().current('hcm.leaves.*'),
+            });
+        }
+
+        // Uang Makan
+        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-meal-allowance') || hasPermission(user, 'hcm.view-meal-allowance')) {
+            hcmItems.push({
+                name: 'Uang Makan',
+                href: route('hcm.meal-allowance.index'),
+                icon: UtensilsCrossed,
+                active: route().current('hcm.meal-allowance.*'),
+            });
+        }
+
+        if (hasPermission(user, 'hcm.manage-overtime') || hasPermission(user, 'hcm.view-overtime')) {
+            hcmItems.push({
+                name: 'Lembur Mingguan',
+                href: route('hcm.overtime.index'),
+                icon: Clock,
+                active: route().current('hcm.overtime.*'),
+            });
+        }
+
         // Karyawan & Magang
         if (user?.is_superadmin || hasPermission(user, 'hcm.manage-employees')) {
             hcmItems.push({
@@ -317,39 +352,44 @@ function buildMenu(user, reportsList = []) {
             });
         }
 
-        // Presensi Harian (Matriks Absensi)
-        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-attendance') || hasPermission(user, 'hcm.view-attendance')) {
+        // Modul Dokumen & Persuratan Terpadu (Dropdown)
+        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-documents') || hasPermission(user, 'hcm.manage-agenda') || hasPermission(user, 'hcm.manage-employees')) {
+            const canDocuments = user?.is_superadmin || hasPermission(user, 'hcm.manage-documents');
+            const canAgenda = user?.is_superadmin || hasPermission(user, 'hcm.manage-agenda');
             hcmItems.push({
-                name: 'Presensi Harian',
-                href: route('hcm.attendance.index'),
-                icon: CalendarCheck,
-                active: route().current('hcm.attendance.*'),
-            });
-            hcmItems.push({
-                name: 'Cuti & Perizinan',
-                href: route('hcm.leaves.index'),
-                icon: CalendarDays,
-                active: route().current('hcm.leaves.*'),
-            });
-        }
-        if (hasPermission(user, 'hcm.manage-overtime') || hasPermission(user, 'hcm.view-overtime')) {
-            hcmItems.push({
-                name: 'Lembur Mingguan',
-                href: route('hcm.overtime.index'),
-                icon: Clock,
-                active: route().current('hcm.overtime.*'),
+                name: 'Dokumen & Persuratan',
+                icon: FolderCheck,
+                defaultOpen: ['hcm.documents.*', 'hcm.letters.*', 'hcm.issued-letters.*', 'hcm.external-letters.*'].some((name) => route().current(name)),
+                active: ['hcm.documents.*', 'hcm.letters.*', 'hcm.issued-letters.*', 'hcm.external-letters.*'].some((name) => route().current(name)),
+                children: [
+                    ...(canDocuments || hasPermission(user, 'hcm.manage-employees') ? [{
+                        name: 'Surat Karyawan',
+                        href: route('hcm.issued-letters.index'),
+                        icon: FileText,
+                        active: route().current('hcm.issued-letters.*'),
+                    }] : []),
+                    ...(canDocuments ? [{
+                        name: 'Dokumen Internal & SOP',
+                        href: route('hcm.documents.index'),
+                        icon: FileText,
+                        active: route().current('hcm.documents.*'),
+                    }] : []),
+                    ...(canAgenda ? [{
+                        name: 'Buku Agenda Surat',
+                        href: route('hcm.letters.index'),
+                        icon: Mail,
+                        active: route().current('hcm.letters.*'),
+                    }] : []),
+                    ...(canDocuments ? [{
+                        name: 'Surat Eksternal',
+                        href: route('hcm.external-letters.index'),
+                        icon: Mail,
+                        active: route().current('hcm.external-letters.*'),
+                    }] : []),
+                ],
             });
         }
 
-        // Uang Makan Bulanan & Reward
-        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-meal-allowance') || hasPermission(user, 'hcm.view-meal-allowance')) {
-            hcmItems.push({
-                name: 'Uang Makan',
-                href: route('hcm.meal-allowance.index'),
-                icon: UtensilsCrossed,
-                active: route().current('hcm.meal-allowance.*'),
-            });
-        }
         if (user?.is_superadmin || hasPermission(user, 'hcm.manage-rewards') || hasPermission(user, 'hcm.view-rewards')) {
             hcmItems.push({
                 name: 'Reward & Apresiasi',
@@ -395,44 +435,6 @@ function buildMenu(user, reportsList = []) {
                         icon: BarChart3,
                         active: route().current('hcm.recruitment.reports.*'),
                     },
-                ],
-            });
-        }
-
-        // Modul Dokumen & Persuratan Terpadu (Dropdown)
-        if (user?.is_superadmin || hasPermission(user, 'hcm.manage-documents') || hasPermission(user, 'hcm.manage-agenda') || hasPermission(user, 'hcm.manage-employees')) {
-            const canDocuments = user?.is_superadmin || hasPermission(user, 'hcm.manage-documents');
-            const canAgenda = user?.is_superadmin || hasPermission(user, 'hcm.manage-agenda');
-            hcmItems.push({
-                name: 'Dokumen & Persuratan',
-                icon: FolderCheck,
-                defaultOpen: ['hcm.documents.*', 'hcm.letters.*', 'hcm.issued-letters.*', 'hcm.external-letters.*'].some((name) => route().current(name)),
-                active: ['hcm.documents.*', 'hcm.letters.*', 'hcm.issued-letters.*', 'hcm.external-letters.*'].some((name) => route().current(name)),
-                children: [
-                    ...(canDocuments || hasPermission(user, 'hcm.manage-employees') ? [{
-                        name: 'Surat Karyawan',
-                        href: route('hcm.issued-letters.index'),
-                        icon: FileText,
-                        active: route().current('hcm.issued-letters.*'),
-                    }] : []),
-                    ...(canDocuments ? [{
-                        name: 'Dokumen Internal & SOP',
-                        href: route('hcm.documents.index'),
-                        icon: FileText,
-                        active: route().current('hcm.documents.*'),
-                    }] : []),
-                    ...(canAgenda ? [{
-                        name: 'Buku Agenda Surat',
-                        href: route('hcm.letters.index'),
-                        icon: Mail,
-                        active: route().current('hcm.letters.*'),
-                    }] : []),
-                    ...(canDocuments ? [{
-                        name: 'Surat Eksternal',
-                        href: route('hcm.external-letters.index'),
-                        icon: Mail,
-                        active: route().current('hcm.external-letters.*'),
-                    }] : []),
                 ],
             });
         }

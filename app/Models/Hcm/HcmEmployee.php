@@ -5,6 +5,8 @@ namespace App\Models\Hcm;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use App\Models\Concerns\HasStructuredAddress;
+use App\Support\HcmPhoto;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -51,7 +53,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  */
 class HcmEmployee extends Model
 {
-    use HasFactory;
+    use HasFactory, HasStructuredAddress;
 
     protected $table = 'hcm_employees';
 
@@ -89,6 +91,7 @@ class HcmEmployee extends Model
         'desa_code',
         'desa_nama',
         'kodepos',
+        'social_media',
         'bank_account_no',
         'bank_name',
         'email',
@@ -107,6 +110,7 @@ class HcmEmployee extends Model
         'join_date' => 'date:Y-m-d',
         'original_join_date' => 'date:Y-m-d',
         'is_active' => 'boolean',
+        'social_media' => 'array',
     ];
 
     // photo_path & photo_base64 sengaja tidak di-append: isi foto & path server tidak boleh ikut ke JSON.
@@ -313,49 +317,13 @@ class HcmEmployee extends Model
             return null;
         }
 
+        // Foto lama bisa berasio lain; DomPDF akan menggepengkannya bila tidak dipotong dulu
+        if ($portrait = HcmPhoto::toPortrait($path)) {
+            return 'data:image/jpeg;base64,' . base64_encode($portrait);
+        }
+
         $mime = mime_content_type($path) ?: 'image/jpeg';
         return 'data:' . $mime . ';base64,' . base64_encode(file_get_contents($path));
-    }
-
-    /**
-     * Rincian alamat domisili per kolom (urutan sama dengan form), untuk halaman profil & Buku Profil.
-     *
-     * @return list<array{0: string, 1: ?string}>
-     */
-    public function getAddressDetailsAttribute(): array
-    {
-        return [
-            ['Provinsi', self::regionName($this->provinsi_nama)],
-            ['Kabupaten / Kota', self::regionName($this->kabupaten_nama)],
-            ['Kecamatan', self::regionName($this->kecamatan_nama)],
-            ['Desa / Kelurahan', self::regionName($this->desa_nama)],
-            ['RT', $this->rt],
-            ['RW', $this->rw],
-            ['Jalan / Dusun', $this->address],
-            ['Kode Pos', $this->kodepos],
-        ];
-    }
-
-    /**
-     * Alamat domisili lengkap dalam satu baris sampai provinsi & kode pos.
-     */
-    public function getFullAddressAttribute(): string
-    {
-        return implode(', ', array_filter([
-            $this->address,
-            $this->rt || $this->rw ? 'RT ' . ($this->rt ?: '-') . '/RW ' . ($this->rw ?: '-') : null,
-            self::regionName($this->desa_nama),
-            self::regionName($this->kecamatan_nama),
-            self::regionName($this->kabupaten_nama),
-            self::regionName($this->provinsi_nama),
-            $this->kodepos,
-        ]));
-    }
-
-    /** Nama wilayah tersimpan huruf besar semua; singkatan DKI & DI dipertahankan. */
-    private static function regionName(?string $name): ?string
-    {
-        return $name ? preg_replace_callback('/^(Dki|Di)\b/u', fn ($m) => strtoupper($m[1]), mb_convert_case($name, MB_CASE_TITLE)) : null;
     }
 
     /**

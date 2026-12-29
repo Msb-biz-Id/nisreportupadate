@@ -138,9 +138,9 @@ class HcmDashboardController extends Controller
             // 4. Modul Cuti & Perizinan
             'leaves' => [
                 'total_year' => HcmLeaveRequest::whereDate('created_at', '>=', $startOfYear)->count(),
-                'pending' => HcmLeaveRequest::whereIn('status', ['PENDING', 'PENDING_REVIEW'])->count(),
-                'approved_month' => HcmLeaveRequest::where('status', 'APPROVED')->whereBetween('start_date', [$startOfMonth, $endOfMonth])->count(),
-                'active_today' => HcmLeaveRequest::where('status', 'APPROVED')
+                'pending' => HcmLeaveRequest::pending()->count(),
+                'approved_month' => HcmLeaveRequest::approved()->whereBetween('start_date', [$startOfMonth, $endOfMonth])->count(),
+                'active_today' => HcmLeaveRequest::approved()
                     ->whereDate('start_date', '<=', $todayStr)
                     ->whereDate('end_date', '>=', $todayStr)
                     ->count(),
@@ -149,9 +149,9 @@ class HcmDashboardController extends Controller
             // 5. Modul Lembur Mingguan
             'overtime' => [
                 'total_batches' => HcmOvertimeBatch::count(),
-                'pending_batches' => HcmOvertimeBatch::whereIn('status', ['DRAFT', 'APPROVED_BY_HCM'])->count(),
-                'month_hours' => (float) HcmOvertime::whereBetween('overtime_date', [$startOfMonth, $endOfMonth])->sum('duration_hours'),
-                'month_cost' => (float) HcmOvertime::whereBetween('overtime_date', [$startOfMonth, $endOfMonth])->sum('total_amount'),
+                'pending_batches' => HcmOvertimeBatch::where('status', '!=', 'PAID_COMPLETED')->count(),
+                'month_hours' => (float) HcmOvertime::confirmed()->whereBetween('overtime_date', [$startOfMonth, $endOfMonth])->sum('duration_hours'),
+                'month_cost' => (float) HcmOvertime::confirmed()->whereBetween('overtime_date', [$startOfMonth, $endOfMonth])->sum('total_amount'),
             ],
 
             // 6. Modul Uang Makan Bulanan
@@ -238,7 +238,7 @@ class HcmDashboardController extends Controller
      */
     private function getActiveLeavesToday(string $todayStr): Collection
     {
-        return HcmLeaveRequest::where('status', 'APPROVED')
+        return HcmLeaveRequest::approved()
             ->whereDate('start_date', '<=', $todayStr)
             ->whereDate('end_date', '>=', $todayStr)
             ->with('employee:id,employee_code,name,department,division')
@@ -266,7 +266,7 @@ class HcmDashboardController extends Controller
     private function getUnexcusedAbsenceAlerts(Collection $activeEmployees, string $todayStr): Collection
     {
         $todayAttendances = HcmAttendance::whereDate('attendance_date', $todayStr)->get()->keyBy('employee_id');
-        $activeLeavesEmpIds = HcmLeaveRequest::where('status', 'APPROVED')
+        $activeLeavesEmpIds = HcmLeaveRequest::approved()
             ->whereDate('start_date', '<=', $todayStr)
             ->whereDate('end_date', '>=', $todayStr)
             ->pluck('employee_id')
@@ -290,7 +290,7 @@ class HcmDashboardController extends Controller
                     // Tanpa catatan berarti hadir; yang perlu dipastikan hanya yang izinnya ditolak.
                     return in_array($emp->id, $rejectedLeaveEmpIds);
                 }
-                return $att->attendance_category === 'Alpha/Mangkir';
+                return HcmAttendanceYearService::label($att->attendance_category) === 'Alpha';
             })->map(function ($emp) use ($todayAttendances, $rejectedLeaveEmpIds) {
                 $att = $todayAttendances->get($emp->id);
                 $rejected = in_array($emp->id, $rejectedLeaveEmpIds);
@@ -314,7 +314,7 @@ class HcmDashboardController extends Controller
     {
         $isFriday = $today->isFriday();
         $isSaturday = $today->isSaturday();
-        $draftOvertimeBatches = HcmOvertimeBatch::where('status', 'DRAFT')
+        $draftOvertimeBatches = HcmOvertimeBatch::whereIn('status', ['DRAFT', 'APPROVED_BY_HCM'])
             ->withCount('overtimes')
             ->orderBy('created_at', 'desc')
             ->get();
@@ -331,6 +331,7 @@ class HcmDashboardController extends Controller
                 'total_hours' => $draftOvertimeBatches->first()->total_hours,
                 'total_amount' => $draftOvertimeBatches->first()->total_amount,
                 'items_count' => $draftOvertimeBatches->first()->overtimes_count,
+                'status_label' => HcmOvertimeBatch::STATUS_LABELS[$draftOvertimeBatches->first()->status],
             ] : null,
         ];
     }
@@ -373,7 +374,7 @@ class HcmDashboardController extends Controller
      */
     private function getPendingLeaves(): Collection
     {
-        return HcmLeaveRequest::whereIn('status', ['PENDING', 'PENDING_REVIEW'])
+        return HcmLeaveRequest::pending()
             ->with('employee:id,employee_code,name,department,division')
             ->orderBy('created_at', 'desc')
             ->limit(5)

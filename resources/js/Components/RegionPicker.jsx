@@ -3,7 +3,9 @@ import axios from 'axios';
 import { Label } from '@/Components/ui/label';
 import { SearchableSelect } from '@/Components/ui/searchable-select';
 
-export default function RegionPicker({ value, onChange }) {
+export const REGION_KEYS = ['provinsi', 'kabupaten', 'kecamatan', 'desa'].flatMap((level) => [`${level}_code`, `${level}_nama`]);
+
+export default function RegionPicker({ value, onChange, failedMessage }) {
     const [provinces, setProvinces] = useState([]);
     const [cities, setCities] = useState([]);
     const [districts, setDistricts] = useState([]);
@@ -102,7 +104,7 @@ export default function RegionPicker({ value, onChange }) {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {failed && (
                 <p className="text-xs text-amber-700 sm:col-span-2">
-                    Daftar wilayah belum tersedia. Jalankan <code>php artisan laravolt:indonesia:seed</code> sekali di server, lalu muat ulang halaman.
+                    {failedMessage || <>Daftar wilayah belum tersedia. Jalankan <code>php artisan laravolt:indonesia:seed</code> sekali di server, lalu muat ulang halaman.</>}
                 </p>
             )}
             <div>

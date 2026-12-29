@@ -1,5 +1,5 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
     Users,
     UserPlus,
@@ -7,19 +7,11 @@ import {
     Pencil,
     Trash2,
     GraduationCap,
-    Briefcase,
-    Building2,
-    CheckCircle2,
-    UserCheck,
-    User,
-    Clock,
-    FileText,
     RotateCcw,
     FileSpreadsheet,
 } from 'lucide-react';
 import AppLayout from '@/Layouts/AppLayout';
 import { toDateInput } from '@/lib/utils';
-import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
@@ -36,10 +28,12 @@ import {
 import { SearchableSelect } from '@/Components/ui/searchable-select';
 import FormErrorSummary from '@/Components/FormErrorSummary';
 import AddressFields from '@/Components/Hcm/AddressFields';
+import SocialMediaFields from '@/Components/Hcm/SocialMediaFields';
+import { socialFormData } from '@/lib/socialMedia';
 import OffboardEmployeeDialog from '@/Components/Hcm/OffboardEmployeeDialog';
 import ImportEmployeesDialog from '@/Components/Hcm/ImportEmployeesDialog';
 import { DataTable, DataTableColumnHeader } from '@/Components/DataTable';
-import { compressImageForUpload } from '@/lib/imageCompression';
+import { EmployeeAvatar, EmployeePhotoInput } from '@/Components/Hcm/EmployeePhoto';
 import { useCan } from '@/lib/permissions';
 
 export default function EmployeeIndex({ employees, filters, metrics, dropdowns, schools = [] }) {
@@ -51,6 +45,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
     const [selectedJobLevel, setSelectedJobLevel] = useState(filters.job_level || 'all');
     const [selectedStatus, setSelectedStatus] = useState(filters.status || 'all');
     const [selectedSchool, setSelectedSchool] = useState(filters.school || 'all');
+    const [selectedEmployment, setSelectedEmployment] = useState(filters.employment_status || 'all');
 
     // State Modals
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -60,7 +55,6 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
     const canManageSalary = useCan('hcm.manage-compensation');
     const [targetEmployee, setTargetEmployee] = useState(null);
     const [offboardTarget, setOffboardTarget] = useState(null);
-    const [isCompressingPhoto, setIsCompressingPhoto] = useState(false);
 
     const toOptions = (arr) => (arr || []).map((v) => (typeof v === 'string' ? { value: v, label: v } : v));
     const weeklyOffOptions = [
@@ -122,6 +116,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
         desa_code: '',
         desa_nama: '',
         kodepos: '',
+        social_media: socialFormData(),
         bank_account_no: '',
         bank_name: 'Bank BRI',
         email: '',
@@ -184,6 +179,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
         desa_code: '',
         desa_nama: '',
         kodepos: '',
+        social_media: socialFormData(),
         bank_account_no: '',
         bank_name: 'Bank BRI',
         email: '',
@@ -217,7 +213,8 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
         cat = activeCategory,
         sch = selectedSchool,
         page = undefined,
-        per_page = undefined
+        per_page = undefined,
+        employment = selectedEmployment
     ) => {
         router.get(
             route('hcm.employees.index'),
@@ -230,6 +227,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                 status: stat,
                 search: search,
                 school: sch,
+                employment_status: employment,
                 page: page,
                 per_page: per_page,
             },
@@ -238,6 +236,11 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                 replace: true,
             }
         );
+    };
+
+    const handleEmploymentChange = (employment) => {
+        setSelectedEmployment(employment);
+        applyFilters(selectedDepartment, selectedDivision, selectedTenureBucket, selectedJobLevel, selectedStatus, searchTerm, activeCategory, selectedSchool, 1, undefined, employment);
     };
 
     const handleCategoryChange = (cat) => {
@@ -302,6 +305,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
             desa_code: emp.desa_code || '',
             desa_nama: emp.desa_nama || '',
             kodepos: emp.kodepos || '',
+            social_media: socialFormData(emp.social_media),
             bank_account_no: emp.bank_account_no || '',
             bank_name: emp.bank_name || 'Bank BRI',
             email: emp.email || '',
@@ -369,19 +373,6 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
     const rowActions = useRef({});
     rowActions.current = { edit: openEditModal, toggle: handleToggleStatus };
 
-    // Satu pratinjau per foto terpilih, dilepas saat foto diganti atau halaman ditutup.
-    const [photoPreview, setPhotoPreview] = useState(null);
-    const chosenPhoto = editForm.data.photo;
-    useEffect(() => {
-        if (!chosenPhoto) return undefined;
-        const url = URL.createObjectURL(chosenPhoto);
-        setPhotoPreview(url);
-        return () => {
-            URL.revokeObjectURL(url);
-            setPhotoPreview(null);
-        };
-    }, [chosenPhoto]);
-
     const getJobLevelBadge = (level) => {
         switch (level) {
             case 'Managerial':
@@ -409,19 +400,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                 const emp = row.original;
                 return (
                     <div className="flex items-center gap-2.5">
-                        {emp.photo_url ? (
-                            <img
-                                src={emp.photo_url}
-                                loading="lazy"
-                                decoding="async"
-                                alt={emp.name}
-                                className="h-9 w-9 shrink-0 rounded-full object-cover border border-zinc-200 dark:border-zinc-700 shadow-xs"
-                            />
-                        ) : (
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-indigo-500 to-violet-500 text-white font-bold text-xs shadow-xs">
-                                {emp.name.charAt(0).toUpperCase()}
-                            </div>
-                        )}
+                        <EmployeeAvatar src={emp.photo_url} name={emp.name} />
                         <div>
                             <div className="font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
                                 <span>{emp.name}</span>
@@ -637,19 +616,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                 const emp = row.original;
                 return (
                     <div className="flex items-center gap-2">
-                        {emp.photo_url ? (
-                            <img
-                                src={emp.photo_url}
-                                loading="lazy"
-                                decoding="async"
-                                alt={emp.name}
-                                className="h-8 w-8 shrink-0 rounded-full object-cover border border-zinc-200 dark:border-zinc-700 shadow-xs"
-                            />
-                        ) : (
-                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-tr from-teal-500 to-emerald-500 text-white font-bold text-xs shadow-xs">
-                                {emp.name.charAt(0).toUpperCase()}
-                            </div>
-                        )}
+                        <EmployeeAvatar src={emp.photo_url} name={emp.name} />
                         <div className="min-w-0">
                             <div className="font-semibold text-zinc-900 dark:text-zinc-100">{emp.name}</div>
                             <div className="text-[10px] font-mono text-zinc-400">{emp.employee_code}</div>
@@ -972,7 +939,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                                 applyFilters(selectedDepartment, selectedDivision, selectedTenureBucket, selectedJobLevel, finalVal, searchTerm, activeCategory, selectedSchool, 1);
                             }}
                             options={[
-                                { value: 'all', label: 'Semua Status' },
+                                { value: 'all', label: 'Aktif & Non-Aktif' },
                                 { value: 'active', label: 'Aktif Saja' },
                                 { value: 'inactive', label: 'Non-Aktif' },
                             ]}
@@ -989,6 +956,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                         selectedJobLevel !== 'all' ||
                         selectedStatus !== 'all' ||
                         selectedSchool !== 'all' ||
+                        selectedEmployment !== 'all' ||
                         Boolean(searchTerm)) && (
                         <Button
                             type="button"
@@ -1001,8 +969,9 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                                 setSelectedJobLevel('all');
                                 setSelectedStatus('all');
                                 setSelectedSchool('all');
+                                setSelectedEmployment('all');
                                 setSearchTerm('');
-                                applyFilters('all', 'all', 'all', 'all', 'all', '', activeCategory, 'all', 1);
+                                applyFilters('all', 'all', 'all', 'all', 'all', '', activeCategory, 'all', 1, undefined, 'all');
                             }}
                             className="h-8 px-2 text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 gap-1"
                             title="Reset Semua Filter"
@@ -1015,7 +984,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
             }
         />
     ), [employees, dropdowns, schools, activeCategory, searchTerm, selectedDepartment, selectedDivision, availableDivisions,
-        selectedTenureBucket, selectedJobLevel, selectedStatus, selectedSchool, regularColumns, internColumns]);
+        selectedTenureBucket, selectedJobLevel, selectedStatus, selectedSchool, selectedEmployment, regularColumns, internColumns]);
 
     return (
         <AppLayout
@@ -1085,13 +1054,13 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                         }`}
                     >
                         <Users className="h-4 w-4 shrink-0" />
-                        <span>Data Karyawan Managerial / Kontrak / Borongan</span>
+                        <span>Data Karyawan</span>
                         <span className={`text-[11px] px-2 py-0.5 rounded-full ${
                             activeCategory === 'regular'
                                 ? 'bg-indigo-700/80 text-white'
                                 : 'bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-300'
                         }`}>
-                            {metrics?.total_active_regular ?? 0}
+                            {metrics.regular_total}
                         </span>
                     </button>
 
@@ -1111,167 +1080,49 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                                 ? 'bg-indigo-700/80 text-white'
                                 : 'bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-300'
                         }`}>
-                            {metrics?.total_interns_active ?? 0}
+                            {metrics.interns_total}
                         </span>
                     </button>
                 </div>
 
-                {/* 1. Baris Kartu Metrik Statistik Sesuai Tab Aktif */}
+                {/* Status Ketenagakerjaan dari master data: jumlah sekaligus filter */}
                 {activeCategory === 'regular' ? (
-                    <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                        <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-xs">
-                            <CardHeader className="flex flex-row items-center justify-between pb-1.5 p-3 space-y-0">
-                                <CardTitle className="text-xs font-medium uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                                    Karyawan Aktif
-                                </CardTitle>
-                                <div className="rounded-md bg-emerald-50 dark:bg-emerald-950/50 p-1.5 text-emerald-600 dark:text-emerald-400">
-                                    <UserCheck className="h-4 w-4" />
-                                </div>
-                            </CardHeader>
-                            <CardContent className="p-3 pt-0">
-                                <div className="text-xl font-bold text-zinc-900 dark:text-zinc-100">
-                                    {metrics?.total_active_regular ?? 0}
-                                </div>
-                                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                                    Status aktif di seluruh divisi
-                                </p>
-                            </CardContent>
-                        </Card>
-
-                        <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-xs">
-                            <CardHeader className="flex flex-row items-center justify-between pb-1.5 p-3 space-y-0">
-                                <CardTitle className="text-xs font-medium uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                                    Karyawan Tetap
-                                </CardTitle>
-                                <div className="rounded-md bg-purple-50 dark:bg-purple-950/50 p-1.5 text-purple-600 dark:text-purple-400">
-                                    <Briefcase className="h-4 w-4" />
-                                </div>
-                            </CardHeader>
-                            <CardContent className="p-3 pt-0">
-                                <div className="text-xl font-bold text-zinc-900 dark:text-zinc-100">
-                                    {metrics?.total_permanent ?? 0}
-                                </div>
-                                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                                    Perjanjian Tetap (PKWTT)
-                                </p>
-                            </CardContent>
-                        </Card>
-
-                        <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-xs">
-                            <CardHeader className="flex flex-row items-center justify-between pb-1.5 p-3 space-y-0">
-                                <CardTitle className="text-xs font-medium uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                                    Kontrak (PKWT)
-                                </CardTitle>
-                                <div className="rounded-md bg-blue-50 dark:bg-blue-950/50 p-1.5 text-blue-600 dark:text-blue-400">
-                                    <FileText className="h-4 w-4" />
-                                </div>
-                            </CardHeader>
-                            <CardContent className="p-3 pt-0">
-                                <div className="text-xl font-bold text-zinc-900 dark:text-zinc-100">
-                                    {metrics?.total_contract ?? 0}
-                                </div>
-                                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                                    PKWT Utama & Lanjutan
-                                </p>
-                            </CardContent>
-                        </Card>
-
-                        <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-xs">
-                            <CardHeader className="flex flex-row items-center justify-between pb-1.5 p-3 space-y-0">
-                                <CardTitle className="text-xs font-medium uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                                    Borongan & Harian
-                                </CardTitle>
-                                <div className="rounded-md bg-amber-50 dark:bg-amber-950/50 p-1.5 text-amber-600 dark:text-amber-400">
-                                    <Users className="h-4 w-4" />
-                                </div>
-                            </CardHeader>
-                            <CardContent className="p-3 pt-0">
-                                <div className="text-xl font-bold text-zinc-900 dark:text-zinc-100">
-                                    {metrics?.total_freelance ?? 0}
-                                </div>
-                                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                                    Tenaga borongan & harian
-                                </p>
-                            </CardContent>
-                        </Card>
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin" role="group" aria-label="Filter status ketenagakerjaan">
+                        {[{ name: 'all', label: 'Semua', count: metrics.regular_shown }, ...metrics.employment_statuses].map((item) => {
+                            const isSelected = selectedEmployment === item.name;
+                            return (
+                                <button
+                                    key={item.name}
+                                    type="button"
+                                    aria-pressed={isSelected}
+                                    onClick={() => handleEmploymentChange(item.name)}
+                                    className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors ${
+                                        isSelected
+                                            ? 'border-indigo-600 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                                            : 'border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800'
+                                    }`}
+                                >
+                                    {item.label || item.name}
+                                    <span className={item.count ? 'font-bold text-zinc-900 dark:text-zinc-100' : 'text-zinc-400'}>{item.count}</span>
+                                </button>
+                            );
+                        })}
+                        <span className="shrink-0 pl-2 text-xs text-zinc-500 sm:ml-auto">
+                            {metrics.regular_active} aktif dari {metrics.regular_total}
+                        </span>
                     </div>
                 ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                        <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-xs">
-                            <CardHeader className="flex flex-row items-center justify-between pb-1.5 p-3 space-y-0">
-                                <CardTitle className="text-xs font-medium uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                                    Siswa Magang Aktif
-                                </CardTitle>
-                                <div className="rounded-md bg-emerald-50 dark:bg-emerald-950/50 p-1.5 text-emerald-600 dark:text-emerald-400">
-                                    <GraduationCap className="h-4 w-4" />
-                                </div>
-                            </CardHeader>
-                            <CardContent className="p-3 pt-0">
-                                <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400">
-                                    {metrics?.total_interns_active ?? 0}
-                                </div>
-                                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                                    Sedang menjalani magang PKL
-                                </p>
-                            </CardContent>
-                        </Card>
-
-                        <Card className="border border-amber-200 bg-amber-50/40 dark:bg-amber-950/20 dark:border-amber-900/50 shadow-xs">
-                            <CardHeader className="flex flex-row items-center justify-between pb-1.5 p-3 space-y-0">
-                                <CardTitle className="text-xs font-medium uppercase tracking-wider text-amber-700 dark:text-amber-400">
-                                    Habis dlm 30 Hari
-                                </CardTitle>
-                                <div className="rounded-md bg-amber-100 dark:bg-amber-900/60 p-1.5 text-amber-700 dark:text-amber-300">
-                                    <Clock className="h-4 w-4" />
-                                </div>
-                            </CardHeader>
-                            <CardContent className="p-3 pt-0">
-                                <div className="text-xl font-bold text-amber-700 dark:text-amber-400">
-                                    {metrics?.interns_expiring_soon ?? 0}
-                                </div>
-                                <p className="text-[11px] text-amber-600/80 mt-0.5">
-                                    Segera penarikan kembali
-                                </p>
-                            </CardContent>
-                        </Card>
-
-                        <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-xs">
-                            <CardHeader className="flex flex-row items-center justify-between pb-1.5 p-3 space-y-0">
-                                <CardTitle className="text-xs font-medium uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                                    Asal Sekolah SMK
-                                </CardTitle>
-                                <div className="rounded-md bg-sky-50 dark:bg-sky-950/50 p-1.5 text-sky-600 dark:text-sky-400">
-                                    <Building2 className="h-4 w-4" />
-                                </div>
-                            </CardHeader>
-                            <CardContent className="p-3 pt-0">
-                                <div className="text-xl font-bold text-zinc-900 dark:text-zinc-100">
-                                    {metrics?.total_intern_schools ?? 0}
-                                </div>
-                                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                                    Mitra sekolah vokasi terdaftar
-                                </p>
-                            </CardContent>
-                        </Card>
-
-                        <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-xs">
-                            <CardHeader className="flex flex-row items-center justify-between pb-1.5 p-3 space-y-0">
-                                <CardTitle className="text-xs font-medium uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                                    Magang Selesai
-                                </CardTitle>
-                                <div className="rounded-md bg-zinc-100 dark:bg-zinc-800 p-1.5 text-zinc-600 dark:text-zinc-400">
-                                    <CheckCircle2 className="h-4 w-4" />
-                                </div>
-                            </CardHeader>
-                            <CardContent className="p-3 pt-0">
-                                <div className="text-xl font-bold text-zinc-900 dark:text-zinc-100">
-                                    {metrics?.interns_completed ?? 0}
-                                </div>
-                                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                                    Telah menuntaskan program
-                                </p>
-                            </CardContent>
-                        </Card>
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-zinc-500">
+                        {[
+                            ['aktif', metrics.interns_active],
+                            ['habis dalam 30 hari', metrics.interns_expiring_soon, metrics.interns_expiring_soon > 0],
+                            ['asal sekolah', metrics.total_intern_schools],
+                            ['selesai', metrics.interns_completed],
+                        ].map(([label, count, isWarning]) => (
+                            <span key={label} className={isWarning ? 'text-amber-700 dark:text-amber-400' : ''}>
+                                <strong className={`text-sm ${isWarning ? '' : 'text-zinc-900 dark:text-zinc-100'}`}>{count}</strong> {label}
+                            </span>
+                        ))}
                     </div>
                 )}
 
@@ -1313,7 +1164,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                                 }`}
                             >
                                 <Users className="h-4 w-4" />
-                                <span>Karyawan Reguler (Managerial / Kontrak / Borongan)</span>
+                                <span>Karyawan</span>
                             </button>
                             <button
                                 type="button"
@@ -1495,29 +1346,16 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
 
                             <AddressFields form={createForm} />
 
-                            <div className="space-y-1">
-                                <Label className="text-xs font-medium">Pasfoto Karyawan (Opsional)</Label>
-                                <Input
-                                    type="file"
-                                    accept=".jpg,.jpeg,.png,.webp"
-                                    onChange={async (e) => {
-                                        const file = e.target.files?.[0];
-                                        if (!file) return;
-                                        setIsCompressingPhoto(true);
-                                        try {
-                                            const compressed = await compressImageForUpload(file);
-                                            createForm.setData('photo', compressed);
-                                        } finally {
-                                            setIsCompressingPhoto(false);
-                                        }
-                                    }}
-                                    className="text-xs file:mr-3 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100"
-                                />
-                                {createForm.errors.photo && <p className="text-[11px] text-rose-500">{createForm.errors.photo}</p>}
-                                <p className="text-[10px] text-zinc-400">
-                                    {isCompressingPhoto ? 'Memproses & mengompres foto...' : 'Format JPG, PNG, atau WebP — otomatis dikompres agar cepat disimpan.'}
-                                </p>
-                            </div>
+                            <SocialMediaFields form={createForm} />
+
+                            <EmployeePhotoInput
+                                label="Pasfoto Karyawan (Opsional)"
+                                value={createForm.data.photo}
+                                name={createForm.data.name}
+                                error={createForm.errors.photo}
+                                onChange={(photo) => createForm.setData('photo', photo)}
+                                onRemove={() => createForm.setData('photo', null)}
+                            />
                         </div>
 
                         {/* Seksi 2: Penempatan & Organisasi */}
@@ -1834,12 +1672,10 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                             </Button>
                             <Button
                                 type="submit"
-                                disabled={createForm.processing || isCompressingPhoto}
+                                disabled={createForm.processing}
                                 className="bg-indigo-600 hover:bg-indigo-700 text-white"
                             >
-                                {isCompressingPhoto
-                                    ? 'Memproses Foto...'
-                                    : createForm.processing
+                                {createForm.processing
                                     ? 'Menyimpan...'
                                     : createForm.data.employee_category === 'INTERN'
                                     ? 'Simpan Peserta Magang'
@@ -1886,7 +1722,7 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                                 }`}
                             >
                                 <Users className="h-4 w-4" />
-                                <span>Karyawan Reguler (Managerial / Kontrak / Borongan)</span>
+                                <span>Karyawan</span>
                             </button>
                             <button
                                 type="button"
@@ -1916,66 +1752,15 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                             </h3>
 
                             {/* Foto Profil Preview & Ganti Foto */}
-                            <div className="flex flex-col sm:flex-row items-center gap-4 p-3 bg-zinc-50 dark:bg-zinc-900/50 rounded-lg border border-zinc-200 dark:border-zinc-800">
-                                <div className="relative">
-                                    <div className="w-16 h-16 rounded-full overflow-hidden bg-indigo-100 dark:bg-indigo-950 flex items-center justify-center border-2 border-indigo-500 shadow-sm">
-                                        {photoPreview ? (
-                                            <img
-                                                src={photoPreview}
-                                                alt="Preview"
-                                                className="w-full h-full object-cover"
-                                            />
-                                        ) : targetEmployee?.photo_url && !editForm.data.remove_photo ? (
-                                            <img
-                                                src={targetEmployee.photo_url}
-                                                alt={targetEmployee.name}
-                                                className="w-full h-full object-cover"
-                                            />
-                                        ) : (
-                                            <User className="w-8 h-8 text-indigo-400" />
-                                        )}
-                                    </div>
-                                </div>
-                                <div className="space-y-1.5 flex-1">
-                                    <Label className="text-xs font-medium">Ubah Pasfoto Profil (Opsional)</Label>
-                                    <Input
-                                        type="file"
-                                        accept=".jpg,.jpeg,.png,.webp"
-                                        onChange={async (e) => {
-                                            const file = e.target.files?.[0];
-                                            if (!file) return;
-                                            setIsCompressingPhoto(true);
-                                            try {
-                                                const compressed = await compressImageForUpload(file);
-                                                editForm.setData((prev) => ({
-                                                    ...prev,
-                                                    photo: compressed,
-                                                    remove_photo: false,
-                                                }));
-                                            } finally {
-                                                setIsCompressingPhoto(false);
-                                            }
-                                        }}
-                                        className="text-xs file:mr-3 file:py-1 file:px-2.5 file:rounded file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100"
-                                    />
-                                    {editForm.errors.photo && <p className="text-[11px] text-rose-500">{editForm.errors.photo}</p>}
-                                    <div className="flex items-center justify-between text-[11px] text-zinc-500">
-                                        <span>{isCompressingPhoto ? 'Memproses & mengompres foto...' : 'JPG, PNG, atau WebP — otomatis dikompres'}</span>
-                                        {targetEmployee?.photo_url && !editForm.data.remove_photo && (
-                                            <button
-                                                type="button"
-                                                onClick={() => editForm.setData({ ...editForm.data, remove_photo: true, photo: null })}
-                                                className="text-rose-600 hover:text-rose-700 underline text-[11px]"
-                                            >
-                                                Hapus Pasfoto
-                                            </button>
-                                        )}
-                                        {editForm.data.remove_photo && (
-                                            <span className="text-rose-500 text-[11px] font-medium">Foto akan dihapus saat disimpan</span>
-                                        )}
-                                    </div>
-                                </div>
-                            </div>
+                            <EmployeePhotoInput
+                                label="Pasfoto Profil (Opsional)"
+                                value={editForm.data.photo}
+                                currentUrl={editForm.data.remove_photo ? null : targetEmployee?.photo_url}
+                                name={editForm.data.name}
+                                error={editForm.errors.photo}
+                                onChange={(photo) => editForm.setData((prev) => ({ ...prev, photo, remove_photo: false }))}
+                                onRemove={() => editForm.setData((prev) => ({ ...prev, photo: null, remove_photo: true }))}
+                            />
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                                 <div className="space-y-1">
@@ -2122,6 +1907,8 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                             </div>
 
                             <AddressFields form={editForm} />
+
+                            <SocialMediaFields form={editForm} />
                         </div>
 
                         {/* Seksi 2: Departemen & Divisi Kerja */}
@@ -2421,10 +2208,10 @@ export default function EmployeeIndex({ employees, filters, metrics, dropdowns, 
                             </Button>
                             <Button
                                 type="submit"
-                                disabled={editForm.processing || isCompressingPhoto}
+                                disabled={editForm.processing}
                                 className="bg-indigo-600 hover:bg-indigo-700 text-white"
                             >
-                                {isCompressingPhoto ? 'Memproses Foto...' : editForm.processing ? 'Menyimpan...' : 'Perbarui Profil'}
+                                {editForm.processing ? 'Menyimpan...' : 'Perbarui Profil'}
                             </Button>
                         </DialogFooter>
                     </form>

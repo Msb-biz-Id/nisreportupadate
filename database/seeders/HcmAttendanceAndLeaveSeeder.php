@@ -153,24 +153,24 @@ class HcmAttendanceAndLeaveSeeder extends Seeder
                 'end_date' => '2026-10-01',
                 'total_days' => 2,
                 'reason' => 'Sakit demam berdarah ringan butuh istirahat rawat jalan',
-                'status' => 'APPROVED',
+                'status' => 'CONFIRMED',
                 'reviewed_by' => $adminUser?->id,
                 'reviewed_at' => Carbon::create(2026, 9, 30, 8, 30),
             ],
             [
                 'employee_code' => '20260005', // Dewi Sartika
-                'leave_type' => 'Cuti Tahunan',
+                'leave_type' => 'Cuti',
                 'start_date' => '2026-10-08',
                 'end_date' => '2026-10-10',
                 'total_days' => 3,
                 'reason' => 'Acara keluarga aqiqah anak di kampung halaman',
-                'status' => 'APPROVED',
+                'status' => 'CONFIRMED',
                 'reviewed_by' => $adminUser?->id,
                 'reviewed_at' => Carbon::create(2026, 9, 28, 14, 00),
             ],
             [
                 'employee_code' => '20260008', // Faisal Akbar
-                'leave_type' => 'Cuti Tahunan',
+                'leave_type' => 'Cuti',
                 'start_date' => '2026-10-15',
                 'end_date' => '2026-10-17',
                 'total_days' => 3,

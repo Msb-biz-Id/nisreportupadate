@@ -1,26 +1,24 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
-import { formatDate, toDateInput } from '@/lib/utils';
+import { formatDate, formatRupiah } from '@/lib/utils';
 import { useState, useMemo } from 'react';
+import OvertimeDispatcher from '@/Components/Hcm/OvertimeDispatcher';
+import EmployeeFilter, { useEmployeeFilter } from '@/Components/Hcm/EmployeeFilter';
+import OvertimeConfirmation from '@/Components/Hcm/OvertimeConfirmation';
+import { TimePicker } from '@/Components/ui/time-picker';
+import { estimateAmount, hoursBetween, hoursText, OVERTIME_STATUS, parseTime, timeRange } from '@/lib/overtime';
 import {
     ArrowLeft,
-    Clock,
-    Calendar,
-    Users,
     ShieldCheck,
     CheckCircle2,
     DollarSign,
     Lock,
     Trash2,
-    Plus,
-    Coins,
-    Sparkles,
     Printer,
     FileSpreadsheet,
     FileText,
     Eye,
     Pencil,
-    Search,
-    X,
+    Plus,
 } from 'lucide-react';
 import { useCan } from '@/lib/permissions';
 import AppLayout from '@/Layouts/AppLayout';
@@ -30,14 +28,6 @@ import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
 import { Badge } from '@/Components/ui/badge';
 import { Textarea } from '@/Components/ui/textarea';
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from '@/Components/ui/table';
 import {
     Dialog,
     DialogContent,
@@ -53,37 +43,26 @@ export default function OvertimeShow({
     batch,
     rates,
     employees = [],
-    divisions = [],
-    departments = [],
 }) {
     const canManage = useCan('hcm.manage-overtime');
     const canSign = useCan('hcm.sign-overtime');
-    // State Filter untuk Employee Picker
-    const [filterDept, setFilterDept] = useState('all');
-    const [filterDivision, setFilterDivision] = useState('all');
-    const [searchEmployee, setSearchEmployee] = useState('');
-    const [selectedEmployeeIds, setSelectedEmployeeIds] = useState([]);
+    const [unsavedCount, setUnsavedCount] = useState(0);
+    const [isCorrecting, setIsCorrecting] = useState(false);
+    const [isAdding, setIsAdding] = useState(false);
 
     // State Modals
+    const [isRenameOpen, setIsRenameOpen] = useState(false);
     const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
     const [viewItemModal, setViewItemModal] = useState({ isOpen: false, item: null });
     const [editItemModal, setEditItemModal] = useState({ isOpen: false, item: null });
     const [deleteItemModal, setDeleteItemModal] = useState({ isOpen: false, item: null });
 
-    // Form Tambah Item Lembur Massal
-    const itemForm = useForm({
-        overtime_date: batch.period_start || toDateInput(),
-        day_type: 'Lembur Hari Kerja',
-        duration_hours: 1.0,
-        task_description: '',
-        employee_ids: [],
-    });
-
     // Form Edit Item Lembur
     const editItemForm = useForm({
         overtime_date: '',
         day_type: 'Lembur Hari Kerja',
-        duration_hours: 1.0,
+        start_time: '',
+        end_time: '',
         task_description: '',
     });
 
@@ -94,107 +73,19 @@ export default function OvertimeShow({
         payout_proof: null,
     });
 
-    // Format Rupiah
-    const formatRp = (val) => {
-        if (!val) return 'Rp 0';
-        return new Intl.NumberFormat('id-ID', {
-            style: 'currency',
-            currency: 'IDR',
-            maximumFractionDigits: 0,
-        }).format(val);
+    const renameForm = useForm({ name: batch.name || '' });
+    const openRename = () => {
+        renameForm.clearErrors();
+        renameForm.setData('name', batch.name || '');
+        setIsRenameOpen(true);
     };
-
-    // Kalkulasi tarif instan di antarmuka dispatcher
-    const currentRatePerHour = itemForm.data.day_type === 'Lembur Hari Libur'
-        ? rates.weekend_hourly_rate
-        : rates.weekday_hourly_rate;
-
-    const currentFirstHalfRate = itemForm.data.day_type === 'Lembur Hari Libur'
-        ? rates.weekend_first_half_rate
-        : rates.weekday_first_half_rate;
-
-    const estimatedPerPerson = itemForm.data.duration_hours < 0.5
-        ? 0
-        : itemForm.data.duration_hours === 0.5
-        ? currentFirstHalfRate
-        : Math.round(itemForm.data.duration_hours * currentRatePerHour);
-
-    const estimatedTotalBatch = estimatedPerPerson * selectedEmployeeIds.length;
-
-    // Kalkulasi tarif untuk form edit
-    const editRatePerHour = editItemForm.data.day_type === 'Lembur Hari Libur'
-        ? rates.weekend_hourly_rate
-        : rates.weekday_hourly_rate;
-
-    const editFirstHalfRate = editItemForm.data.day_type === 'Lembur Hari Libur'
-        ? rates.weekend_first_half_rate
-        : rates.weekday_first_half_rate;
-
-    const editEstimatedAmount = editItemForm.data.duration_hours < 0.5
-        ? 0
-        : editItemForm.data.duration_hours === 0.5
-        ? editFirstHalfRate
-        : Math.round(editItemForm.data.duration_hours * editRatePerHour);
-
-    // Filter daftar karyawan berdasarkan Departemen, Divisi, dan Search
-    const filteredEmployees = useMemo(() => {
-        return employees.filter((emp) => {
-            const matchDept = filterDept === 'all' || emp.department === filterDept;
-            const matchDivision = filterDivision === 'all' || emp.division === filterDivision;
-            const query = searchEmployee.toLowerCase().trim();
-            const matchSearch = !query ||
-                (emp.name && emp.name.toLowerCase().includes(query)) ||
-                (emp.employee_code && emp.employee_code.toLowerCase().includes(query)) ||
-                (emp.department && emp.department.toLowerCase().includes(query)) ||
-                (emp.division && emp.division.toLowerCase().includes(query));
-            return matchDept && matchDivision && matchSearch;
-        });
-    }, [employees, filterDept, filterDivision, searchEmployee]);
-
-    // Handle pilih semua / batalkan semua hasil filter
-    const handleSelectAllFiltered = () => {
-        const filteredIds = filteredEmployees.map((e) => e.id);
-        const allFilteredSelected = filteredIds.length > 0 && filteredIds.every((id) => selectedEmployeeIds.includes(id));
-
-        if (allFilteredSelected) {
-            setSelectedEmployeeIds((prev) => prev.filter((id) => !filteredIds.includes(id)));
-        } else {
-            setSelectedEmployeeIds((prev) => Array.from(new Set([...prev, ...filteredIds])));
-        }
-    };
-
-    const handleToggleEmployee = (empId) => {
-        setSelectedEmployeeIds((prev) => {
-            if (prev.includes(empId)) {
-                return prev.filter((id) => id !== empId);
-            } else {
-                return [...prev, empId];
-            }
-        });
-    };
-
-    const handleRemoveSelectedChip = (empId) => {
-        setSelectedEmployeeIds((prev) => prev.filter((id) => id !== empId));
-    };
-
-    // Submit tambah lembur massal
-    const handleItemSubmit = (e) => {
+    const handleRenameSubmit = (e) => {
         e.preventDefault();
-        if (selectedEmployeeIds.length === 0) {
-            alert('Pilih minimal 1 karyawan untuk ditugaskan lembur.');
-            return;
-        }
-
-        itemForm.transform((data) => ({
-            ...data,
-            employee_ids: selectedEmployeeIds,
-        })).post(route('hcm.overtime.items.store', batch.batch_code || batch.id), {
-            onSuccess: () => {
-                setSelectedEmployeeIds([]);
-                itemForm.setData('task_description', '');
-            },
-        });
+        renameForm.put(route('hcm.overtime.batches.rename', batch.batch_code), { preserveScroll: true, onSuccess: () => setIsRenameOpen(false) });
     };
+
+    const editHours = hoursBetween(editItemForm.data.start_time, editItemForm.data.end_time);
+    const editEstimatedAmount = estimateAmount(editHours, editItemForm.data.day_type, rates);
 
     // Open Edit Modal
     const openEditModal = (item) => {
@@ -202,7 +93,8 @@ export default function OvertimeShow({
         editItemForm.setData({
             overtime_date: item.overtime_date,
             day_type: item.day_type,
-            duration_hours: parseFloat(item.duration_hours) || 1.0,
+            start_time: item.planned_start || '',
+            end_time: item.planned_end || '',
             task_description: item.task_description || '',
         });
     };
@@ -211,6 +103,7 @@ export default function OvertimeShow({
         e.preventDefault();
         if (!editItemModal.item) return;
 
+        editItemForm.transform((data) => ({ ...data, start_time: parseTime(data.start_time), end_time: parseTime(data.end_time) }));
         editItemForm.put(route('hcm.overtime.items.update', [batch.batch_code || batch.id, editItemModal.item.uuid || editItemModal.item.id]), {
             onSuccess: () => {
                 setEditItemModal({ isOpen: false, item: null });
@@ -229,10 +122,12 @@ export default function OvertimeShow({
         });
     };
 
+    const closeAdding = () => { setIsAdding(false); setUnsavedCount(0); };
+
     // Otorisasi Sign-off HCM
     const handleSignHcm = () => {
-        if (confirm('Konfirmasi persetujuan & tanda tangan HCM? Jam lembur akan dikunci dan siap dibayarkan.')) {
-            router.post(route('hcm.overtime.sign-hcm', batch.batch_code || batch.id));
+        if (confirm(`Setujui ${pendingRows.length} pengajuan lembur? Jam pengajuannya akan dikunci, lalu menunggu konfirmasi realisasi.`)) {
+            router.post(route('hcm.overtime.sign-hcm', batch.batch_code || batch.id), {}, { preserveScroll: true });
         }
     };
 
@@ -247,19 +142,9 @@ export default function OvertimeShow({
         });
     };
 
-    const departmentOptions = [
-        { value: 'all', label: 'Semua Departemen' },
-        ...(departments || []).map((d) => ({ value: d, label: d })),
-    ];
-
-    const divisionOptions = [
-        { value: 'all', label: 'Semua Divisi' },
-        ...(divisions || []).map((p) => ({ value: p, label: p })),
-    ];
-
     const dayTypeOptions = [
-        { value: 'Lembur Hari Kerja', label: 'Lembur Hari Kerja (Weekdays - Rp 10.000/jam)' },
-        { value: 'Lembur Hari Libur', label: 'Lembur Hari Libur / Weekend (Rp 15.000/jam)' },
+        { value: 'Lembur Hari Kerja', label: `Lembur Hari Kerja (${formatRupiah(rates.weekday_hourly_rate)}/jam)` },
+        { value: 'Lembur Hari Libur', label: `Lembur Hari Libur (${formatRupiah(rates.weekend_hourly_rate)}/jam)` },
     ];
 
     const paymentMethodOptions = [
@@ -267,13 +152,38 @@ export default function OvertimeShow({
         { value: 'Transfer Bank', label: 'Transfer Bank (Payroll BRI)' },
     ];
 
-    // Helper selected employee objects
-    const selectedEmployeeObjects = useMemo(() => {
-        const map = new Map(employees.map((e) => [e.id, e]));
-        return selectedEmployeeIds.map((id) => map.get(id)).filter(Boolean);
-    }, [employees, selectedEmployeeIds]);
+    const overtimes = useMemo(() => batch.overtimes || [], [batch.overtimes]);
+    const isPaid = batch.status === 'PAID_COMPLETED';
+    // Setelah approval, pengajuan tambahan yang belum disetujui dipisah dari entri yang sudah disetujui.
+    const pendingRows = useMemo(() => (batch.overtimes || []).filter((o) => !o.approved_at), [batch.overtimes]);
+    const approvedRows = useMemo(() => (batch.overtimes || []).filter((o) => o.approved_at), [batch.overtimes]);
+    const hasAdditions = batch.status !== 'DRAFT' && !isPaid && pendingRows.length > 0;
+    const mainRows = batch.status === 'DRAFT' ? overtimes : hasAdditions ? approvedRows : overtimes;
+    const people = useMemo(() => mainRows.map((o) => o.employee), [mainRows]);
+    const tableFilter = useEmployeeFilter(people);
+    const { department: tableDepartment, division: tableDivision, matches: tableMatches } = tableFilter;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const tableRows = useMemo(() => mainRows.filter((o) => tableMatches(o.employee)), [mainRows, tableDepartment, tableDivision]);
+    const confirmedCount = overtimes.filter((o) => o.confirmed_at).length;
+    const plannedHours = overtimes.reduce((sum, o) => sum + parseFloat(o.planned_hours), 0);
+    const plannedAmount = overtimes.reduce((sum, o) => sum + Number(o.planned_amount), 0);
+    const actualHours = overtimes.reduce((sum, o) => sum + (o.confirmed_at ? parseFloat(o.duration_hours) : 0), 0);
+    const actualAmount = overtimes.reduce((sum, o) => sum + (o.confirmed_at ? Number(o.total_amount) : 0), 0);
+    const stage = OVERTIME_STATUS[batch.status] || OVERTIME_STATUS.DRAFT;
+    const showConfirmation = canManage && (batch.status === 'APPROVED_BY_HCM' || (batch.status === 'CONFIRMED' && isCorrecting));
 
     const isDraft = canManage && batch.status === 'DRAFT';
+    const canAdd = canManage && ['APPROVED_BY_HCM', 'CONFIRMED'].includes(batch.status);
+
+    const approveButton = (label) => canSign && (
+        <div className="flex flex-wrap items-center gap-2">
+            {unsavedCount > 0 && <span className="text-xs text-amber-600">Simpan dulu, ada {unsavedCount} isian belum tersimpan.</span>}
+            <Button onClick={handleSignHcm} size="sm" disabled={unsavedCount > 0 || pendingRows.length === 0} className="gap-1.5 bg-amber-600 text-xs text-white hover:bg-amber-700">
+                <ShieldCheck className="h-4 w-4" />
+                {label}
+            </Button>
+        </div>
+    );
 
     const overtimeColumns = useMemo(() => [
         {
@@ -328,15 +238,30 @@ export default function OvertimeShow({
             ),
         },
         {
+            id: 'planned_hours',
+            size: 110,
+            minSize: 100,
+            accessorFn: (row) => parseFloat(row.planned_hours) || 0,
+            meta: { title: 'Pengajuan (jam)', cellClassName: 'text-center' },
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Pengajuan" className="justify-center" />,
+            cell: ({ row }) => <div className="text-xs text-zinc-500">
+                    {timeRange(row.original.planned_start, row.original.planned_end) && <div>{timeRange(row.original.planned_start, row.original.planned_end)}</div>}
+                    <div>{hoursText(row.original.planned_hours)}</div>
+                </div>,
+        },
+        {
             id: 'duration_hours',
-            size: 100,
-            minSize: 90,
-            accessorFn: (row) => parseFloat(row.duration_hours) || 0,
-            meta: { title: 'Durasi', cellClassName: 'text-center font-mono font-semibold' },
-            header: ({ column }) => <DataTableColumnHeader column={column} title="Durasi" className="justify-center" />,
-            cell: ({ row }) => (
-                <span className="font-mono text-xs font-semibold">{parseFloat(row.original.duration_hours).toFixed(1)} Jam</span>
-            ),
+            size: 110,
+            minSize: 100,
+            accessorFn: (row) => (row.confirmed_at ? parseFloat(row.duration_hours) : ''),
+            meta: { title: 'Realisasi (jam)', cellClassName: 'text-center' },
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Realisasi" className="justify-center" />,
+            cell: ({ row }) => (row.original.confirmed_at
+                ? <div className="text-xs font-semibold" title={row.original.realization_note || undefined}>
+                    {timeRange(row.original.actual_start, row.original.actual_end) && <div>{timeRange(row.original.actual_start, row.original.actual_end)}</div>}
+                    <div>{parseFloat(row.original.duration_hours) === 0 ? 'Tidak jadi' : hoursText(row.original.duration_hours)}</div>
+                </div>
+                : <span className="text-xs text-zinc-400">Menunggu</span>),
         },
         {
             id: 'hourly_rate',
@@ -345,7 +270,7 @@ export default function OvertimeShow({
             accessorFn: (row) => row.hourly_rate ?? '',
             meta: { title: 'Tarif / Jam', cellClassName: 'text-right font-mono' },
             header: ({ column }) => <DataTableColumnHeader column={column} title="Tarif / Jam" className="justify-end" />,
-            cell: ({ row }) => <span className="text-xs font-mono text-zinc-500">{formatRp(row.original.hourly_rate)}</span>,
+            cell: ({ row }) => <span className="text-xs font-mono text-zinc-500">{formatRupiah(row.original.hourly_rate)}</span>,
         },
         {
             id: 'total_amount',
@@ -355,7 +280,10 @@ export default function OvertimeShow({
             meta: { title: 'Total Upah', cellClassName: 'text-right font-mono font-bold' },
             header: ({ column }) => <DataTableColumnHeader column={column} title="Total Upah" className="justify-end" />,
             cell: ({ row }) => (
-                <span className="text-xs font-mono font-bold text-zinc-900 dark:text-zinc-100">{formatRp(row.original.total_amount)}</span>
+                <div>
+                    <div className="text-xs font-mono font-bold text-zinc-900 dark:text-zinc-100">{formatRupiah(row.original.total_amount)}</div>
+                    {!row.original.confirmed_at && <div className="text-[10px] font-normal text-zinc-400">estimasi</div>}
+                </div>
             ),
         },
         {
@@ -377,10 +305,11 @@ export default function OvertimeShow({
             header: () => <div className="text-right pr-2">Aksi</div>,
             cell: ({ row }) => {
                 const item = row.original;
+                const editable = canManage && !isPaid && !item.approved_at && !item.settled_at && !item.payroll_id;
                 return (
                     <div className="flex items-center justify-end gap-1">
                         <a
-                            href={route('hcm.overtime.employee-slip', [batch.id, item.employee_id])}
+                            href={route('hcm.overtime.employee-slip', [batch.batch_code, item.employee_id])}
                             target="_blank"
                             rel="noreferrer"
                             className="inline-flex items-center justify-center h-7 px-1.5 text-orange-600 hover:text-orange-700 hover:bg-orange-50 dark:hover:bg-orange-950/40 rounded transition"
@@ -397,7 +326,7 @@ export default function OvertimeShow({
                         >
                             <Eye className="h-3.5 w-3.5" />
                         </Button>
-                        {isDraft && (
+                        {editable && (
                             <Button
                                 size="sm"
                                 variant="ghost"
@@ -408,7 +337,7 @@ export default function OvertimeShow({
                                 <Pencil className="h-3.5 w-3.5" />
                             </Button>
                         )}
-                        {isDraft && (
+                        {editable && (
                             <Button
                                 size="sm"
                                 variant="ghost"
@@ -423,7 +352,7 @@ export default function OvertimeShow({
                 );
             },
         },
-    ], [isDraft]);
+    ], [canManage, isPaid]);
 
     return (
         <AppLayout
@@ -439,460 +368,181 @@ export default function OvertimeShow({
                         </Link>
                         <div>
                             <div className="flex items-center gap-2">
-                                <h1 className="text-xl font-bold tracking-tight text-zinc-900 dark:text-zinc-100 font-mono">
-                                    {batch.batch_code}
+                                <h1 className="max-w-[45vw] truncate text-base font-bold tracking-tight text-zinc-900 dark:text-zinc-100 sm:text-xl" title={batch.name || batch.batch_code}>
+                                    {batch.name || batch.batch_code}
                                 </h1>
-                                <Badge
-                                    className={`text-xs ${
-                                        batch.status === 'PAID_COMPLETED'
-                                            ? 'bg-emerald-500/10 text-emerald-600 border-emerald-300'
-                                            : ['APPROVED_BY_HCM', 'PENDING_FINANCE_SIGN'].includes(batch.status)
-                                            ? 'bg-amber-500/10 text-amber-600 border-amber-300'
-                                            : 'bg-zinc-500/10 text-zinc-600'
-                                    }`}
-                                >
-                                    {batch.status === 'PAID_COMPLETED'
-                                        ? 'LUNAS (PAID)'
-                                        : ['APPROVED_BY_HCM', 'PENDING_FINANCE_SIGN'].includes(batch.status)
-                                        ? 'DISETUJUI HCM (BELUM DIBAYAR)'
-                                        : 'DRAF (HCM)'}
-                                </Badge>
+                                {canManage && (
+                                    <button type="button" onClick={openRename} title="Ubah nama batch" aria-label="Ubah nama batch" className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800">
+                                        <Pencil className="h-3.5 w-3.5" />
+                                    </button>
+                                )}
+                                <Badge variant="outline" className={`text-xs ${stage.class}`}>{stage.short}</Badge>
                             </div>
-                            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                                Cut-Off: <span className="font-mono text-zinc-700 dark:text-zinc-300">{formatDate(batch.period_start)}</span> s.d. <span className="font-mono text-zinc-700 dark:text-zinc-300">{formatDate(batch.period_end)}</span> - Tanggal Bayar: <span className="font-mono text-zinc-700 dark:text-zinc-300">{formatDate(batch.payout_date)}</span>
-                            </p>
                         </div>
-                    </div>
-
-                    {/* Persetujuan & pembayaran */}
-                    <div className="flex items-center gap-2 flex-wrap">
-                        {batch.status === 'DRAFT' && (
-                            canSign && (<Button
-                                onClick={handleSignHcm}
-                                size="sm"
-                                className="bg-amber-600 hover:bg-amber-700 text-white text-xs gap-1.5 shadow-sm"
-                            >
-                                <ShieldCheck className="h-4 w-4" />
-                                Setujui Batch
-                            </Button>)
-                        )}
-
-                        {['APPROVED_BY_HCM', 'PENDING_FINANCE_SIGN'].includes(batch.status) && (
-                            canSign && (<Button
-                                onClick={() => setIsPaymentModalOpen(true)}
-                                size="sm"
-                                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs gap-1.5 shadow-sm"
-                            >
-                                <DollarSign className="h-4 w-4" />
-                                Catat Pembayaran
-                            </Button>)
-                        )}
-
-                        {batch.status === 'PAID_COMPLETED' && (
-                            <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-300 text-xs gap-1 py-1 px-2.5">
-                                <Lock className="h-3.5 w-3.5" />
-                                Terkunci Permanen (Lunas)
-                            </Badge>
-                        )}
-
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => window.open(route('hcm.overtime.pdf', batch.batch_code || batch.id) + '?action=stream', '_blank')}
-                            className="text-xs gap-1.5"
-                        >
-                            <Printer className="h-3.5 w-3.5" /> Cetak PDF
-                        </Button>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => { window.location.href = route('hcm.overtime.export', batch.batch_code || batch.id); }}
-                            className="text-xs gap-1.5 border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-400"
-                        >
-                            <FileSpreadsheet className="h-3.5 w-3.5" /> Excel
-                        </Button>
                     </div>
                 </div>
             }
         >
-            <Head title={`Lembar Lembur ${batch.batch_code} - Kepegawaian`} />
+            <Head title={`Lembar Lembur ${batch.name || batch.batch_code} - Kepegawaian`} />
 
             <div className="space-y-4">
-                {/* 1. Header Banner & Status */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-sm p-4">
-                        <span className="text-xs text-zinc-400 font-medium uppercase tracking-wider">Total Jam Lembur</span>
-                        <div className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 mt-1 font-mono">
-                            {parseFloat(batch.total_hours).toFixed(1)} Jam
-                        </div>
-                        <span className="text-[11px] text-zinc-500 mt-0.5 block">
-                            Total {batch.overtimes?.length || 0} entri penugasan
-                        </span>
-                    </Card>
+                <div className="flex items-center gap-2 flex-wrap">
+                    <p className="w-full text-xs text-zinc-500 lg:mr-auto lg:w-auto">
+                        {batch.name && `${batch.batch_code}, `}Periode {formatDate(batch.period_start)} s.d. {formatDate(batch.period_end)}, dibayar {formatDate(batch.payout_date)}
+                    </p>
+                    {canAdd && !isAdding && (
+                        <Button variant="outline" size="sm" onClick={() => setIsAdding(true)} className="text-xs gap-1.5">
+                            <Plus className="h-3.5 w-3.5" /> Tambah pengajuan
+                        </Button>
+                    )}
+                    {batch.status === 'CONFIRMED' && canManage && (
+                        <Button variant="outline" size="sm" onClick={() => setIsCorrecting((v) => !v)} className="text-xs gap-1.5">
+                            <Pencil className="h-3.5 w-3.5" />
+                            {isCorrecting ? 'Tutup koreksi' : 'Koreksi realisasi'}
+                        </Button>
+                    )}
 
-                    <Card className="border border-indigo-200/80 dark:border-indigo-900/40 bg-indigo-50/30 dark:bg-indigo-950/20 shadow-sm p-4">
-                        <span className="text-xs text-indigo-600 dark:text-indigo-400 font-medium uppercase tracking-wider">Total Anggaran Upah Lembur</span>
-                        <div className="text-2xl font-bold text-indigo-700 dark:text-indigo-300 mt-1 font-mono">
-                            {formatRp(batch.total_amount)}
-                        </div>
-                    </Card>
+                    {batch.status === 'CONFIRMED' && (
+                        canSign && (<Button
+                            onClick={() => setIsPaymentModalOpen(true)}
+                            size="sm"
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs gap-1.5 shadow-sm"
+                        >
+                            <DollarSign className="h-4 w-4" />
+                            Catat Pembayaran
+                        </Button>)
+                    )}
 
-                    <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-sm p-4 space-y-2">
-                        <div className="flex items-center justify-between text-xs">
-                            <span className="font-medium text-zinc-500">Disetujui HCM:</span>
-                            {batch.hcm_signer ? (
-                                <Badge variant="outline" className="text-[11px] text-emerald-600 border-emerald-300 bg-emerald-50">
-                                    ✓ {batch.hcm_signer.name} ({batch.hcm_signed_at?.substring(0, 10)})
-                                </Badge>
-                            ) : (
-                                <Badge variant="outline" className="text-[11px] text-zinc-400">
-                                    Menunggu Persetujuan
-                                </Badge>
-                            )}
-                        </div>
+                    {batch.status === 'PAID_COMPLETED' && (
+                        <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-300 text-xs gap-1 py-1 px-2.5">
+                            <Lock className="h-3.5 w-3.5" />
+                            Terkunci Permanen (Lunas)
+                        </Badge>
+                    )}
 
-                        <div className="flex items-center justify-between text-xs">
-                            <span className="font-medium text-zinc-500">Pembayaran dicatat:</span>
-                            {batch.finance_signer ? (
-                                <Badge variant="outline" className="text-[11px] text-emerald-600 border-emerald-300 bg-emerald-50">
-                                    ✓ {batch.finance_signer.name} ({batch.payment_method})
-                                </Badge>
-                            ) : (
-                                <Badge variant="outline" className="text-[11px] text-zinc-400">
-                                    Menunggu Pembayaran
-                                </Badge>
-                            )}
-                        </div>
-                    </Card>
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => window.open(route('hcm.overtime.pdf', batch.batch_code || batch.id) + '?action=stream', '_blank')}
+                        className="text-xs gap-1.5"
+                    >
+                        <Printer className="h-3.5 w-3.5" /> Cetak PDF
+                    </Button>
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => { window.location.href = route('hcm.overtime.export', batch.batch_code || batch.id); }}
+                        className="text-xs gap-1.5 border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-400"
+                    >
+                        <FileSpreadsheet className="h-3.5 w-3.5" /> Excel
+                    </Button>
                 </div>
-
-                {/* 2. Bulk Overtime Dispatcher (Hanya jika DRAFT) */}
-                {isDraft && (
-                    <Card className="border border-indigo-200/80 dark:border-indigo-900/40 bg-white dark:bg-zinc-900 shadow-sm p-4 space-y-4">
-                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-zinc-100 dark:border-zinc-800 pb-2">
-                            <div>
-                                <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
-                                    <Sparkles className="h-4 w-4 text-indigo-600" />
-                                    Bulk Overtime Dispatcher (Penugasan Lembur Massal)
-                                </h3>
-                                <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                                    Tentukan tanggal lembur, pilih posisi/divisi dan centang karyawan yang ditugaskan lembur.
-                                </p>
-                            </div>
-                            <div className="text-xs text-indigo-600 font-medium bg-indigo-50 dark:bg-indigo-950/40 px-2.5 py-1 rounded border border-indigo-200 dark:border-indigo-800/60 shrink-0">
-                                Estimasi per orang: <strong>{formatRp(estimatedPerPerson)}</strong> ({itemForm.data.duration_hours} Jam)
-                            </div>
-                        </div>
-
-                        <form onSubmit={handleItemSubmit} className="space-y-4">
-                            {/* Baris Parameter Penugasan (Tanggal, Jenis Hari, Durasi) */}
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-zinc-50/70 dark:bg-zinc-800/40 p-3 rounded-lg border border-zinc-200/70 dark:border-zinc-800">
-                                <div className="space-y-1">
-                                    <Label className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 flex items-center gap-1">
-                                        <Calendar className="h-3.5 w-3.5 text-indigo-600" />
-                                        <span>Tanggal Lembur *</span>
-                                    </Label>
-                                    <Input
-                                        type="date"
-                                        required
-                                        min={batch.period_start}
-                                        max={batch.period_end}
-                                        value={itemForm.data.overtime_date}
-                                        onChange={(e) => itemForm.setData('overtime_date', e.target.value)}
-                                        className="text-xs bg-white dark:bg-zinc-900"
-                                    />
-                                    <span className="text-[10px] text-zinc-400 block">
-                                        Rentang cut-off: {formatDate(batch.period_start)} s.d. {formatDate(batch.period_end)}
-                                    </span>
-                                </div>
-
-                                <div className="space-y-1">
-                                    <Label className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 flex items-center gap-1">
-                                        <Clock className="h-3.5 w-3.5 text-indigo-600" />
-                                        <span>Jenis Hari *</span>
-                                    </Label>
-                                    <SearchableSelect
-                                        value={itemForm.data.day_type}
-                                        onValueChange={(val) => itemForm.setData('day_type', val)}
-                                        options={dayTypeOptions}
-                                        placeholder="Pilih Jenis Hari..."
-                                        clearable={false}
-                                        className="text-xs bg-white dark:bg-zinc-900"
-                                    />
-                                    <span className="text-[10px] text-zinc-400 block">
-                                        {itemForm.data.day_type === 'Lembur Hari Libur' ? 'Weekend/Libur: Rp 15.000/jam' : 'Hari Kerja: Rp 10.000/jam'}
-                                    </span>
-                                </div>
-
-                                <div className="space-y-1">
-                                    <Label className="text-xs font-semibold text-zinc-800 dark:text-zinc-200 flex items-center gap-1">
-                                        <Coins className="h-3.5 w-3.5 text-indigo-600" />
-                                        <span>Durasi Lembur (Jam) *</span>
-                                    </Label>
-                                    <div className="flex items-center gap-1.5">
-                                        <Input
-                                            type="number"
-                                            required
-                                            step={0.5}
-                                            min={0.5}
-                                            max={24}
-                                            value={itemForm.data.duration_hours}
-                                            onChange={(e) => itemForm.setData('duration_hours', parseFloat(e.target.value) || 0.5)}
-                                            className="text-xs font-mono bg-white dark:bg-zinc-900 w-24"
-                                        />
-                                        <div className="flex items-center gap-1">
-                                            {[1, 1.5, 2, 3, 4].map((hr) => (
-                                                <button
-                                                    type="button"
-                                                    key={hr}
-                                                    onClick={() => itemForm.setData('duration_hours', hr)}
-                                                    className={`px-1.5 py-1 text-[11px] rounded font-mono transition border ${
-                                                        itemForm.data.duration_hours === hr
-                                                            ? 'bg-indigo-600 text-white border-indigo-600 font-bold'
-                                                            : 'bg-white dark:bg-zinc-900 text-zinc-600 border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100'
-                                                    }`}
-                                                >
-                                                    {hr}j
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="space-y-1">
-                                <Label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                                    Catatan / Tugas Penugasan Kerja
-                                </Label>
-                                <Input
-                                    value={itemForm.data.task_description}
-                                    onChange={(e) => itemForm.setData('task_description', e.target.value)}
-                                    placeholder="e.g. Penyelesaian target pesanan jahitan / Lembur sortir kain"
-                                    className="text-xs"
-                                />
-                            </div>
-
-                            {/* Seleksi Anggota Regu Kerja (User Friendly Selector) */}
-                            <div className="space-y-3 pt-3 border-t border-zinc-100 dark:border-zinc-800">
-                                {/* Bar Filter & Pilihan */}
-                                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-                                    <div className="flex items-center gap-2">
-                                        <Users className="h-4 w-4 text-indigo-600" />
-                                        <Label className="text-xs font-bold text-zinc-900 dark:text-zinc-100 uppercase tracking-wider">
-                                            Pilih Karyawan Lembur:
-                                        </Label>
-                                        <Badge variant="outline" className="text-xs font-mono font-bold bg-indigo-50/50 text-indigo-700 border-indigo-200">
-                                            {selectedEmployeeIds.length} Terpilih
-                                        </Badge>
-                                        {selectedEmployeeIds.length > 0 && (
-                                            <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                                                = {formatRp(estimatedTotalBatch)}
-                                            </span>
-                                        )}
-                                    </div>
-
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        {/* Filter Departemen */}
-                                        <div className="w-[170px]">
-                                            <SearchableSelect
-                                                value={filterDept}
-                                                onValueChange={(val) => setFilterDept(val)}
-                                                options={departmentOptions}
-                                                placeholder="Filter Departemen..."
-                                                clearable={false}
-                                                className="h-8 text-xs"
-                                            />
-                                        </div>
-
-                                        {/* Filter Divisi */}
-                                        <div className="w-[170px]">
-                                            <SearchableSelect
-                                                value={filterDivision}
-                                                onValueChange={(val) => setFilterDivision(val)}
-                                                options={divisionOptions}
-                                                placeholder="Filter Divisi..."
-                                                clearable={false}
-                                                className="h-8 text-xs"
-                                            />
-                                        </div>
-
-                                        {/* Search Karyawan */}
-                                        <div className="relative w-[180px]">
-                                            <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-400" />
-                                            <Input
-                                                placeholder="Cari nama / NIK..."
-                                                value={searchEmployee}
-                                                onChange={(e) => setSearchEmployee(e.target.value)}
-                                                className="h-8 pl-8 text-xs"
-                                            />
-                                        </div>
-
-                                        {/* Pilih Semua / Batal Semua */}
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={handleSelectAllFiltered}
-                                            className="h-8 text-xs px-2.5 gap-1"
-                                        >
-                                            <CheckCircle2 className="h-3.5 w-3.5 text-indigo-600" />
-                                            <span>
-                                                {filteredEmployees.length > 0 &&
-                                                filteredEmployees.every((e) => selectedEmployeeIds.includes(e.id))
-                                                    ? 'Batal Semua'
-                                                    : `Pilih Semua (${filteredEmployees.length})`}
-                                            </span>
-                                        </Button>
-                                    </div>
-                                </div>
-
-                                {/* Chips Karyawan yang Dipilih (Preview Cepat) */}
-                                {selectedEmployeeObjects.length > 0 && (
-                                    <div className="flex flex-wrap items-center gap-1.5 p-2 bg-indigo-50/40 dark:bg-indigo-950/20 rounded-md border border-indigo-100 dark:border-indigo-900/50 max-h-[85px] overflow-y-auto">
-                                        <span className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 mr-1">
-                                            Karyawan Ditugaskan:
-                                        </span>
-                                        {selectedEmployeeObjects.map((emp) => (
-                                            <span
-                                                key={emp.id}
-                                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-white dark:bg-zinc-800 border border-indigo-200 dark:border-indigo-800 text-zinc-800 dark:text-zinc-200 shadow-2xs"
-                                            >
-                                                <span>{emp.name}</span>
-                                                <span className="text-[10px] text-zinc-400 font-mono">({emp.position || emp.department})</span>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleRemoveSelectedChip(emp.id)}
-                                                    className="text-zinc-400 hover:text-rose-600"
-                                                >
-                                                    <X className="h-3 w-3" />
-                                                </button>
-                                            </span>
-                                        ))}
-                                    </div>
-                                )}
-
-                                {/* Daftar Karyawan (Scrollable Table / List) */}
-                                <div className="max-h-[260px] overflow-y-auto border border-zinc-200 dark:border-zinc-800 rounded-lg bg-white dark:bg-zinc-900">
-                                    <Table>
-                                        <TableHeader className="bg-zinc-50 dark:bg-zinc-800/60 sticky top-0 z-10">
-                                            <TableRow>
-                                                <TableHead className="w-[45px] text-center text-xs">Pilih</TableHead>
-                                                <TableHead className="min-w-[180px] text-xs font-bold">Nama Karyawan</TableHead>
-                                                <TableHead className="min-w-[130px] text-xs font-bold">Departemen</TableHead>
-                                                <TableHead className="min-w-[130px] text-xs font-bold">Divisi</TableHead>
-                                                <TableHead className="w-[100px] text-center text-xs font-bold">Status</TableHead>
-                                            </TableRow>
-                                        </TableHeader>
-                                        <TableBody>
-                                            {filteredEmployees.length > 0 ? (
-                                                filteredEmployees.map((emp) => {
-                                                    const isSelected = selectedEmployeeIds.includes(emp.id);
-                                                    return (
-                                                        <TableRow
-                                                            key={emp.id}
-                                                            onClick={() => handleToggleEmployee(emp.id)}
-                                                            className={`cursor-pointer transition-colors ${
-                                                                isSelected
-                                                                    ? 'bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100/60'
-                                                                    : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
-                                                            }`}
-                                                        >
-                                                            <TableCell className="text-center p-2">
-                                                                <input
-                                                                    type="checkbox"
-                                                                    checked={isSelected}
-                                                                    onChange={() => {}} // handled by row onClick
-                                                                    className="h-4 w-4 rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                                                                />
-                                                            </TableCell>
-                                                            <TableCell className="p-2">
-                                                                <div className="font-semibold text-xs text-zinc-900 dark:text-zinc-100">
-                                                                    {emp.name}
-                                                                </div>
-                                                                <div className="text-[10px] text-zinc-400 font-mono">
-                                                                    {emp.employee_code}
-                                                                </div>
-                                                            </TableCell>
-                                                            <TableCell className="p-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                                                                {emp.department || '-'}
-                                                            </TableCell>
-                                                            <TableCell className="p-2">
-                                                                <Badge variant="outline" className="text-[11px] font-normal border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800">
-                                                                    {emp.division || '-'}
-                                                                </Badge>
-                                                            </TableCell>
-                                                            <TableCell className="text-center p-2">
-                                                                {isSelected ? (
-                                                                    <Badge className="bg-indigo-600 text-white text-[10px] py-0 px-2">
-                                                                        Terpilih
-                                                                    </Badge>
-                                                                ) : (
-                                                                    <span className="text-[10px] text-zinc-400">-</span>
-                                                                )}
-                                                            </TableCell>
-                                                        </TableRow>
-                                                    );
-                                                })
-                                            ) : (
-                                                <TableRow>
-                                                    <TableCell colSpan={5} className="h-24 text-center text-xs text-zinc-400">
-                                                        Tidak ada karyawan yang sesuai dengan filter Departemen / Divisi / Pencarian.
-                                                    </TableCell>
-                                                </TableRow>
-                                            )}
-                                        </TableBody>
-                                    </Table>
-                                </div>
-                            </div>
-
-                            <div className="flex items-center justify-between pt-2 border-t border-zinc-100 dark:border-zinc-800">
-                                <div className="text-xs text-zinc-500">
-                                    {selectedEmployeeIds.length > 0 ? (
-                                        <span>
-                                            Menugaskan <strong>{selectedEmployeeIds.length} karyawan</strong> pada tanggal <strong>{formatDate(itemForm.data.overtime_date)}</strong> durasi <strong>{itemForm.data.duration_hours} jam</strong>.
-                                        </span>
-                                    ) : (
-                                        <span>Centang karyawan di atas untuk mengaktifkan tombol simpan penugasan.</span>
-                                    )}
-                                </div>
-
-                                <Button
-                                    type="submit"
-                                    disabled={itemForm.processing || selectedEmployeeIds.length === 0}
-                                    size="sm"
-                                    className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs gap-1.5 shadow-sm"
-                                >
-                                    <Plus className="h-3.5 w-3.5" />
-                                    {itemForm.processing ? 'Menambahkan...' : `Tambahkan Lembur (${selectedEmployeeIds.length} Karyawan)`}
-                                </Button>
-                            </div>
-                        </form>
-                    </Card>
-                )}
-
-                {/* 3. Lembar Rincian Lembur Karyawan */}
-                <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-sm overflow-hidden">
-                    <div className="p-3 border-b border-zinc-100 dark:border-zinc-800 flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                            <Clock className="h-4 w-4 text-indigo-600" />
-                            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                                Lembar Rincian Penugasan Lembur Karyawan
-                            </h3>
-                            <Badge variant="outline" className="text-xs font-mono">
-                                {batch.overtimes?.length || 0} Entri
-                            </Badge>
+                <Card className="grid divide-y divide-zinc-100 dark:divide-zinc-800 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+                    <div className="p-4">
+                        <div className="text-xs text-zinc-500">1. Pengajuan</div>
+                        <div className="mt-0.5 text-lg font-semibold text-zinc-900 dark:text-zinc-100">{hoursText(plannedHours)}</div>
+                        <div className="text-xs text-zinc-500">{overtimes.length} entri, estimasi {formatRupiah(plannedAmount)}</div>
+                    </div>
+                    <div className="p-4">
+                        <div className="text-xs text-zinc-500">2. Approval</div>
+                        <div className="mt-0.5 text-lg font-semibold text-zinc-900 dark:text-zinc-100">{batch.hcm_signed_at ? 'Disetujui' : 'Menunggu'}</div>
+                        <div className="text-xs text-zinc-500">
+                            {hasAdditions
+                                ? <span className="text-amber-600">{pendingRows.length} pengajuan tambahan menunggu persetujuan</span>
+                                : batch.hcm_signed_at ? `${batch.hcm_signer?.name || '-'}, ${formatDate(batch.hcm_signed_at)}` : 'Pengajuan belum disetujui'}
                         </div>
                     </div>
+                    <div className="p-4">
+                        <div className="text-xs text-zinc-500">3. Realisasi (dasar pembayaran)</div>
+                        <div className={`mt-0.5 flex items-center gap-1.5 text-lg font-semibold ${batch.status === 'DRAFT' ? 'text-zinc-400' : 'text-indigo-700 dark:text-indigo-300'}`}>
+                            {batch.status === 'DRAFT' && <Lock className="h-4 w-4" />}
+                            {batch.status === 'DRAFT' ? 'Terkunci' : confirmedCount > 0 ? `${hoursText(actualHours)}, ${formatRupiah(actualAmount)}` : 'Belum ada'}
+                        </div>
+                        <div className="text-xs text-zinc-500">
+                            {batch.status === 'DRAFT' ? 'Setujui pengajuan dulu untuk mengisi jam realisasi' : `${confirmedCount} dari ${overtimes.length} entri terkonfirmasi`}
+                            {batch.finance_signed_at && `, dibayar ${formatDate(batch.finance_signed_at)} (${batch.payment_method})`}
+                        </div>
+                    </div>
+                </Card>
 
+                {isDraft && (
+                    <OvertimeDispatcher batch={batch} rates={rates} employees={employees} onUnsavedChange={setUnsavedCount} />
+                )}
+
+                {canAdd && isAdding && (
+                    <div className="space-y-2">
+                        <OvertimeDispatcher additional batch={batch} rates={rates} employees={employees} onUnsavedChange={setUnsavedCount} onSaved={closeAdding} />
+                        <div className="flex justify-end">
+                            <Button variant="ghost" size="sm" onClick={() => { if (unsavedCount === 0 || confirm(`${unsavedCount} isian belum disimpan akan hilang. Tutup form?`)) closeAdding(); }} className="text-xs">Tutup form tambahan</Button>
+                        </div>
+                    </div>
+                )}
+
+                {hasAdditions && (
+                    <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                                Pengajuan tambahan <span className="font-normal text-zinc-500">({pendingRows.length} entri, belum disetujui)</span>
+                            </h3>
+                            {approveButton(`Setujui ${pendingRows.length} tambahan`)}
+                        </div>
+                        <DataTable
+                            columns={overtimeColumns}
+                            data={pendingRows}
+                            searchPlaceholder="Cari karyawan, tanggal, tugas..."
+                            exportFileName={`Tambahan_Lembur_${batch.batch_code}`}
+                        />
+                    </div>
+                )}
+
+                {showConfirmation ? (
+                    <OvertimeConfirmation batch={batch} overtimes={approvedRows} />
+                ) : (
+                <div className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                            {batch.status === 'DRAFT' ? 'Draft tersimpan' : 'Rincian lembur'} <span className="font-normal text-zinc-500">({mainRows.length} entri)</span>
+                        </h3>
+                        {batch.status === 'DRAFT' && approveButton(`Setujui ${pendingRows.length} pengajuan`)}
+                    </div>
                 <DataTable
                         columns={overtimeColumns}
-                        data={batch.overtimes || []}
+                        data={tableRows}
+                        filterSlot={<EmployeeFilter filter={tableFilter} withSearch={false} />}
                         searchPlaceholder="Cari karyawan, tanggal, tugas..."
                         exportFileName={`Rincian_Lembur_${batch.batch_code || batch.id}`}
-                        emptyMessage="Belum ada penugasan lembur yang dicatat pada batch ini."
+                        emptyMessage={overtimes.length > 0 ? 'Tidak ada karyawan yang cocok dengan filter.' : 'Belum ada pengajuan lembur pada batch ini.'}
                     />
-                </Card>
+                </div>
+                )}
+
+                {batch.status === 'DRAFT' && (
+                    <Card className="flex items-start gap-3 border-dashed bg-zinc-50/60 p-4 dark:bg-zinc-900/40">
+                        <Lock className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" />
+                        <div>
+                            <h3 className="text-sm font-semibold text-zinc-500">Konfirmasi Realisasi Lembur (terkunci)</h3>
+                            <p className="text-xs text-zinc-500">Setujui pengajuan dulu. Setelah itu jam mulai dan selesai yang sebenarnya diisi di sini, per karyawan dan per tanggal.</p>
+                        </div>
+                    </Card>
+                )}
             </div>
+
+            <Dialog open={isRenameOpen} onOpenChange={setIsRenameOpen}>
+                <DialogContent className="max-w-md">
+                    <DialogHeader>
+                        <DialogTitle className="text-base">Nama Batch Lembur</DialogTitle>
+                        <DialogDescription className="text-xs">Kode {batch.batch_code} tetap sama. Kosongkan nama untuk kembali memakai kode.</DialogDescription>
+                    </DialogHeader>
+                    <form onSubmit={handleRenameSubmit} className="space-y-3">
+                        <Input value={renameForm.data.name} maxLength={100} autoFocus aria-label="Nama batch" onChange={(e) => renameForm.setData('name', e.target.value)} placeholder="Contoh: Lembur Kejar Order Jersey" className="text-xs" />
+                        {renameForm.errors.name && <p className="text-[11px] text-rose-600">{renameForm.errors.name}</p>}
+                        <DialogFooter>
+                            <Button type="button" variant="outline" onClick={() => setIsRenameOpen(false)} className="text-xs">Batal</Button>
+                            <Button type="submit" disabled={renameForm.processing} className="text-xs">Simpan Nama</Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
 
             {/* MODAL 1: Detail Rincian Lembur (LIHAT) */}
             <Dialog open={viewItemModal.isOpen} onOpenChange={(open) => setViewItemModal({ isOpen: open, item: open ? viewItemModal.item : null })}>
@@ -935,12 +585,15 @@ export default function OvertimeShow({
                                     <span className="font-medium text-zinc-800 dark:text-zinc-200">{viewItemModal.item.day_type}</span>
                                 </div>
                                 <div className="p-2.5 bg-zinc-50 dark:bg-zinc-800/40 rounded border border-zinc-200/60 dark:border-zinc-700">
-                                    <span className="text-zinc-400 block text-[10px]">DURASI LEMBUR</span>
-                                    <span className="font-mono font-bold text-zinc-800 dark:text-zinc-200">{parseFloat(viewItemModal.item.duration_hours).toFixed(1)} Jam</span>
+                                    <span className="text-zinc-400 block text-[10px]">PENGAJUAN / REALISASI</span>
+                                    <span className="font-mono font-bold text-zinc-800 dark:text-zinc-200">
+                                        <span className="block">{timeRange(viewItemModal.item.planned_start, viewItemModal.item.planned_end)} {hoursText(viewItemModal.item.planned_hours)}</span>
+                                        <span className="block">{viewItemModal.item.confirmed_at ? `${timeRange(viewItemModal.item.actual_start, viewItemModal.item.actual_end) || ''} ${hoursText(viewItemModal.item.duration_hours)}` : 'Realisasi menunggu'}</span>
+                                    </span>
                                 </div>
                                 <div className="p-2.5 bg-indigo-50/60 dark:bg-indigo-950/30 rounded border border-indigo-200/60 dark:border-indigo-800">
                                     <span className="text-indigo-500 block text-[10px]">TOTAL UPAH LEMBUR</span>
-                                    <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300">{formatRp(viewItemModal.item.total_amount)}</span>
+                                    <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300">{formatRupiah(viewItemModal.item.total_amount)}</span>
                                 </div>
                             </div>
 
@@ -949,6 +602,12 @@ export default function OvertimeShow({
                                 <p className="mt-0.5 text-zinc-700 dark:text-zinc-300">
                                     {viewItemModal.item.task_description || 'Tidak ada catatan spesifik.'}
                                 </p>
+                                {viewItemModal.item.confirmed_at && (
+                                    <p className="mt-1.5 text-zinc-500">
+                                        Realisasi dikonfirmasi {viewItemModal.item.confirmer?.name || '-'}, {formatDate(viewItemModal.item.confirmed_at)}
+                                        {viewItemModal.item.realization_note && `: ${viewItemModal.item.realization_note}`}
+                                    </p>
+                                )}
                             </div>
 
                             <DialogFooter className="pt-2">
@@ -972,10 +631,10 @@ export default function OvertimeShow({
                     <DialogHeader>
                         <DialogTitle className="text-base flex items-center gap-2 text-amber-600">
                             <Pencil className="h-4 w-4" />
-                            Edit Penugasan Lembur Karyawan
+                            Edit Pengajuan Lembur
                         </DialogTitle>
                         <DialogDescription className="text-xs">
-                            Mengedit lembur untuk <strong>{editItemModal.item?.employee?.name}</strong> ({editItemModal.item?.employee?.employee_code}).
+                            <strong>{editItemModal.item?.employee?.name}</strong> ({editItemModal.item?.employee?.employee_code}). Yang diubah di sini jam pengajuan; jam realisasi diisi setelah pengajuan disetujui.
                         </DialogDescription>
                     </DialogHeader>
 
@@ -1006,20 +665,16 @@ export default function OvertimeShow({
                         </div>
 
                         <div className="space-y-1">
-                            <Label className="text-xs font-medium">Durasi Lembur (Jam) *</Label>
-                            <Input
-                                type="number"
-                                required
-                                step={0.5}
-                                min={0.5}
-                                max={24}
-                                value={editItemForm.data.duration_hours}
-                                onChange={(e) => editItemForm.setData('duration_hours', parseFloat(e.target.value) || 0.5)}
-                                className="text-xs font-mono"
-                            />
-                            <div className="text-[11px] text-indigo-600 mt-1">
-                                Estimasi Upah Baru: <strong>{formatRp(editEstimatedAmount)}</strong>
+                            <Label className="text-xs font-medium">Jam Pengajuan *</Label>
+                            <div className="flex items-center gap-2">
+                                <TimePicker value={editItemForm.data.start_time} onChange={(v) => editItemForm.setData('start_time', v)} aria-label="Jam mulai" className="h-9 w-24" />
+                                <span className="text-xs text-zinc-500">s.d.</span>
+                                <TimePicker value={editItemForm.data.end_time} onChange={(v) => editItemForm.setData('end_time', v)} aria-label="Jam selesai" className="h-9 w-24" />
+                                <span className="text-xs text-zinc-600 dark:text-zinc-300">
+                                    {editHours === null ? 'Isi jam mulai dan selesai' : `${hoursText(editHours)}, ${formatRupiah(editEstimatedAmount)}`}
+                                </span>
                             </div>
+                            {Object.values(editItemForm.errors)[0] && <p className="text-[11px] text-rose-600">{Object.values(editItemForm.errors)[0]}</p>}
                         </div>
 
                         <div className="space-y-1">
@@ -1043,7 +698,7 @@ export default function OvertimeShow({
                             </Button>
                             <Button
                                 type="submit"
-                                disabled={editItemForm.processing}
+                                disabled={editItemForm.processing || !(editHours >= 0.5)}
                                 className="bg-amber-600 hover:bg-amber-700 text-white text-xs"
                             >
                                 {editItemForm.processing ? 'Menyimpan...' : 'Simpan Perubahan'}
@@ -1062,7 +717,7 @@ export default function OvertimeShow({
                             Konfirmasi Hapus Rincian Lembur
                         </DialogTitle>
                         <DialogDescription className="text-xs">
-                            Hapus penugasan lembur karyawan <strong>{deleteItemModal.item?.employee?.name}</strong> pada tanggal <strong>{deleteItemModal.item?.overtime_date}</strong> ({deleteItemModal.item?.duration_hours} jam - {formatRp(deleteItemModal.item?.total_amount)}) dari batch ini?
+                            Hapus penugasan lembur karyawan <strong>{deleteItemModal.item?.employee?.name}</strong> pada tanggal <strong>{deleteItemModal.item?.overtime_date}</strong> ({hoursText(deleteItemModal.item?.duration_hours)} - {formatRupiah(deleteItemModal.item?.total_amount)}) dari batch ini?
                         </DialogDescription>
                     </DialogHeader>
 
@@ -1096,7 +751,7 @@ export default function OvertimeShow({
                             Catat Pembayaran Lembur
                         </DialogTitle>
                         <DialogDescription className="text-xs">
-                            Pencairan upah lembur batch <strong>{batch.batch_code}</strong> sebesar <strong>{formatRp(batch.total_amount)}</strong>. Setelah disimpan, lembar lembur akan terkunci permanen.
+                            Pencairan upah lembur batch <strong>{batch.batch_code}</strong> sebesar <strong>{formatRupiah(batch.total_amount)}</strong>. Nilai ini dihitung dari jam realisasi. Setelah disimpan, lembar lembur akan terkunci permanen.
                         </DialogDescription>
                     </DialogHeader>
 

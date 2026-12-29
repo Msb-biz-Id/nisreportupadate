@@ -22,13 +22,13 @@ class HcmPayoutService
 {
     private const READY = ['APPROVED_BY_HCM', 'PENDING_FINANCE_SIGN', 'PAID_COMPLETED'];
 
-    /** Lembur bulan kerja yang sudah disetujui HCM dan belum dibayar di mana pun. */
+    /** Lembur bulan kerja yang realisasinya sudah dikonfirmasi HCM dan belum dibayar di mana pun. */
     public function openOvertimes(Carbon $start, Carbon $end): Builder
     {
         return HcmOvertime::query()
             ->whereBetween('overtime_date', [$start->toDateString(), $end->toDateString()])
-            ->whereNull('payroll_id')->whereNull('settled_at')
-            ->whereHas('batch', fn ($q) => $q->whereIn('status', self::READY));
+            ->confirmed()->whereNull('payroll_id')->whereNull('settled_at')
+            ->whereHas('batch', fn ($q) => $q->where('status', '!=', 'DRAFT'));
     }
 
     /** Uang makan bulan kerja yang sudah disetujui HCM, tidak ditahan, dan belum dibayar di mana pun. */
@@ -94,7 +94,8 @@ class HcmPayoutService
     public function settleBatch(HcmOvertimeBatch|HcmMealAllowanceBatch $batch): array
     {
         $claimed = $batch->items()->whereNotNull('payroll_id')->with('payroll:id,period_code')->get()->pluck('payroll.period_code')->filter()->unique();
-        $open = $this->unpaidItems($batch, true);
+        // Hanya realisasi yang sudah dikonfirmasi yang dibayar.
+        $open = $this->unpaidItems($batch, true)->when($batch instanceof HcmOvertimeBatch, fn ($q) => $q->whereNotNull('confirmed_at'));
 
         if (! (clone $open)->exists() && $claimed->isNotEmpty()) {
             return ['error' => "Batch ini sudah dihitung di payroll {$claimed->implode(', ')}, jadi tidak bisa dibayar terpisah. Bayar lewat payroll, atau hapus draf payroll itu lebih dulu.", 'total' => 0];

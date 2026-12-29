@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Models\Hcm\HcmEmployee;
+use App\Models\Hcm\HcmJobApplicant;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -65,25 +67,25 @@ class HcmFileStorageService
         return collect($disks)->first(fn ($disk) => Storage::disk($disk)->exists($path));
     }
 
+    /** Folder pribadi pemilik berkas. Memakai ID/kode yang unik supaya nama yang sama tidak bercampur. */
+    public static function ownerFolder(HcmEmployee|HcmJobApplicant $owner): string
+    {
+        return $owner instanceof HcmEmployee
+            ? 'hcm/karyawan/' . Str::slug("{$owner->employee_code} {$owner->name}")
+            : 'hcm/rekrutmen/' . Str::slug("{$owner->applicant_code} {$owner->name}");
+    }
+
     /**
      * Tentukan direktori penyimpanan HCM yang terisolasi.
-     * - Berkas milik karyawan : hcm/karyawan/{nama-karyawan}/{kategori}
-     * - Berkas milik pelamar : hcm/rekrutmen/{nama-pelamar}/{kategori}
+     * - Berkas milik karyawan : hcm/karyawan/{id-karyawan}-{nama}/{kategori}
+     * - Berkas milik pelamar : hcm/rekrutmen/{kode-pelamar}-{nama}/{kategori}
      * - Berkas umum HCM       : hcm/{kategori}
      */
-    public static function directory(string $subfolder, ?string $personName = null, string $personType = 'karyawan'): string
+    public static function directory(string $subfolder, HcmEmployee|HcmJobApplicant|null $owner = null): string
     {
         $category = Str::slug($subfolder) ?: 'umum';
-        $name = trim((string) $personName);
 
-        if ($name !== '') {
-            $personFolder = Str::slug($name) ?: 'tanpa-nama';
-            $base = $personType === 'pelamar' ? 'hcm/rekrutmen' : 'hcm/karyawan';
-
-            return "{$base}/{$personFolder}/{$category}";
-        }
-
-        return 'hcm/' . $category;
+        return ($owner ? self::ownerFolder($owner) : 'hcm') . '/' . $category;
     }
 
     /**
@@ -91,14 +93,14 @@ class HcmFileStorageService
      * dan hanya bisa dibuka lewat route storage.fallback oleh pengguna yang berizin.
      * Mengembalikan array [ 'path', 'url', 'filename', 'original_name', 'mime_type', 'size' ].
      */
-    public static function uploadFile(UploadedFile $file, string $subfolder, ?string $personName = null, string $personType = 'karyawan'): array
+    public static function uploadFile(UploadedFile $file, string $subfolder, HcmEmployee|HcmJobApplicant|null $owner = null): array
     {
         // Ekstensi dari isi berkas: foto kamera/HP kadang tanpa ekstensi di namanya
         $extension = $file->extension() ?: 'bin';
         $safeOriginalName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
         $fileName = Str::slug($safeOriginalName) . '-' . time() . '-' . Str::random(6) . '.' . $extension;
 
-        $targetDirectory = self::directory($subfolder, $personName, $personType);
+        $targetDirectory = self::directory($subfolder, $owner);
         $storedPath = $file->storeAs($targetDirectory, $fileName, self::requiredAbilities($targetDirectory . '/') ? 'local' : 'public');
 
         return [

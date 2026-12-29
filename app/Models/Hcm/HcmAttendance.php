@@ -3,15 +3,59 @@
 namespace App\Models\Hcm;
 
 use App\Models\User;
+use App\Services\HcmAttendanceYearService;
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\In;
 
 class HcmAttendance extends Model
 {
     use HasFactory;
 
     protected $table = 'hcm_attendances';
+
+    private const DEFAULT_CATEGORIES = ['Hadir', 'Terlambat', 'Pulang Cepat', 'Cuti', 'Izin', 'Sakit', 'Dinas Luar', 'Alpha/Mangkir', 'Libur/Cuti Bersama'];
+
+    /** Kategori kehadiran dari Master Data: satu-satunya daftar untuk presensi dan pengajuan izin. */
+    public static function categories(): array
+    {
+        return HcmMasterOption::getOptions('kategori_kehadiran') ?: self::DEFAULT_CATEGORIES;
+    }
+
+    /** Nama kategori Alpha yang dipakai di Master Data. */
+    public static function alphaCategory(): string
+    {
+        return collect(self::categories())->first(fn ($category) => HcmAttendanceYearService::label($category) === 'Alpha') ?? 'Alpha/Mangkir';
+    }
+
+    /**
+     * Kategori yang boleh disimpan. Nama bawaan dan nama yang sudah tercatat di tanggal itu tetap diterima,
+     * supaya data lama bisa disimpan ulang setelah nama di Master Data diganti.
+     */
+    public static function categoryRule(string $date): In
+    {
+        $recorded = strtotime($date) ? self::whereDate('attendance_date', Carbon::parse($date)->toDateString())->distinct()->pluck('attendance_category')->all() : [];
+
+        return Rule::in(array_unique([...self::categories(), ...self::DEFAULT_CATEGORIES, ...$recorded]));
+    }
+
+    /** Kategori yang karyawannya tetap masuk, sehingga punya jam masuk dan jam pulang. */
+    public static function isPresent(string $category): bool
+    {
+        return in_array(HcmAttendanceYearService::label($category), ['Hadir', 'Telat', 'P. Cepat'], true);
+    }
+
+    /**
+     * Hari kerja yang belum tiba sudah berstatus awal Hadir. Tidak perlu disimpan sebagai catatan,
+     * karena catatan akan ikut dihitung di uang makan padahal harinya belum terjadi.
+     */
+    public static function isAlreadyDefault(string $date, string $category, bool $hasRecord): bool
+    {
+        return ! $hasRecord && HcmAttendanceYearService::label($category) === 'Hadir' && Carbon::parse($date)->isAfter(today());
+    }
 
     protected $fillable = [
         'attendance_date',

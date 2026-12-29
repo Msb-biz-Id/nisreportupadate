@@ -34,7 +34,7 @@ class HcmAttendanceWaSummaryService
             ->get()
             ->keyBy('employee_id');
 
-        $leaves = HcmLeaveRequest::where('status', 'APPROVED')
+        $leaves = HcmLeaveRequest::approved()
             ->where('start_date', '<=', $date)
             ->where('end_date', '>=', $date)
             ->whereIn('employee_id', $employeeIds)
@@ -293,7 +293,7 @@ class HcmAttendanceWaSummaryService
         $labels = app(HcmAttendanceYearService::class)->dayLabels($employees, $startOfMonth, $endOfMonth);
 
         $totalLateCount = 0;
-        $totalOvertimeHours = (float) HcmOvertime::whereIn('employee_id', $employeeIds)
+        $totalOvertimeHours = (float) HcmOvertime::confirmed()->whereIn('employee_id', $employeeIds)
             ->whereBetween('overtime_date', [$startOfMonth->toDateString(), $endOfMonth->toDateString()])->sum('duration_hours');
         $totalIzinDays = 0;
         $totalSakitDays = 0;

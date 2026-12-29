@@ -173,7 +173,7 @@ class HcmContractController extends Controller
             $uploaded = HcmFileStorageService::uploadFile(
                 $request->file('file_contract'),
                 HcmFileStorageService::FOLDER_CONTRACTS,
-                $employee?->name
+                $employee
             );
             $fileUrl = $uploaded['url'];
         }
@@ -254,7 +254,7 @@ class HcmContractController extends Controller
             $uploaded = HcmFileStorageService::uploadFile(
                 $request->file('file_contract'),
                 HcmFileStorageService::FOLDER_CONTRACTS,
-                $contract->employee?->name
+                $contract->employee
             );
             $fileUrl = $uploaded['url'];
         }
@@ -306,7 +306,7 @@ class HcmContractController extends Controller
         $uploaded = HcmFileStorageService::uploadFile(
             $request->file('file_contract'),
             HcmFileStorageService::FOLDER_CONTRACTS,
-            $contract->employee?->name
+            $contract->employee
         );
 
         $contract->update([

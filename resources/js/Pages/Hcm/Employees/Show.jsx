@@ -1,6 +1,6 @@
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { formatDate, toDateInput } from '@/lib/utils';
-import { compressImageForUpload } from '@/lib/imageCompression';
+import { EmployeeAvatar, EmployeePortrait, PhotoCropDialog, PhotoPickButton } from '@/Components/Hcm/EmployeePhoto';
 import { useCan } from '@/lib/permissions';
 import { useState, useMemo } from 'react';
 import {
@@ -24,7 +24,7 @@ import {
     GraduationCap,
     TrendingUp,
     FileCheck,
-    Camera,
+    Crop,
     Printer,
     Trash2,
     Edit2,
@@ -37,8 +37,12 @@ import {
     Paperclip,
     ShieldAlert,
     Filter,
+    Share2,
 } from 'lucide-react';
+import { SocialLink } from '@/Components/Hcm/SocialMediaFields';
+import { socialAccounts } from '@/lib/socialMedia';
 import AppLayout from '@/Layouts/AppLayout';
+import { attendanceCode, LEAVE_STATUS } from '@/lib/attendance';
 import UniversalDocumentViewer from '@/Components/Hcm/UniversalDocumentViewer';
 import OffboardEmployeeDialog from '@/Components/Hcm/OffboardEmployeeDialog';
 import IssueLetterDialog from '@/Components/Hcm/IssueLetterDialog';
@@ -74,6 +78,7 @@ import {
     SelectValue,
 } from '@/Components/ui/select';
 import { SearchableSelect } from '@/Components/ui/searchable-select';
+import { hoursText, OVERTIME_STATUS } from '@/lib/overtime';
 
 const toOptions = (arr) => (arr || []).map((v) => (typeof v === 'string' ? { value: v, label: v } : v));
 
@@ -89,6 +94,7 @@ export default function EmployeeShow({
 }) {
     const [activeTab, setActiveTab] = useState('biodata');
     const canViewSalary = useCan('hcm.view-compensation', 'hcm.manage-compensation');
+    const canManageEmployees = useCan('hcm.manage-employees');
     const canManageSalary = useCan('hcm.manage-compensation');
 
     // State Modals
@@ -102,8 +108,18 @@ export default function EmployeeShow({
         setPdfPreview({ url: `${dossierUrl}?action=stream`, name: `${isIntern ? 'Buku Riwayat Magang' : 'Buku Riwayat Karyawan'} - ${employee.name}` });
     const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
     const [photoUploadError, setPhotoUploadError] = useState('');
-    const [photoPreview, setPhotoPreview] = useState(null); // tampil langsung selagi foto dikirim
-    const photoSrc = photoPreview || employee.photo_url;
+    const [photoSource, setPhotoSource] = useState(null); // foto yang sedang diatur
+    const savePhoto = (data) => {
+        setPhotoSource(null);
+        setPhotoUploadError('');
+        router.post(route('hcm.employees.photo.update', employee.employee_code || employee.id), data, {
+            forceFormData: true,
+            preserveScroll: true,
+            onStart: () => setIsUploadingPhoto(true),
+            onError: (errors) => setPhotoUploadError(errors?.photo || 'Gagal menyimpan foto.'),
+            onFinish: () => setIsUploadingPhoto(false),
+        });
+    };
 
     // Form Tambah Kontrak Baru
     const contractForm = useForm({
@@ -384,37 +400,36 @@ export default function EmployeeShow({
     };
 
     const getAttCategoryBadge = (category, lateMinutes = 0) => {
-        switch (category) {
-            case 'Terlambat':
+        switch (attendanceCode(category)) {
+            case 'T':
                 return (
                     <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-700 text-xs gap-1 font-semibold">
                         <Clock className="w-3 h-3 text-amber-600" />
                         Terlambat {lateMinutes > 0 ? `(+${lateMinutes} mnt)` : ''}
                     </Badge>
                 );
-            case 'Izin':
-            case 'Dinas Luar':
+            case 'I':
                 return (
                     <Badge variant="outline" className="border-sky-300 bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-700 text-xs gap-1 font-semibold">
                         <FileText className="w-3 h-3 text-sky-600" />
                         {category}
                     </Badge>
                 );
-            case 'Sakit':
+            case 'S':
                 return (
                     <Badge variant="outline" className="border-indigo-300 bg-indigo-50 text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-700 text-xs gap-1 font-semibold">
                         <AlertCircle className="w-3 h-3 text-indigo-600" />
                         Sakit
                     </Badge>
                 );
-            case 'Alpha/Mangkir':
+            case 'A':
                 return (
                     <Badge variant="outline" className="border-rose-300 bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-700 text-xs gap-1 font-semibold">
                         <XCircle className="w-3 h-3 text-rose-600" />
-                        Alpha / Mangkir
+                        {category}
                     </Badge>
                 );
-            case 'Pulang Cepat':
+            case 'P':
                 return (
                     <Badge variant="outline" className="border-orange-300 bg-orange-50 text-orange-700 dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-700 text-xs gap-1 font-semibold">
                         <Clock className="w-3 h-3 text-orange-600" />
@@ -441,12 +456,9 @@ export default function EmployeeShow({
     const filteredAttendanceRecords = useMemo(() => {
         return (attendanceRecords || []).filter((rec) => {
             if (attRecordCategory !== 'all') {
-                if (attRecordCategory === 'Terlambat' && rec.attendance_category !== 'Terlambat') return false;
-                if (attRecordCategory === 'Izin' && !['Izin', 'Dinas Luar'].includes(rec.attendance_category)) return false;
-                if (attRecordCategory === 'Sakit' && rec.attendance_category !== 'Sakit') return false;
-                if (attRecordCategory === 'Cuti' && !rec.attendance_category?.includes('Cuti')) return false;
-                if (attRecordCategory === 'Alpha' && rec.attendance_category !== 'Alpha/Mangkir') return false;
-                if (attRecordCategory === 'Pulang Cepat' && rec.attendance_category !== 'Pulang Cepat') return false;
+                const code = attendanceCode(rec.attendance_category);
+                const wanted = { Terlambat: ['T'], Izin: ['I'], Sakit: ['S'], Cuti: ['C', 'L'], Alpha: ['A'], 'Pulang Cepat': ['P'] }[attRecordCategory];
+                if (wanted && !wanted.includes(code)) return false;
             }
 
             if (attRecordSearch.trim()) {
@@ -524,21 +536,12 @@ export default function EmployeeShow({
                 {/* Profile Canvas Banner */}
                 <div className="flex flex-col gap-4 p-4 rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-xs lg:flex-row lg:items-center lg:justify-between">
                     <div className="flex items-center gap-3.5 min-w-0">
-                        {employee.photo_url ? (
-                            <img
-                                src={employee.photo_url}
-                                alt={employee.name}
-                                className="h-14 w-14 rounded-xl object-cover border border-zinc-200 dark:border-zinc-700 shadow-xs shrink-0"
-                            />
-                        ) : (
-                            <div className={`flex h-14 w-14 items-center justify-center rounded-xl font-bold text-base shadow-xs shrink-0 ${
-                                isIntern
-                                    ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
-                                    : 'bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
-                            }`}>
-                                {employee.name.charAt(0).toUpperCase()}
-                            </div>
-                        )}
+                        <EmployeeAvatar
+                            src={employee.photo_url}
+                            name={employee.name}
+                            className="h-14 w-14 text-base"
+                            fallbackClassName={isIntern ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' : ''}
+                        />
                         <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
                                 <h1 className="text-base sm:text-lg font-bold tracking-tight text-zinc-900 dark:text-zinc-100 truncate">
@@ -639,92 +642,39 @@ export default function EmployeeShow({
                         {/* Ringkasan Profil Card */}
                         <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-sm md:col-span-1 self-start">
                             <CardHeader className="text-center pb-2">
-                                <div className="relative mx-auto w-28">
-                                    <div className="w-28 h-36 mx-auto rounded-lg overflow-hidden border-2 border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 shadow-sm flex items-center justify-center">
-                                        {photoSrc ? (
-                                            <img
-                                                src={photoSrc}
-                                                alt={employee.name}
-                                                className={`w-full h-full object-cover ${isUploadingPhoto ? 'opacity-60' : ''}`}
-                                            />
-                                        ) : (
-                                            <div className="flex flex-col items-center justify-center text-zinc-400 p-2 text-center">
-                                                <User className="h-10 w-10 mb-1 opacity-40" />
-                                                <span className="text-[10px] font-medium leading-tight">Pasfoto 3x4 Resmi</span>
-                                            </div>
-                                        )}
-                                    </div>
-                                    <div className="flex items-center justify-center gap-1.5 mt-2">
-                                        <label
-                                            htmlFor="quick-photo-input"
-                                            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:hover:bg-indigo-900 dark:text-indigo-300 text-[11px] font-medium cursor-pointer border border-indigo-200 dark:border-indigo-800 transition"
-                                            title="Unggah / Perbarui Pasfoto Resmi"
-                                        >
-                                            <Camera className="h-3 w-3" />
-                                            <span>{isUploadingPhoto ? 'Memproses...' : employee.photo_url ? 'Ganti Foto' : 'Upload Foto'}</span>
-                                            <input
-                                                id="quick-photo-input"
-                                                type="file"
-                                                accept=".jpg,.jpeg,.png,.webp"
-                                                className="hidden"
-                                                disabled={isUploadingPhoto}
-                                                onChange={async (e) => {
-                                                    const file = e.target.files?.[0];
-                                                    if (!file) return;
-                                                    setPhotoUploadError('');
-                                                    setIsUploadingPhoto(true);
-                                                    try {
-                                                        const compressed = await compressImageForUpload(file);
-                                                        const preview = URL.createObjectURL(compressed);
-                                                        setPhotoPreview(preview);
-                                                        const formData = new FormData();
-                                                        formData.append('photo', compressed);
-                                                        router.post(route('hcm.employees.photo.update', employee.employee_code || employee.id), formData, {
-                                                            forceFormData: true,
-                                                            preserveScroll: true,
-                                                            onError: (errors) => {
-                                                                setPhotoUploadError(errors?.photo || 'Gagal mengunggah foto.');
-                                                            },
-                                                            onFinish: () => {
-                                                                setIsUploadingPhoto(false);
-                                                                setPhotoPreview(null);
-                                                                URL.revokeObjectURL(preview);
-                                                            },
-                                                        });
-                                                    } catch {
-                                                        setPhotoUploadError('Gagal memproses foto. Gunakan JPG, PNG, atau WebP.');
-                                                        setIsUploadingPhoto(false);
-                                                    } finally {
-                                                        e.target.value = '';
-                                                    }
-                                                }}
-                                            />
-                                        </label>
+                                <EmployeePortrait
+                                    src={employee.photo_url}
+                                    name={employee.name}
+                                    className={`mx-auto ${isUploadingPhoto ? 'opacity-60' : ''}`}
+                                />
+                                {canManageEmployees && (
+                                    <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
+                                        <PhotoPickButton onPick={setPhotoSource} disabled={isUploadingPhoto}>
+                                            {isUploadingPhoto ? 'Menyimpan...' : employee.photo_url ? 'Ganti Foto' : 'Upload Foto'}
+                                        </PhotoPickButton>
                                         {employee.photo_url && (
-                                            <button
-                                                type="button"
-                                                onClick={() => {
-                                                    if (confirm('Yakin ingin menghapus foto profil ini?')) {
-                                                        router.post(route('hcm.employees.photo.update', employee.employee_code || employee.id), {
-                                                            remove_photo: true,
-                                                        }, {
-                                                            preserveScroll: true,
-                                                        });
-                                                    }
-                                                }}
-                                                className="p-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-600 dark:bg-rose-950 dark:hover:bg-rose-900 dark:text-rose-400 border border-rose-200 dark:border-rose-800 transition"
-                                                title="Hapus Foto"
-                                            >
-                                                <Trash2 className="h-3 w-3" />
-                                            </button>
+                                            <>
+                                                <Button type="button" variant="outline" size="sm" className="h-8 text-xs" disabled={isUploadingPhoto} onClick={() => setPhotoSource(employee.photo_url)}>
+                                                    <Crop className="mr-1.5 h-3.5 w-3.5" />
+                                                    Atur Foto
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    className="h-8 w-8 text-rose-600 hover:text-rose-700"
+                                                    title="Hapus Foto"
+                                                    disabled={isUploadingPhoto}
+                                                    onClick={() => confirm('Yakin ingin menghapus foto profil ini?') && savePhoto({ remove_photo: true })}
+                                                >
+                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                </Button>
+                                            </>
                                         )}
                                     </div>
-                                    {photoUploadError && (
-                                        <p className="mt-1.5 text-[10px] text-rose-600 dark:text-rose-400 text-center max-w-[130px] mx-auto">
-                                            {photoUploadError}
-                                        </p>
-                                    )}
-                                </div>
+                                )}
+                                {photoUploadError && <p className="text-xs text-rose-600 dark:text-rose-400">{photoUploadError}</p>}
+                                <PhotoCropDialog source={photoSource} onClose={() => setPhotoSource(null)} onDone={(photo) => savePhoto({ photo })} />
                                 <CardTitle className="text-base font-semibold mt-2 text-zinc-900 dark:text-zinc-100">{employee.name}</CardTitle>
                                 <CardDescription className="text-sm">
                                     {employee.nickname ? `Panggilan ${employee.nickname}` : employee.employee_code}
@@ -753,6 +703,13 @@ export default function EmployeeShow({
                                 icon={MapPin}
                                 items={employee.address_details || []}
                             />
+                            {employee.social_media && (
+                                <InfoCard
+                                    title="Media Sosial"
+                                    icon={Share2}
+                                    items={socialAccounts(employee.social_media).map((account) => [account.label, <SocialLink key={account.key} account={account} />])}
+                                />
+                            )}
                             <InfoCard
                                 title="Status Kepegawaian"
                                 icon={Briefcase}
@@ -1772,8 +1729,8 @@ export default function EmployeeShow({
                                                     <TableCell className="text-xs text-center font-semibold">{lr.total_days} Hari</TableCell>
                                                     <TableCell className="text-xs text-zinc-600">{lr.reason}</TableCell>
                                                     <TableCell className="text-center">
-                                                        <Badge className={`text-xs ${lr.status === 'APPROVED' ? 'bg-emerald-500/10 text-emerald-600' : lr.status === 'REJECTED' ? 'bg-rose-500/10 text-rose-600' : 'bg-amber-500/10 text-amber-600'}`}>
-                                                            {lr.status}
+                                                        <Badge className={`text-xs border ${LEAVE_STATUS[lr.status]?.class || ''}`}>
+                                                            {LEAVE_STATUS[lr.status]?.label || lr.status}
                                                         </Badge>
                                                     </TableCell>
                                                 </TableRow>
@@ -1834,7 +1791,10 @@ export default function EmployeeShow({
                                                     </Badge>
                                                 </TableCell>
                                                 <TableCell className="text-center text-xs font-mono font-semibold">
-                                                    {parseFloat(ot.duration_hours).toFixed(1)} Jam
+                                                    {hoursText(ot.duration_hours)}
+                                                    <div className="text-[10px] font-normal text-zinc-400">
+                                                        {ot.confirmed_at ? `pengajuan ${hoursText(ot.planned_hours)}` : 'pengajuan'}
+                                                    </div>
                                                 </TableCell>
                                                 <TableCell className="text-right text-xs font-mono font-bold text-zinc-900 dark:text-zinc-100">
                                                     {formatRp(ot.total_amount)}
@@ -1844,12 +1804,12 @@ export default function EmployeeShow({
                                                         className={`text-[11px] ${
                                                             ot.batch?.status === 'PAID_COMPLETED'
                                                                 ? 'bg-emerald-500/10 text-emerald-600 border-emerald-300'
-                                                                : ot.batch?.status === 'APPROVED_BY_HCM'
+                                                                : ['APPROVED_BY_HCM', 'CONFIRMED'].includes(ot.batch?.status)
                                                                 ? 'bg-amber-500/10 text-amber-600 border-amber-300'
                                                                 : 'bg-zinc-500/10 text-zinc-600'
                                                         }`}
                                                     >
-                                                        {ot.batch?.status === 'PAID_COMPLETED' ? 'Lunas (Paid)' : ot.batch?.status === 'APPROVED_BY_HCM' ? 'Sign HCM' : 'Draf'}
+                                                        {OVERTIME_STATUS[ot.batch?.status]?.short || 'Draft'}
                                                     </Badge>
                                                 </TableCell>
                                                 <TableCell className="text-xs text-zinc-600 dark:text-zinc-400">

@@ -26,14 +26,16 @@ class HcmAttendanceYearService
      * Hari sebelum tanggal masuk, setelah tanggal keluar, dan hari yang belum tiba tidak dimuat,
      * kecuali memang ada catatan presensinya.
      *
+     * @param  bool  $fillFuture  isi juga hari yang belum tiba dengan status awalnya (Hadir). Hanya untuk
+     *                            tampilan: rekap dan uang makan tidak boleh menghitung hari yang belum terjadi.
      * @param  Collection<int, HcmEmployee>  $employees
      * @return array<int, array<string, string>>
      */
-    public function dayLabels(Collection $employees, Carbon $start, Carbon $end): array
+    public function dayLabels(Collection $employees, Carbon $start, Carbon $end, bool $fillFuture = false): array
     {
         $ids = $employees->pluck('id');
         $range = [$start->toDateString(), $end->toDateString()];
-        $today = today()->toDateString();
+        $lastDay = $fillFuture ? $range[1] : today()->toDateString();
 
         $records = [];
         foreach (HcmAttendance::whereIn('employee_id', $ids)->whereBetween('attendance_date', $range)->toBase()->get(['employee_id', 'attendance_date', 'attendance_category']) as $r) {
@@ -46,7 +48,7 @@ class HcmAttendanceYearService
             }
         }
         $leaves = [];
-        foreach (HcmLeaveRequest::whereIn('employee_id', $ids)->where('status', 'APPROVED')->where('start_date', '<=', $range[1])->where('end_date', '>=', $range[0])->get() as $l) {
+        foreach (HcmLeaveRequest::approved()->whereIn('employee_id', $ids)->where('start_date', '<=', $range[1])->where('end_date', '>=', $range[0])->get() as $l) {
             $leaves[$l->employee_id][] = [Carbon::parse($l->start_date)->toDateString(), Carbon::parse($l->end_date)->toDateString(), self::label($l->leave_type) ?? 'Izin'];
         }
         $exits = HcmOffboarding::whereIn('employee_id', $ids)->pluck('exit_date', 'employee_id');
@@ -61,7 +63,7 @@ class HcmAttendanceYearService
             $joined = $employee->join_date ?: $employee->original_join_date;
             $from = $joined ? Carbon::parse($joined)->toDateString() : '';
             $exit = $exits->get($employee->id);
-            $until = $exit ? min($today, Carbon::parse($exit)->toDateString()) : $today;
+            $until = $exit ? min($lastDay, Carbon::parse($exit)->toDateString()) : $lastDay;
             $offDay = $employee->getWeeklyOffDayNumber();
 
             $row = [];
@@ -182,6 +184,10 @@ class HcmAttendanceYearService
         return $days > 0 ? floor(self::present($row) / $days * 100) . '%' : '-';
     }
 
+    /**
+     * Kelompok hitungan untuk satu kategori. Nama kategori bisa diubah di Master Data, jadi dibaca dari
+     * kata kuncinya; nama baru yang tidak dikenali dihitung Izin. Samakan dengan lib/attendance.js.
+     */
     public static function label(?string $category): ?string
     {
         $c = mb_strtolower((string) $category);
@@ -192,11 +198,10 @@ class HcmAttendanceYearService
             str_contains($c, 'cuti') || $c === 'leave' => 'Cuti',
             str_contains($c, 'pulang') || $c === 'early_leave' => 'P. Cepat',
             str_contains($c, 'terlambat') || $c === 'late' => 'Telat',
-            str_contains($c, 'alpha') || str_contains($c, 'mangkir') => 'Alpha',
+            str_contains($c, 'alpha') || str_contains($c, 'mangkir') || str_contains($c, 'tidak hadir') => 'Alpha',
             str_contains($c, 'sakit') || $c === 'sick' => 'Sakit',
-            str_contains($c, 'izin') || str_contains($c, 'dinas') || $c === 'permit' => 'Izin',
-            $c === 'hadir' || $c === 'present' => 'Hadir',
-            default => null,
+            str_contains($c, 'hadir') || $c === 'present' => 'Hadir',
+            default => 'Izin',
         };
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Exports\Sheets\Hcm;
 
+use App\Models\Hcm\HcmOvertime;
 use App\Models\Hcm\HcmOvertimeBatch;
 use App\Services\HcmPdfHelper;
 use Maatwebsite\Excel\Concerns\FromArray;
@@ -58,7 +59,7 @@ class HcmOvertimeSummarySheet implements FromArray, WithTitle, ShouldAutoSize, W
         $out[] = ['INFORMASI VOUCHER & REKAPITULASI BIAYA', '', '', ''];
         $this->metaStartRow = count($out) + 1;
         $out[] = ['No', 'Komponen / Parameter', 'Keterangan / Nilai', 'Satuan / Detail'];
-        $out[] = [1, 'Nomor / Kode Batch', $this->batch->batch_code, 'Dokumen Sah'];
+        $out[] = [1, 'Kode / Nama Batch', $this->batch->label(), 'Dokumen Sah'];
         $out[] = [
             2, 'Periode Pelaksanaan Lembur',
             $this->batch->period_start?->format('d/m/Y') . ' s.d. ' . $this->batch->period_end?->format('d/m/Y'),
@@ -67,9 +68,9 @@ class HcmOvertimeSummarySheet implements FromArray, WithTitle, ShouldAutoSize, W
         $out[] = [3, 'Tanggal Pencairan / Bayar', $this->batch->payout_date?->format('d/m/Y') ?: '-', 'Payroll'];
         $out[] = [4, 'Departemen / Unit Kerja', $this->batch->department ?: 'Semua Departemen', 'Lingkup'];
         $out[] = [5, 'Metode Pembayaran', $this->batch->payment_method ?: 'Transfer Payroll', 'Kas / Bank'];
-        $out[] = [6, 'Status Voucher', $this->batch->status ?: 'APPROVED_BY_HCM', 'Otorisasi'];
+        $out[] = [6, 'Status Voucher', HcmOvertimeBatch::STATUS_LABELS[$this->batch->status] ?? $this->batch->status, 'Otorisasi'];
         $out[] = [7, 'Total Karyawan Lembur', $totalEmployees, 'Orang'];
-        $out[] = [8, 'Total Jam Lembur Disetujui', $totalHours, 'Jam Kerja'];
+        $out[] = [8, 'Total Jam Pengajuan / Realisasi', HcmOvertime::hoursText((float) $this->batch->overtimes->sum('planned_hours')) . ' / ' . ($this->batch->isConfirmed() ? HcmOvertime::hoursText($totalHours) : 'menunggu konfirmasi'), 'Jam Kerja'];
         $out[] = [9, 'Rata-rata Durasi Lembur per Orang', $avgHours, 'Jam / Orang'];
         $out[] = [10, 'Total Beban Biaya Lembur', 'Rp ' . number_format($totalAmount, 0, ',', '.'), 'Rupiah Bersih'];
         $out[] = [11, 'Rata-rata Upah Lembur per Orang', 'Rp ' . number_format($avgPay, 0, ',', '.'), 'Rupiah / Orang'];

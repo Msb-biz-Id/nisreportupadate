@@ -30,7 +30,9 @@ import {
 import { useCan } from '@/lib/permissions';
 import WhatsAppSummaryModal from './Components/WhatsAppSummaryModal';
 import AppLayout from '@/Layouts/AppLayout';
+import { EmployeeAvatar } from '@/Components/Hcm/EmployeePhoto';
 import { toDateInput } from '@/lib/utils';
+import { attendanceCode, ATTENDANCE_COLORS, withCurrent } from '@/lib/attendance';
 import CanLink from '@/Components/CanLink';
 import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
@@ -64,6 +66,7 @@ export default function AttendanceIndex({
     divisions = [],
     shifts = [],
     attachmentStatuses = [],
+    attendanceCategories = [],
     activeEmployeesForGatePass = [],
     activeEmployeesForBulk = [],
     metrics = {},
@@ -109,14 +112,15 @@ export default function AttendanceIndex({
     });
 
     // Form Bulk Shift / Absensi Massal
-    const [bulkTargetMode, setBulkTargetMode] = useState('all'); // 'all' | 'specific'
+    const [bulkTargetMode, setBulkTargetMode] = useState('specific'); // 'all' | 'specific'
     const [bulkEmployeeSearch, setBulkEmployeeSearch] = useState('');
     const bulkShiftForm = useForm({
         date: dailyDate,
+        end_date: '',
         department: 'all',
         division: 'all',
         employee_ids: [],
-        attendance_category: 'Izin',
+        attendance_category: attendanceCategories.find((c) => attendanceCode(c) === 'I') || attendanceCategories[0] || '',
         clock_in: '08:00',
         clock_out: '17:00',
         notes: '',
@@ -367,34 +371,13 @@ export default function AttendanceIndex({
             );
         }
 
-        const cat = record.category;
-        let badgeChar = '-';
-        let badgeColor = 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400';
-
-        if (cat === 'Hadir') {
-            badgeChar = 'H';
-            badgeColor = 'bg-emerald-500 text-white font-bold shadow-xs';
-        } else if (cat === 'Terlambat') {
-            badgeChar = 'T';
-            badgeColor = 'bg-amber-500 text-white font-bold shadow-xs';
-        } else if (cat === 'Izin' || cat === 'Dinas Luar') {
-            badgeChar = 'I';
-            badgeColor = 'bg-sky-500 text-white font-semibold shadow-xs';
-        } else if (cat === 'Sakit') {
-            badgeChar = 'S';
-            badgeColor = 'bg-purple-500 text-white font-semibold shadow-xs';
-        } else if (cat && cat.includes('Cuti')) {
-            badgeChar = 'C';
-            badgeColor = 'bg-teal-500 text-white font-semibold shadow-xs';
-        } else if (cat === 'Alpha/Mangkir') {
-            badgeChar = 'A';
-            badgeColor = 'bg-rose-500 text-white font-bold shadow-xs';
-        }
+        const badgeChar = attendanceCode(record.category);
+        const badgeColor = `${ATTENDANCE_COLORS[badgeChar]} font-bold shadow-xs`;
 
         return (
             <span
-                className={`inline-flex items-center justify-center w-5 h-5 rounded text-[10px] cursor-pointer transition-transform hover:scale-115 ${badgeColor}`}
-                title={`${record.category}${record.clock_in ? ` (${record.clock_in} - ${record.clock_out || '?'})` : ''}${record.notes ? `\nCatatan: ${record.notes}` : ''}`}
+                className={`inline-flex items-center justify-center w-5 h-5 rounded text-[10px] cursor-pointer transition-transform hover:scale-115 ${badgeColor} ${record.is_planned ? 'opacity-40' : ''}`}
+                title={`${record.category}${record.is_planned ? ' - status awal, belum dihitung di rekap' : ''}${record.clock_in ? ` (${record.clock_in} - ${record.clock_out || '?'})` : ''}${record.notes ? `\nCatatan: ${record.notes}` : ''}`}
             >
                 {badgeChar}
             </span>
@@ -448,13 +431,14 @@ export default function AttendanceIndex({
                 let clockIn = r.clock_in;
                 let clockOut = r.clock_out;
 
-                if (status === 'Hadir') {
+                const code = attendanceCode(status);
+                if (code === 'H') {
                     clockIn = clockIn || '08:00';
                     clockOut = clockOut || '17:00';
-                } else if (status === 'Terlambat') {
+                } else if (code === 'T') {
                     clockIn = '08:30';
                     clockOut = clockOut || '17:00';
-                } else if (['Izin', 'Sakit', 'Cuti', 'Alpha/Mangkir'].includes(status)) {
+                } else if (['I', 'S', 'C', 'A', 'L'].includes(code)) {
                     clockIn = null;
                     clockOut = null;
                 }
@@ -517,10 +501,12 @@ export default function AttendanceIndex({
             ...data,
             date: data.date || dailyDate,
             employee_ids: bulkTargetMode === 'specific' ? data.employee_ids : [],
-        })).post(route('hcm.attendance.set-bulk'), {
+        }));
+        bulkShiftForm.post(route('hcm.attendance.set-bulk'), {
             preserveScroll: true,
             onSuccess: () => {
                 setIsBulkShiftModalOpen(false);
+                bulkShiftForm.setData((prev) => ({ ...prev, end_date: '', employee_ids: [], notes: '' }));
             },
         });
     };
@@ -568,18 +554,11 @@ export default function AttendanceIndex({
             if (dailyStatusFilter === 'unmarked') {
                 return !row.attendance_category && !row.has_active_leave && !row.is_off_day;
             }
-            if (dailyStatusFilter === 'Hadir') {
-                return row.attendance_category === 'Hadir' || row.attendance_category === 'PRESENT';
-            }
-            if (dailyStatusFilter === 'Terlambat') {
-                return row.attendance_category === 'Terlambat' || row.attendance_category === 'LATE';
-            }
-            if (dailyStatusFilter === 'leave_sick') {
-                return ['Izin', 'Sakit', 'Cuti', 'Dinas Luar', 'PERMIT', 'SICK', 'LEAVE'].includes(row.attendance_category) || row.has_active_leave;
-            }
-            if (dailyStatusFilter === 'Alpha/Mangkir') {
-                return row.attendance_category === 'Alpha/Mangkir' || row.attendance_category === 'ALPHA';
-            }
+            const code = attendanceCode(row.attendance_category);
+            if (dailyStatusFilter === 'Hadir') return code === 'H';
+            if (dailyStatusFilter === 'Terlambat') return code === 'T';
+            if (dailyStatusFilter === 'leave_sick') return ['I', 'S', 'C', 'L'].includes(code) || row.has_active_leave;
+            if (dailyStatusFilter === 'Alpha/Mangkir') return code === 'A';
             return true;
         });
     }, [dailyRows, searchTerm, dailyStatusFilter]);
@@ -648,12 +627,14 @@ export default function AttendanceIndex({
             cell: ({ row }) => {
                 const r = row.original;
                 const quick = [
-                    { key: 'Hadir', label: 'H', title: 'Set Hadir (08:00 - 17:00)', active: 'bg-emerald-600 text-white shadow-xs', idle: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 hover:bg-emerald-200' },
-                    { key: 'Terlambat', label: 'T', title: 'Set Terlambat (08:30 - 17:00)', active: 'bg-amber-600 text-white shadow-xs', idle: 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 hover:bg-amber-200' },
-                    { key: 'Izin', label: 'I', title: 'Set Izin', active: 'bg-sky-600 text-white shadow-xs', idle: 'bg-sky-100 text-sky-700 dark:bg-sky-950/50 hover:bg-sky-200' },
-                    { key: 'Sakit', label: 'S', title: 'Set Sakit', active: 'bg-purple-600 text-white shadow-xs', idle: 'bg-purple-100 text-purple-700 dark:bg-purple-950/50 hover:bg-purple-200' },
-                    { key: 'Alpha/Mangkir', label: 'A', title: 'Set Alpha / Mangkir', active: 'bg-rose-600 text-white shadow-xs', idle: 'bg-rose-100 text-rose-700 dark:bg-rose-950/50 hover:bg-rose-200' },
-                ];
+                    { label: 'H', title: 'Set Hadir (08:00 - 17:00)', active: 'bg-emerald-600 text-white shadow-xs', idle: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 hover:bg-emerald-200' },
+                    { label: 'T', title: 'Set Terlambat (08:30 - 17:00)', active: 'bg-amber-600 text-white shadow-xs', idle: 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 hover:bg-amber-200' },
+                    { label: 'I', title: 'Set Izin', active: 'bg-sky-600 text-white shadow-xs', idle: 'bg-sky-100 text-sky-700 dark:bg-sky-950/50 hover:bg-sky-200' },
+                    { label: 'S', title: 'Set Sakit', active: 'bg-purple-600 text-white shadow-xs', idle: 'bg-purple-100 text-purple-700 dark:bg-purple-950/50 hover:bg-purple-200' },
+                    { label: 'A', title: 'Set Alpha / Mangkir', active: 'bg-rose-600 text-white shadow-xs', idle: 'bg-rose-100 text-rose-700 dark:bg-rose-950/50 hover:bg-rose-200' },
+                ]
+                    .map((q) => ({ ...q, key: attendanceCategories.find((c) => attendanceCode(c) === q.label) }))
+                    .filter((q) => q.key);
                 return (
                     <div>
                         <select
@@ -662,13 +643,7 @@ export default function AttendanceIndex({
                             className="w-full h-8 text-xs rounded-md border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 focus:ring-indigo-500 focus:border-indigo-500 font-medium"
                         >
                             <option value="">{r.is_off_day ? '-- Libur Rutin Mingguan --' : '-- Belum Diabsen --'}</option>
-                            <option value="Hadir">Hadir Tepat</option>
-                            <option value="Terlambat">Terlambat</option>
-                            <option value="Izin">Izin</option>
-                            <option value="Sakit">Sakit</option>
-                            <option value="Cuti">Cuti</option>
-                            <option value="Dinas Luar">Dinas Luar</option>
-                            <option value="Alpha/Mangkir">Alpha / Mangkir</option>
+                            {withCurrent(attendanceCategories, r.attendance_category).map((c) => <option key={c} value={c}>{c}</option>)}
                         </select>
                         <div className="flex items-center gap-1 mt-1">
                             {quick.map((q) => (
@@ -677,7 +652,7 @@ export default function AttendanceIndex({
                                     type="button"
                                     title={q.title}
                                     onClick={() => handleQuickSetRowStatus(r.employee_id, q.key)}
-                                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${r.attendance_category === q.key ? q.active : q.idle}`}
+                                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${attendanceCode(r.attendance_category) === q.label ? q.active : q.idle}`}
                                 >
                                     {q.label}
                                 </button>)
@@ -766,17 +741,7 @@ export default function AttendanceIndex({
                 const permit = row.original;
                 return (
                     <div className="flex items-center gap-2.5">
-                        {permit.employee?.photo_url ? (
-                            <img
-                                src={permit.employee.photo_url}
-                                alt={permit.employee.name}
-                                className="h-8 w-8 rounded-full object-cover border border-zinc-200 dark:border-zinc-700 shrink-0"
-                            />
-                        ) : (
-                            <div className="h-8 w-8 rounded-full bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-bold flex items-center justify-center shrink-0 text-xs">
-                                {(permit.employee?.name || '?').charAt(0)}
-                            </div>
-                        )}
+                        <EmployeeAvatar src={permit.employee?.photo_url} name={permit.employee?.name} />
                         <div className="min-w-0">
                             <span className="font-semibold text-zinc-900 dark:text-zinc-100 block truncate">
                                 {permit.employee?.name || '-'}
@@ -1390,7 +1355,7 @@ export default function AttendanceIndex({
                                             ))}
 
                                             {/* Rekapitulasi Baris */}
-                                            <th className="p-1.5 text-center font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50/40 dark:bg-emerald-950/20 min-w-[32px]" title="Hadir Tepat">H</th>
+                                            <th className="p-1.5 text-center font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50/40 dark:bg-emerald-950/20 min-w-[32px]" title="Hadir Tepat (sampai hari ini)">H</th>
                                             <th className="p-1.5 text-center font-bold text-amber-700 dark:text-amber-400 bg-amber-50/40 dark:bg-amber-950/20 min-w-[32px]" title="Terlambat">T</th>
                                             <th className="p-1.5 text-center font-bold text-sky-700 dark:text-sky-400 bg-sky-50/40 dark:bg-sky-950/20 min-w-[32px]" title="Izin / Dinas">I</th>
                                             <th className="p-1.5 text-center font-bold text-purple-700 dark:text-purple-400 bg-purple-50/40 dark:bg-purple-950/20 min-w-[32px]" title="Sakit">S</th>
@@ -1489,10 +1454,12 @@ export default function AttendanceIndex({
                                 <div className="flex flex-wrap items-center gap-3">
                                     <span className="font-semibold text-zinc-700 dark:text-zinc-300">Legenda:</span>
                                     <span className="flex items-center gap-1.5"><span className="w-4 h-4 rounded bg-emerald-500 text-white font-bold inline-flex items-center justify-center text-[9px]">H</span> Hadir Tepat</span>
+                                    <span className="flex items-center gap-1.5"><span className="w-4 h-4 rounded bg-emerald-500 opacity-40 text-white font-bold inline-flex items-center justify-center text-[9px]">H</span> Hadir otomatis (belum tiba)</span>
                                     <span className="flex items-center gap-1.5"><span className="w-4 h-4 rounded bg-amber-500 text-white font-bold inline-flex items-center justify-center text-[9px]">T</span> Terlambat</span>
+                                    <span className="flex items-center gap-1.5"><span className="w-4 h-4 rounded bg-orange-500 text-white font-bold inline-flex items-center justify-center text-[9px]">P</span> Pulang Cepat</span>
                                     <span className="flex items-center gap-1.5"><span className="w-4 h-4 rounded bg-sky-500 text-white font-semibold inline-flex items-center justify-center text-[9px]">I</span> Izin / Dinas</span>
                                     <span className="flex items-center gap-1.5"><span className="w-4 h-4 rounded bg-purple-500 text-white font-semibold inline-flex items-center justify-center text-[9px]">S</span> Sakit</span>
-                                    <span className="flex items-center gap-1.5"><span className="w-4 h-4 rounded bg-teal-500 text-white font-semibold inline-flex items-center justify-center text-[9px]">C</span> Cuti Tahunan</span>
+                                    <span className="flex items-center gap-1.5"><span className="w-4 h-4 rounded bg-teal-500 text-white font-semibold inline-flex items-center justify-center text-[9px]">C</span> Cuti</span>
                                     <span className="flex items-center gap-1.5"><span className="w-4 h-4 rounded bg-rose-500 text-white font-bold inline-flex items-center justify-center text-[9px]">A</span> Alpha</span>
                                     <span className="flex items-center gap-1.5"><span className="text-zinc-400 font-mono font-semibold">L</span> Libur Rutin</span>
                                 </div>
@@ -1974,13 +1941,7 @@ export default function AttendanceIndex({
                                 onChange={(e) => quickEditForm.setData('attendance_category', e.target.value)}
                                 className="w-full h-8 text-xs rounded-md border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900"
                             >
-                                <option value="Hadir">Hadir Tepat</option>
-                                <option value="Terlambat">Terlambat</option>
-                                <option value="Izin">Izin</option>
-                                <option value="Sakit">Sakit</option>
-                                <option value="Cuti">Cuti</option>
-                                <option value="Dinas Luar">Dinas Luar</option>
-                                <option value="Alpha/Mangkir">Alpha / Mangkir</option>
+                                {withCurrent(attendanceCategories, quickEditForm.data.attendance_category).map((c) => <option key={c} value={c}>{c}</option>)}
                             </select>
                         </div>
 
@@ -2050,7 +2011,7 @@ export default function AttendanceIndex({
                             Catat Presensi Massal (Izin / Sakit / Alpha / dll)
                         </DialogTitle>
                         <DialogDescription className="text-xs">
-                            Catat ketidakhadiran atau penyesuaian presensi secara massal per departemen, divisi, atau pilih karyawan tertentu.
+                            Semua karyawan otomatis Hadir di hari kerja. Catat di sini hanya yang izin, sakit, alpha, dan lainnya. Hari libur di dalam rentang tanggal dilewati.
                         </DialogDescription>
                     </DialogHeader>
 
@@ -2058,8 +2019,9 @@ export default function AttendanceIndex({
                         {/* 1. Tanggal & Kategori Presensi */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div className="space-y-1">
-                                <Label className="text-xs font-medium">Tanggal Presensi *</Label>
+                                <Label htmlFor="bulk_date" className="text-xs font-medium">Dari Tanggal *</Label>
                                 <Input
+                                    id="bulk_date"
                                     type="date"
                                     value={bulkShiftForm.data.date || dailyDate}
                                     onChange={(e) => bulkShiftForm.setData('date', e.target.value)}
@@ -2069,21 +2031,26 @@ export default function AttendanceIndex({
                             </div>
 
                             <div className="space-y-1">
+                                <Label htmlFor="bulk_end_date" className="text-xs font-medium">Sampai Tanggal (Opsional)</Label>
+                                <Input
+                                    id="bulk_end_date"
+                                    type="date"
+                                    min={bulkShiftForm.data.date || dailyDate}
+                                    value={bulkShiftForm.data.end_date}
+                                    onChange={(e) => bulkShiftForm.setData('end_date', e.target.value)}
+                                    className="h-8 text-xs font-mono"
+                                />
+                                {bulkShiftForm.errors.end_date && <p className="text-xs text-rose-600">{bulkShiftForm.errors.end_date}</p>}
+                            </div>
+
+                            <div className="space-y-1 sm:col-span-2">
                                 <Label className="text-xs font-medium">Kategori Presensi *</Label>
                                 <select
                                     value={bulkShiftForm.data.attendance_category}
                                     onChange={(e) => bulkShiftForm.setData('attendance_category', e.target.value)}
                                     className="w-full h-8 text-xs rounded-md border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 font-medium"
                                 >
-                                    <option value="Izin">Izin (Keperluan Pribadi / Keluarga)</option>
-                                    <option value="Sakit">Sakit (Istirahat Medis / Dokter)</option>
-                                    <option value="Alpha/Mangkir">Alpha / Mangkir (Tanpa Keterangan)</option>
-                                    <option value="Cuti">Cuti (Cuti Tahunan / Bersama)</option>
-                                    <option value="Dinas Luar">Dinas Luar (Tugas Lapangan)</option>
-                                    <option value="Terlambat">Terlambat (Datang Terlambat)</option>
-                                    <option value="Pulang Cepat">Pulang Cepat (Mendahului)</option>
-                                    <option value="Libur/Cuti Bersama">Libur / Cuti Bersama</option>
-                                    <option value="Hadir">Hadir (Hadir Normal / Override)</option>
+                                    {attendanceCategories.map((c) => <option key={c} value={c}>{c}</option>)}
                                 </select>
                             </div>
                         </div>
@@ -2249,7 +2216,7 @@ export default function AttendanceIndex({
                         </div>
 
                         {/* 4. Jam Masuk & Keluar (Hanya jika Terlambat / Pulang Cepat / Hadir) */}
-                        {['Terlambat', 'Pulang Cepat', 'Hadir'].includes(bulkShiftForm.data.attendance_category) && (
+                        {['H', 'T', 'P'].includes(attendanceCode(bulkShiftForm.data.attendance_category)) && (
                             <div className="grid grid-cols-2 gap-3 p-2.5 rounded-lg bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700">
                                 <div className="space-y-1">
                                     <Label className="text-xs font-medium">Jam Masuk</Label>
@@ -2294,7 +2261,7 @@ export default function AttendanceIndex({
                                 className="rounded border-zinc-300 text-indigo-600 focus:ring-indigo-500 h-3.5 w-3.5"
                             />
                             <Label htmlFor="override_check" className="text-xs text-zinc-600 dark:text-zinc-400 cursor-pointer">
-                                Timpa presensi yang sudah tercatat sebelumnya pada tanggal ini
+                                Timpa presensi yang sudah tercatat pada tanggal tersebut
                             </Label>
                         </div>
 

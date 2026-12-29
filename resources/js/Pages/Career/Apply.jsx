@@ -1,5 +1,9 @@
 import React, { useState } from 'react';
 import { Head, useForm, Link } from '@inertiajs/react';
+import FormErrorSummary from '@/Components/FormErrorSummary';
+import RegionPicker, { REGION_KEYS } from '@/Components/RegionPicker';
+import SocialMediaFields from '@/Components/Hcm/SocialMediaFields';
+import { socialFormData } from '@/lib/socialMedia';
 import {
     Briefcase,
     MapPin,
@@ -21,8 +25,8 @@ import {
     ArrowUp,
 } from 'lucide-react';
 
-export default function CareerApply({ job, company = {}, flash = {} }) {
-    const { data, setData, post, processing, errors, reset } = useForm({
+export default function CareerApply({ job, company = {}, dropdowns = {}, flash = {} }) {
+    const form = useForm({
         name: '',
         nickname: '',
         gender: 'Laki Laki',
@@ -30,9 +34,19 @@ export default function CareerApply({ job, company = {}, flash = {} }) {
         birth_date: '',
         phone_number: '',
         email: '',
-        education: 'S1',
+        education: '',
         major: '',
         address: '',
+        provinsi_code: '',
+        provinsi_nama: '',
+        kabupaten_code: '',
+        kabupaten_nama: '',
+        kecamatan_code: '',
+        kecamatan_nama: '',
+        desa_code: '',
+        desa_nama: '',
+        kodepos: '',
+        social_media: socialFormData(),
         nik_ktp: '',
         marital_status: 'Belum Menikah',
         shirt_size: 'L',
@@ -41,10 +55,12 @@ export default function CareerApply({ job, company = {}, flash = {} }) {
         experience_summary: '',
         skills: '',
         resume_file: null,
+        cover_letter_file: null,
         ktp_file: null,
         photo_file: null,
         portfolio_url: '',
     });
+    const { data, setData, post, processing, errors, reset } = form;
 
     const [activeTab, setActiveTab] = useState('job'); // 'job' or 'apply'
     const [copied, setCopied] = useState(false);
@@ -264,15 +280,20 @@ export default function CareerApply({ job, company = {}, flash = {} }) {
                             </div>
                         )}
 
-                        {job.benefits && (
+                        {job.benefits?.length > 0 && (
                             <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 shadow-xs">
                                 <h2 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">
                                     <Award className="w-5 h-5 text-emerald-500" />
                                     Fasilitas & Keuntungan (Benefit)
                                 </h2>
-                                <div className="text-sm text-slate-700 whitespace-pre-line leading-relaxed">
-                                    {job.benefits}
-                                </div>
+                                <ul className="flex flex-wrap gap-2 text-sm text-slate-700">
+                                    {job.benefits.map((benefit) => (
+                                        <li key={benefit} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5">
+                                            <Check className="h-4 w-4 text-emerald-600" />
+                                            {benefit}
+                                        </li>
+                                    ))}
+                                </ul>
                             </div>
                         )}
 
@@ -381,7 +402,10 @@ export default function CareerApply({ job, company = {}, flash = {} }) {
                                         onChange={(e) => setData('nik_ktp', e.target.value)}
                                         className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-sky-500 focus:outline-none"
                                         placeholder="16 digit NIK KTP"
+                                        inputMode="numeric"
+                                        maxLength={16}
                                     />
+                                    {errors.nik_ktp && <p className="text-xs text-rose-500 mt-1">{errors.nik_ktp}</p>}
                                 </div>
                                 <div>
                                     <label className="block text-xs font-semibold text-slate-700 mb-1">Tempat Lahir</label>
@@ -409,10 +433,9 @@ export default function CareerApply({ job, company = {}, flash = {} }) {
                                         onChange={(e) => setData('marital_status', e.target.value)}
                                         className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-sky-500 focus:outline-none"
                                     >
-                                        <option value="Belum Menikah">Belum Menikah (Lajang)</option>
-                                        <option value="Menikah">Menikah</option>
-                                        <option value="Cerai Hidup">Cerai Hidup</option>
-                                        <option value="Cerai Mati">Cerai Mati</option>
+                                        {(dropdowns.marital_statuses || []).map((option) => (
+                                            <option key={option} value={option}>{option}</option>
+                                        ))}
                                     </select>
                                 </div>
                                 <div>
@@ -422,12 +445,9 @@ export default function CareerApply({ job, company = {}, flash = {} }) {
                                         onChange={(e) => setData('shirt_size', e.target.value)}
                                         className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-sky-500 focus:outline-none"
                                     >
-                                        <option value="S">S</option>
-                                        <option value="M">M</option>
-                                        <option value="L">L</option>
-                                        <option value="XL">XL</option>
-                                        <option value="XXL">XXL</option>
-                                        <option value="XXXL">XXXL</option>
+                                        {(dropdowns.shirt_sizes || []).map((option) => (
+                                            <option key={option} value={option}>{option}</option>
+                                        ))}
                                     </select>
                                 </div>
                             </div>
@@ -437,7 +457,7 @@ export default function CareerApply({ job, company = {}, flash = {} }) {
                         <div className="border-t border-slate-100 pt-6">
                             <h3 className="text-sm font-bold text-sky-700 uppercase tracking-wider mb-4 flex items-center gap-2">
                                 <Phone className="w-4 h-4" />
-                                2. Kontak & Alamat Domisili
+                                2. Kontak, Alamat & Media Sosial
                             </h3>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div>
@@ -463,15 +483,45 @@ export default function CareerApply({ job, company = {}, flash = {} }) {
                                     />
                                     {errors.email && <p className="text-xs text-rose-500 mt-1">{errors.email}</p>}
                                 </div>
+                                <fieldset className="space-y-3 rounded-lg border border-slate-200 p-3 sm:col-span-2">
+                                    <legend className="px-1 text-xs font-semibold text-slate-700">Alamat Domisili Saat Ini</legend>
+                                    <RegionPicker
+                                        value={Object.fromEntries(REGION_KEYS.map((key) => [key, data[key]]))}
+                                        onChange={(patch) => setData((current) => ({ ...current, ...patch }))}
+                                        failedMessage="Daftar wilayah belum bisa dimuat. Tulis alamat lengkap Anda di Alamat Detail."
+                                    />
+                                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+                                        <div>
+                                            <label htmlFor="kodepos" className="block text-xs font-semibold text-slate-700 mb-1">Kode Pos</label>
+                                            <input
+                                                id="kodepos"
+                                                type="text"
+                                                inputMode="numeric"
+                                                maxLength={5}
+                                                value={data.kodepos}
+                                                onChange={(e) => setData('kodepos', e.target.value)}
+                                                className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-sky-500 focus:outline-none"
+                                                placeholder="62218"
+                                            />
+                                            {errors.kodepos && <p className="text-xs text-rose-500 mt-1">{errors.kodepos}</p>}
+                                        </div>
+                                        <div className="sm:col-span-3">
+                                            <label htmlFor="address" className="block text-xs font-semibold text-slate-700 mb-1">Alamat Detail</label>
+                                            <textarea
+                                                id="address"
+                                                rows="2"
+                                                maxLength={500}
+                                                value={data.address}
+                                                onChange={(e) => setData('address', e.target.value)}
+                                                className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-sky-500 focus:outline-none"
+                                                placeholder="Nama jalan, dusun, RT/RW, nomor rumah, keterangan lain"
+                                            ></textarea>
+                                            {errors.address && <p className="text-xs text-rose-500 mt-1">{errors.address}</p>}
+                                        </div>
+                                    </div>
+                                </fieldset>
                                 <div className="sm:col-span-2">
-                                    <label className="block text-xs font-semibold text-slate-700 mb-1">Alamat Lengkap Domisili Saat Ini</label>
-                                    <textarea
-                                        rows="2"
-                                        value={data.address}
-                                        onChange={(e) => setData('address', e.target.value)}
-                                        className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-sky-500 focus:outline-none"
-                                        placeholder="Jl. Mawar No. 123, Kelurahan, Kecamatan, Kota"
-                                    ></textarea>
+                                    <SocialMediaFields form={form} />
                                 </div>
                             </div>
                         </div>
@@ -488,13 +538,13 @@ export default function CareerApply({ job, company = {}, flash = {} }) {
                                     <select
                                         value={data.education}
                                         onChange={(e) => setData('education', e.target.value)}
+                                        required
                                         className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-sky-500 focus:outline-none"
                                     >
-                                        <option value="SMA / SMK">SMA / SMK</option>
-                                        <option value="D3">Diploma 3 (D3)</option>
-                                        <option value="D4 / S1">Sarjana (D4 / S1)</option>
-                                        <option value="S2">Magister (S2)</option>
-                                        <option value="Lainnya">Lainnya</option>
+                                        <option value="" disabled>Pilih pendidikan terakhir</option>
+                                        {(dropdowns.educations || []).map((option) => (
+                                            <option key={option} value={option}>{option}</option>
+                                        ))}
                                     </select>
                                 </div>
                                 <div>
@@ -564,13 +614,13 @@ export default function CareerApply({ job, company = {}, flash = {} }) {
                                     {errors.expected_salary && <p className="text-xs text-rose-500 mt-1">{errors.expected_salary}</p>}
                                 </div>
                                 <div>
-                                    <label className="block text-xs font-semibold text-slate-700 mb-1">Tautan Portofolio / LinkedIn (Opsional)</label>
+                                    <label className="block text-xs font-semibold text-slate-700 mb-1">Tautan Portofolio (Opsional)</label>
                                     <input
                                         type="url"
                                         value={data.portfolio_url}
                                         onChange={(e) => setData('portfolio_url', e.target.value)}
                                         className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-sky-500 focus:outline-none"
-                                        placeholder="https://linkedin.com/in/... atau https://github.com/..."
+                                        placeholder="https://drive.google.com/... atau https://behance.net/..."
                                     />
                                     {errors.portfolio_url && <p className="text-xs text-rose-500 mt-1">{errors.portfolio_url}</p>}
                                 </div>
@@ -583,7 +633,7 @@ export default function CareerApply({ job, company = {}, flash = {} }) {
                                 <Upload className="w-4 h-4" />
                                 5. Lampiran Berkas Dokumen & Pasfoto (Maksimal 3–5MB)
                             </h3>
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div className="p-4 border-2 border-dashed border-slate-200 rounded-xl hover:border-emerald-400 transition bg-slate-50">
                                     <label className="block text-xs font-bold text-slate-800 mb-1 flex items-center gap-1.5">
                                         <User className="w-4 h-4 text-emerald-600" />
@@ -612,6 +662,22 @@ export default function CareerApply({ job, company = {}, flash = {} }) {
                                     />
                                     {errors.resume_file && <p className="text-xs text-rose-500 mt-1">{errors.resume_file}</p>}
                                 </div>
+                                <div className="p-4 border-2 border-dashed border-slate-200 rounded-xl hover:border-amber-400 transition bg-slate-50">
+                                    <label htmlFor="cover_letter_file" className="block text-xs font-bold text-slate-800 mb-1 flex items-center gap-1.5">
+                                        <FileText className="w-4 h-4 text-amber-600" />
+                                        Upload Surat Lamaran Kerja / Cover Letter *
+                                    </label>
+                                    <p className="text-[11px] text-slate-500 mb-3">Format PDF, DOC, DOCX, atau foto (maks 5MB)</p>
+                                    <input
+                                        id="cover_letter_file"
+                                        type="file"
+                                        required
+                                        accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+                                        onChange={(e) => setData('cover_letter_file', e.target.files[0])}
+                                        className="text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-amber-50 file:text-amber-700 hover:file:bg-amber-100 cursor-pointer"
+                                    />
+                                    {errors.cover_letter_file && <p className="text-xs text-rose-500 mt-1">{errors.cover_letter_file}</p>}
+                                </div>
                                 <div className="p-4 border-2 border-dashed border-slate-200 rounded-xl hover:border-indigo-400 transition bg-slate-50">
                                     <label className="block text-xs font-bold text-slate-800 mb-1 flex items-center gap-1.5">
                                         <FileText className="w-4 h-4 text-indigo-600" />
@@ -628,6 +694,8 @@ export default function CareerApply({ job, company = {}, flash = {} }) {
                                 </div>
                             </div>
                         </div>
+
+                        <FormErrorSummary errors={errors} />
 
                         {/* Submit Button */}
                         <div className="border-t border-slate-100 pt-6 flex items-center justify-between">

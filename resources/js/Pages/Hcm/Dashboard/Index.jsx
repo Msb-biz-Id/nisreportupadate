@@ -145,13 +145,13 @@ export default function HcmDashboardIndex({
                                         </Badge>
                                     </div>
                                     <p className="text-xs mt-1 text-zinc-700 dark:text-zinc-300">
-                                        Mohon lakukan validasi & persetujuan total jam lembur minggu ini sebelum dibayarkan.
+                                        Setujui pengajuan lembur dan konfirmasi realisasi jamnya sebelum dibayarkan.
                                     </p>
                                     {overtimeReminder?.latest_batch && (
                                         <div className="mt-2 text-xs font-mono font-medium flex items-center gap-3">
                                             <span>Batch: {overtimeReminder.latest_batch.batch_code}</span>
                                             <span>- Total: {overtimeReminder.latest_batch.total_hours} Jam ({formatRp(overtimeReminder.latest_batch.total_amount)})</span>
-                                            <span className="font-semibold text-rose-600 dark:text-rose-400">Status: Belum Divalidasi</span>
+                                            <span className="font-semibold text-rose-600 dark:text-rose-400">Status: {overtimeReminder.latest_batch.status_label}</span>
                                         </div>
                                     )}
                                 </div>

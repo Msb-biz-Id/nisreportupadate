@@ -2,27 +2,92 @@
 
 namespace App\Console\Commands;
 
+use App\Services\HcmAttendanceYearService;
 use App\Models\Hcm\HcmAttendance;
 use App\Models\Hcm\HcmContract;
 use App\Models\Hcm\HcmEmployee;
 use App\Models\Hcm\HcmIntern;
 use App\Models\Hcm\HcmLeaveRequest;
+use App\Models\Hcm\HcmMealAllowanceBatch;
+use App\Services\ActivityLogger;
 use App\Services\Notifications\IdealNotificationService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class HcmDailyAlerts extends Command
 {
     protected $signature = 'hcm:daily-alerts';
 
-    protected $description = 'Kirim alert HCM harian: probation H-7..H-3, kontrak PKWT H-60/H-30, dan mangkir (unexcused absence)';
+    protected $description = 'Tugas harian HCM: izin tanpa bukti menjadi Alpha, pengingat bukti izin, probation H-7..H-3, kontrak PKWT H-60/H-30, dan mangkir';
 
     public function handle(): int
     {
+        $this->expireLeavesWithoutProof();
+        $this->leaveProofReminder();
         $this->probationWarnings();
         $this->contractWarnings();
         $this->unexcusedAbsence();
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Izin yang disetujui tetapi tanpa bukti sampai lewat batas waktunya menjadi Alpha, juga di presensi.
+     */
+    private function expireLeavesWithoutProof(): void
+    {
+        $expired = HcmLeaveRequest::with('employee')->where('status', 'APPROVED')
+            ->whereDate('proof_due_date', '<', today())->get();
+
+        foreach ($expired as $leave) {
+            DB::transaction(function () use ($leave) {
+                $leave->moveTo('EXPIRED', note: 'Tidak ada bukti foto sampai ' . $leave->proof_due_date->format('d/m/Y'));
+                $leave->syncAttendance(HcmAttendance::alphaCategory(), "Izin tanpa bukti: {$leave->reason}", $leave->attendanceCategory());
+            });
+            ActivityLogger::log('expire', 'hcm', $leave, "{$leave->leave_type} {$leave->employee?->name} menjadi Alpha karena tidak ada bukti");
+        }
+
+        $this->info("Izin menjadi Alpha: {$expired->count()}");
+        if ($expired->isEmpty()) {
+            return;
+        }
+
+        // Rekap uang makan disimpan saat digenerate, jadi draf yang sudah ada tidak ikut berubah.
+        $staleMeal = HcmMealAllowanceBatch::where('status', 'DRAFT')->whereDate('period_start', '<=', $expired->max('end_date'))->whereDate('period_end', '>=', $expired->min('start_date'))->exists();
+
+        IdealNotificationService::dispatch('hcm_leave_proof', [
+            'title' => 'Izin Tanpa Bukti Menjadi Alpha',
+            'body' => $this->leaveList($expired) . '. Presensinya sudah diubah menjadi Alpha.' . ($staleMeal ? ' Hapus dan generate ulang draf uang makan periode itu.' : ''),
+            'action_url' => route('hcm.leaves.index', ['status' => 'EXPIRED']),
+            'action_label' => 'Buka Izin',
+            'emoji' => '🚨',
+        ]);
+    }
+
+    /**
+     * Izin yang sudah selesai tetapi buktinya belum dikonfirmasi.
+     */
+    private function leaveProofReminder(): void
+    {
+        $waiting = HcmLeaveRequest::with('employee:id,name')->where('status', 'APPROVED')->whereDate('end_date', '<=', today())->orderBy('proof_due_date')->get();
+        $this->info("Menunggu bukti izin: {$waiting->count()}");
+        if ($waiting->isEmpty()) {
+            return;
+        }
+
+        IdealNotificationService::dispatch('hcm_leave_proof', [
+            'title' => 'Bukti Izin Belum Dilengkapi',
+            'body' => $waiting->count() . ' izin menunggu bukti: ' . $this->leaveList($waiting, true) . '. Tanpa bukti sampai batasnya, statusnya menjadi Alpha.',
+            'action_url' => route('hcm.leaves.index', ['status' => 'APPROVED']),
+            'action_label' => 'Unggah Bukti',
+            'emoji' => '📷',
+        ]);
+    }
+
+    private function leaveList(Collection $leaves, bool $withDueDate = false): string
+    {
+        return $leaves->map(fn ($l) => ($l->employee?->name ?? '-') . " ({$l->leave_type} {$l->start_date->format('d/m')}" . ($withDueDate && $l->proof_due_date ? ", batas {$l->proof_due_date->format('d/m')}" : '') . ')')->implode('; ');
     }
 
     /**
@@ -118,8 +183,9 @@ class HcmDailyAlerts extends Command
     {
         $today = now()->toDateString();
 
-        $alphaIds = HcmAttendance::where('attendance_date', $today)->where('attendance_category', 'Alpha/Mangkir')->pluck('employee_id');
-        $recordedIds = HcmAttendance::where('attendance_date', $today)->pluck('employee_id');
+        $recorded = HcmAttendance::where('attendance_date', $today)->pluck('attendance_category', 'employee_id');
+        $alphaIds = $recorded->filter(fn ($category) => HcmAttendanceYearService::label($category) === 'Alpha')->keys();
+        $recordedIds = $recorded->keys();
         $rejectedIds = HcmLeaveRequest::where('status', 'REJECTED')
             ->whereDate('start_date', '<=', $today)
             ->whereDate('end_date', '>=', $today)

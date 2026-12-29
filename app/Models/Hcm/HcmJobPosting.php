@@ -29,9 +29,6 @@ class HcmJobPosting extends Model
         'fulfilled_count',
         'min_education',
         'min_experience_years',
-        'salary_range',
-        'salary_range_min',
-        'salary_range_max',
         'description',
         'requirements',
         'benefits',
@@ -55,11 +52,51 @@ class HcmJobPosting extends Model
         'fulfilled_count' => 'integer',
         'min_experience_years' => 'integer',
         'views_count' => 'integer',
-        'salary_range_min' => 'decimal:2',
-        'salary_range_max' => 'decimal:2',
     ];
 
     protected $appends = ['shareable_url', 'is_open'];
+
+    /** Rentang gaji lowongan lama tidak ikut terkirim ke halaman publik. */
+    protected $hidden = ['salary_range', 'salary_range_min', 'salary_range_max'];
+
+    /** Pilihan Fasilitas & Benefit => kata kunci untuk mengenali teks bebas dari lowongan lama. */
+    private const BENEFIT_KEYWORDS = [
+        'Gaji Pokok' => 'gaji pokok',
+        'Gaji Harian' => 'gaji harian',
+        'Uang Makan' => 'uang makan',
+        'Upah Overtime / Lembur' => 'lembur|overtime',
+        'BPJS' => 'bpjs',
+    ];
+
+    public static function benefitOptions(): array
+    {
+        return array_keys(self::BENEFIT_KEYWORDS);
+    }
+
+    /** Selalu berupa daftar. Teks bebas dari lowongan lama dipecah per koma dan disamakan dengan pilihan yang ada. */
+    protected function benefits(): Attribute
+    {
+        return Attribute::make(
+            get: function (?string $value) {
+                $list = json_decode((string) $value, true);
+                if (is_array($list)) {
+                    return $list;
+                }
+                $items = array_filter(array_map(fn ($item) => trim($item, " \t.-"), preg_split('/[,;\r\n]+/', (string) $value)));
+
+                return array_values(array_unique(array_map(function ($item) {
+                    foreach (self::BENEFIT_KEYWORDS as $option => $keyword) {
+                        if (preg_match("/{$keyword}/i", $item)) {
+                            return $option;
+                        }
+                    }
+
+                    return $item;
+                }, $items)));
+            },
+            set: fn ($value) => $value ? json_encode(array_values((array) $value)) : null,
+        );
+    }
 
     /** Masih menerima lamaran: aktif dan belum lewat batas waktu (hari terakhir masih dihitung buka). */
     protected function isOpen(): Attribute

@@ -78,6 +78,7 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
         half_day_deduction_rate: meal_allowance.half_day_deduction_rate ?? 12500,
         max_late_tolerance: meal_allowance.max_late_tolerance ?? 3,
         max_permit_bonus_limit: meal_allowance.max_permit_bonus_limit ?? 2,
+        leave_proof_days: meal_allowance.leave_proof_days ?? 3,
         cutoff_day: payroll.cutoff_day ?? 25,
     });
 
@@ -1202,6 +1203,21 @@ export default function HcmSettingsIndex({ profile = {}, overtime = {}, meal_all
                                         />
                                         <p className="text-xs text-zinc-500">
                                             Contoh: Tanggal 25 berarti periode payroll dihitung dari tanggal 26 bulan lalu s/d 25 bulan berjalan.
+                                        </p>
+                                    </div>
+                                    <div className="max-w-xs space-y-1.5">
+                                        <Label htmlFor="leave_proof_days">Batas Unggah Bukti Izin (1 - 3 Hari) *</Label>
+                                        <Input
+                                            id="leave_proof_days"
+                                            type="number"
+                                            min="1"
+                                            max="3"
+                                            value={mealForm.data.leave_proof_days}
+                                            onChange={(e) => mealForm.setData('leave_proof_days', e.target.value)}
+                                            required
+                                        />
+                                        <p className="text-xs text-zinc-500">
+                                            Izin tanpa bukti sampai batas ini setelah izin selesai otomatis menjadi Alpha. Berlaku untuk izin yang disetujui setelah pengaturan disimpan.
                                         </p>
                                     </div>
                                 </CardContent>

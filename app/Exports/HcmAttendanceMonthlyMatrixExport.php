@@ -59,7 +59,7 @@ class HcmAttendanceMonthlyMatrixExport implements FromArray, WithTitle, ShouldAu
 
         // 2. Status tiap hari (aturan yang sama dengan halaman Presensi) & jam lembur
         $labels = app(HcmAttendanceYearService::class)->dayLabels($employees, $startOfMonth, $endOfMonth);
-        $overtimes = HcmOvertime::whereIn('employee_id', $employeeIds)
+        $overtimes = HcmOvertime::confirmed()->whereIn('employee_id', $employeeIds)
             ->whereBetween('overtime_date', [$startOfMonth->toDateString(), $endOfMonth->toDateString()])
             ->groupBy('employee_id')->selectRaw('employee_id, SUM(duration_hours) as hours')->pluck('hours', 'employee_id');
         $codes = ['Hadir' => 'H', 'Telat' => 'T', 'P. Cepat' => 'P', 'Izin' => 'I', 'Sakit' => 'S', 'Cuti' => 'C', 'Alpha' => 'A', 'Libur' => 'L'];

@@ -39,6 +39,7 @@ class HcmOvertimeSeeder extends Seeder
             // Batch 1: W37 (Paid & Completed)
             [
                 'batch_code' => 'OT-2026-W37',
+                'name' => 'Lembur Jersey Turnamen Futsal',
                 'period_start' => '2026-09-05',
                 'period_end' => '2026-09-11',
                 'payout_date' => '2026-09-12',
@@ -52,6 +53,7 @@ class HcmOvertimeSeeder extends Seeder
             // Batch 2: W38 (Paid & Completed)
             [
                 'batch_code' => 'OT-2026-W38',
+                'name' => 'Lembur Pesanan Instansi Dinas',
                 'period_start' => '2026-09-12',
                 'period_end' => '2026-09-18',
                 'payout_date' => '2026-09-19',
@@ -62,9 +64,10 @@ class HcmOvertimeSeeder extends Seeder
                 'hcm_signed' => true,
                 'finance_signed' => true,
             ],
-            // Batch 3: W39 (Approved by HCM, waiting finance)
+            // Batch 3: W39 (disetujui, menunggu konfirmasi realisasi)
             [
                 'batch_code' => 'OT-2026-W39',
+                'name' => 'Lembur Pesanan Korporat',
                 'period_start' => '2026-09-19',
                 'period_end' => '2026-09-25',
                 'payout_date' => '2026-09-26',
@@ -78,6 +81,7 @@ class HcmOvertimeSeeder extends Seeder
             // Batch 4: W40 (Draft running this week)
             [
                 'batch_code' => 'OT-2026-W40',
+                'name' => 'Lembur Kejar Kirim Awal Oktober',
                 'period_start' => '2026-09-26',
                 'period_end' => '2026-10-02',
                 'payout_date' => '2026-10-03',
@@ -100,9 +104,15 @@ class HcmOvertimeSeeder extends Seeder
         ];
 
         foreach ($batches as $bData) {
+            // Aman dijalankan ulang: batch yang sudah berisi tidak ditimpa atau digandakan.
+            if (HcmOvertimeBatch::where('batch_code', $bData['batch_code'])->whereHas('overtimes')->exists()) {
+                continue;
+            }
+
             $batch = HcmOvertimeBatch::updateOrCreate(
                 ['batch_code' => $bData['batch_code']],
                 [
+                    'name' => $bData['name'],
                     'period_start' => $bData['period_start'],
                     'period_end' => $bData['period_end'],
                     'payout_date' => $bData['payout_date'],
@@ -142,7 +152,10 @@ class HcmOvertimeSeeder extends Seeder
                     $hours = ($i % 2 === 0) ? 2.0 : 2.5;
                     $hourlyRate = 15000;
                     $firstHalf = 7500;
-                    $total = $hours * $hourlyRate;
+                    // Realisasi hanya ada pada batch yang sudah lewat tahap konfirmasi; sebagian beda dari pengajuan.
+                    $confirmed = $bData['finance_signed'];
+                    $actual = $confirmed && $i === 1 ? $hours + 0.5 : $hours;
+                    $total = $actual * $hourlyRate;
 
                     HcmOvertime::create([
                         'batch_id' => $batch->id,
@@ -150,7 +163,16 @@ class HcmOvertimeSeeder extends Seeder
                         'employee_id' => $emp->id,
                         'position' => $emp->position,
                         'day_type' => 'Lembur Hari Kerja',
-                        'duration_hours' => $hours,
+                        'planned_start' => '17:00',
+                        'planned_end' => Carbon::parse('17:00')->addMinutes((int) ($hours * 60))->format('H:i'),
+                        'planned_hours' => $hours,
+                        'actual_start' => $confirmed ? '17:00' : null,
+                        'actual_end' => $confirmed ? Carbon::parse('17:00')->addMinutes((int) ($actual * 60))->format('H:i') : null,
+                        'duration_hours' => $actual,
+                        'approved_at' => $bData['hcm_signed'] ? Carbon::parse($bData['period_end'])->addDay() : null,
+                        'approved_by' => $bData['hcm_signed'] ? $hcmUser?->id : null,
+                        'confirmed_at' => $confirmed ? Carbon::parse($bData['period_end'])->addDay() : null,
+                        'confirmed_by' => $confirmed ? $hcmUser?->id : null,
                         'hourly_rate' => $hourlyRate,
                         'first_half_rate' => $firstHalf,
                         'total_amount' => $total,
@@ -158,7 +180,7 @@ class HcmOvertimeSeeder extends Seeder
                         'created_by' => $hcmUser?->id,
                     ]);
 
-                    $batchHours += $hours;
+                    $batchHours += $actual;
                     $batchAmount += $total;
                 }
             }

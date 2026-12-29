@@ -4,12 +4,14 @@ namespace App\Http\Controllers\Hcm;
 
 use App\Exports\HcmEmployeeImportTemplate;
 use App\Http\Controllers\Controller;
+use App\Services\HcmAttendanceYearService;
 use App\Models\Hcm\HcmAttendance;
 use App\Models\Hcm\HcmCompensation;
 use App\Models\Hcm\HcmContract;
 use App\Models\Hcm\HcmEmployee;
 use App\Models\Hcm\HcmEmployeeFieldHistory;
 use App\Models\Hcm\HcmIntern;
+use App\Models\Hcm\HcmJobApplicant;
 use App\Models\Hcm\HcmMasterOption;
 use App\Models\Hcm\HcmOffboarding;
 use App\Models\Hcm\HcmOnboarding;
@@ -19,6 +21,8 @@ use App\Services\HcmFileStorageService;
 use App\Services\HcmLetterNumberService;
 use App\Services\HcmSalaryService;
 use App\Support\HcmAccess;
+use App\Support\HcmPhoto;
+use App\Support\HcmSocialMedia;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -51,6 +55,7 @@ class HcmEmployeeController extends Controller
         $jobLevelFilter = $request->query('job_level', 'all');
         $statusFilter = $request->query('status', 'all');
         $schoolFilter = $request->query('school', 'all');
+        $employmentFilter = $request->query('employment_status', 'all');
 
         $escapedSearch = str_replace(['\\', '%', '_'], ['\\\\', '\%', '\_'], $search);
 
@@ -82,6 +87,7 @@ class HcmEmployeeController extends Controller
             ->when($divisionFilter !== 'all', fn ($q) => $q->where('division', $divisionFilter))
             ->when($tenureFilter !== 'all', fn ($q) => $q->tenureBucket($tenureFilter))
             ->when($jobLevelFilter !== 'all', fn ($q) => $q->where('job_level', $jobLevelFilter))
+            ->when($employmentFilter !== 'all' && $category === 'regular', fn ($q) => $q->where('employment_status', $employmentFilter))
             ->when($schoolFilter !== 'all' && $category === 'intern', function ($q) use ($schoolFilter) {
                 $q->whereHas('intern', fn ($iq) => $iq->where('school_name', $schoolFilter));
             })
@@ -104,19 +110,35 @@ class HcmEmployeeController extends Controller
             ->values()
             ->all();
 
-        // Ringkasan metrik statistik terpisah
-        $regularBase = HcmEmployee::regular();
-        $internBase = HcmEmployee::interns();
+        // Jumlah per Status Ketenagakerjaan mengikuti master data, ditambah status lama yang masih dipakai karyawan
+        $regularCounts = HcmEmployee::regular()->toBase()
+            ->selectRaw('employment_status, count(*) as total, sum(case when is_active then 1 else 0 end) as active')
+            ->groupBy('employment_status')
+            ->get()
+            ->keyBy('employment_status');
+        $internCounts = HcmEmployee::interns()->toBase()
+            ->selectRaw('count(*) as total, sum(case when is_active then 1 else 0 end) as active')
+            ->first();
+        $countFor = fn ($row) => match ($statusFilter) {
+            'active' => (int) ($row->active ?? 0),
+            'inactive' => (int) (($row->total ?? 0) - ($row->active ?? 0)),
+            default => (int) ($row->total ?? 0),
+        };
 
         $metrics = [
-            // Metrik Karyawan Reguler
-            'total_active_regular' => (clone $regularBase)->where('is_active', true)->count(),
-            'total_permanent' => (clone $regularBase)->whereIn('employment_status', ['Karyawan Tetap', 'Tetap (PKWTT)'])->where('is_active', true)->count(),
-            'total_contract' => (clone $regularBase)->whereIn('employment_status', ['PKWT', 'PKWT Lanjutan', 'Kontrak (PKWT)'])->where('is_active', true)->count(),
-            'total_freelance' => (clone $regularBase)->whereIn('job_level', ['Borongan', 'Harian'])->where('is_active', true)->count(),
+            'regular_total' => (int) $regularCounts->sum('total'),
+            'regular_active' => (int) $regularCounts->sum('active'),
+            'regular_shown' => $regularCounts->sum($countFor),
+            'employment_statuses' => collect($dropdowns['employment_statuses'] ?? [])
+                ->reject(fn ($status) => str_starts_with($status, 'Magang'))
+                ->merge($regularCounts->keys())
+                ->filter()
+                ->unique()
+                ->map(fn ($status) => ['name' => $status, 'count' => $countFor($regularCounts->get($status))])
+                ->values(),
 
-            // Metrik Peserta Magang SMK
-            'total_interns_active' => (clone $internBase)->where('is_active', true)->count(),
+            'interns_total' => (int) ($internCounts->total ?? 0),
+            'interns_active' => (int) ($internCounts->active ?? 0),
             'interns_expiring_soon' => HcmIntern::whereHas('employee', fn ($q) => $q->where('is_active', true))
                 ->whereNotNull('end_date')
                 ->whereBetween('end_date', [now()->startOfDay(), now()->addDays(30)->endOfDay()])
@@ -125,9 +147,6 @@ class HcmEmployeeController extends Controller
             'interns_completed' => HcmIntern::whereNotNull('end_date')
                 ->where('end_date', '<', now()->startOfDay())
                 ->count(),
-
-            // Keseluruhan
-            'total_all_active' => HcmEmployee::where('is_active', true)->count(),
         ];
 
         return Inertia::render('Hcm/Employees/Index', [
@@ -141,6 +160,7 @@ class HcmEmployeeController extends Controller
                 'job_level' => $jobLevelFilter,
                 'status' => $statusFilter,
                 'school' => $schoolFilter,
+                'employment_status' => $employmentFilter,
             ],
             'metrics' => $metrics,
             'dropdowns' => $dropdowns,
@@ -180,15 +200,9 @@ class HcmEmployeeController extends Controller
             'address' => ['nullable', 'string', 'max:500'],
             'rt' => ['nullable', 'string', 'max:10'],
             'rw' => ['nullable', 'string', 'max:10'],
-            'provinsi_code' => ['nullable', 'string', 'max:10'],
-            'provinsi_nama' => ['nullable', 'string', 'max:100'],
-            'kabupaten_code' => ['nullable', 'string', 'max:10'],
-            'kabupaten_nama' => ['nullable', 'string', 'max:100'],
-            'kecamatan_code' => ['nullable', 'string', 'max:10'],
-            'kecamatan_nama' => ['nullable', 'string', 'max:100'],
-            'desa_code' => ['nullable', 'string', 'max:15'],
-            'desa_nama' => ['nullable', 'string', 'max:100'],
+            ...HcmEmployee::regionRules(),
             'kodepos' => ['nullable', 'string', 'max:10'],
+            ...HcmSocialMedia::rules(),
             'bank_account_no' => ['nullable', 'string', 'max:50'],
             'bank_name' => ['nullable', 'string', 'max:50'],
             'email' => ['required', 'email', 'max:100', 'unique:hcm_employees,email'],
@@ -226,15 +240,10 @@ class HcmEmployeeController extends Controller
         ], $this->fieldLabels());
 
         $photoPath = null;
-        $photoUrl = null;
-        if ($request->hasFile('photo')) {
-            $photoPath = $this->storeEmployeePhoto($request->file('photo'), $validated['name']);
-            $photoUrl = '/storage/' . $photoPath;
-        }
 
         $employee = null;
         try {
-            DB::transaction(function () use ($validated, $photoPath, $photoUrl, &$employee) {
+            DB::transaction(function () use ($request, $validated, &$photoPath, &$employee) {
                 // Tentukan kategori karyawan
                 $category = $validated['employee_category'] ?? null;
                 if (!$category) {
@@ -281,14 +290,13 @@ class HcmEmployeeController extends Controller
                 'desa_code' => $validated['desa_code'] ?? null,
                 'desa_nama' => $validated['desa_nama'] ?? null,
                 'kodepos' => $validated['kodepos'] ?? null,
+                'social_media' => HcmSocialMedia::clean($validated['social_media'] ?? null),
                 'bank_account_no' => $validated['bank_account_no'] ?? null,
                 'bank_name' => $validated['bank_name'] ?? 'Bank BRI',
                 'email' => $validated['email'] ?? null,
                 'join_date' => $validated['join_date'] ?? now()->toDateString(),
                 'original_join_date' => $validated['original_join_date'] ?? $validated['join_date'] ?? now()->toDateString(),
                 'notes' => $validated['notes'] ?? null,
-                'photo' => $photoPath,
-                'photo_url' => $photoUrl,
                 'is_active' => true,
             ]);
 
@@ -344,6 +352,12 @@ class HcmEmployeeController extends Controller
                     'salary_status' => 'Telah Berlaku',
                 ]);
             }
+
+                // Foto disimpan setelah ID Karyawan ada, karena foldernya memakai ID itu.
+                if ($request->hasFile('photo')) {
+                    $photoPath = $this->storeEmployeePhoto($request->file('photo'), $employee);
+                    $employee->update(['photo' => $photoPath, 'photo_url' => '/storage/' . $photoPath]);
+                }
 
                 // Modul 12: buat rekap onboarding karyawan baru.
                 HcmOnboarding::syncFor($employee);
@@ -497,25 +511,13 @@ class HcmEmployeeController extends Controller
             9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember'
         ];
 
-        $isSqlite = DB::connection()->getDriverName() === 'sqlite';
-        $monthFormatExpr = $isSqlite ? "strftime('%m', attendance_date)" : "DATE_FORMAT(attendance_date, '%m')";
-
-        // Agregat bulanan (Januari - Desember) untuk tahun yang dipilih
-        $monthlyAggregates = HcmAttendance::select(
-            DB::raw("CAST({$monthFormatExpr} AS UNSIGNED) as month_num"),
-            DB::raw("SUM(CASE WHEN attendance_category = 'Terlambat' THEN 1 ELSE 0 END) as count_terlambat"),
-            DB::raw("SUM(CASE WHEN attendance_category IN ('Izin', 'Dinas Luar') THEN 1 ELSE 0 END) as count_izin"),
-            DB::raw("SUM(CASE WHEN attendance_category = 'Sakit' THEN 1 ELSE 0 END) as count_sakit"),
-            DB::raw("SUM(CASE WHEN attendance_category LIKE '%Cuti%' THEN 1 ELSE 0 END) as count_cuti"),
-            DB::raw("SUM(CASE WHEN attendance_category = 'Alpha/Mangkir' THEN 1 ELSE 0 END) as count_alpha"),
-            DB::raw("SUM(CASE WHEN attendance_category = 'Pulang Cepat' THEN 1 ELSE 0 END) as count_pulang_cepat"),
-            DB::raw("SUM(CASE WHEN attendance_category != 'Hadir' THEN 1 ELSE 0 END) as count_exceptions")
-        )
-        ->where('employee_id', $employee->id)
-        ->whereBetween('attendance_date', [$yearStart->toDateString(), $yearEnd->toDateString()])
-        ->groupBy(DB::raw("CAST({$monthFormatExpr} AS UNSIGNED)"))
-        ->get()
-        ->keyBy('month_num');
+        // Jumlah tiap kelompok kategori per bulan (Januari - Desember) untuk tahun yang dipilih
+        $monthlyCounts = HcmAttendance::where('employee_id', $employee->id)
+            ->whereBetween('attendance_date', [$yearStart->toDateString(), $yearEnd->toDateString()])
+            ->toBase()
+            ->get(['attendance_date', 'attendance_category'])
+            ->groupBy(fn ($r) => (int) substr($r->attendance_date, 5, 2))
+            ->map(fn ($rows) => $rows->countBy(fn ($r) => HcmAttendanceYearService::label($r->attendance_category) ?? ''));
 
         $monthlySummaries = [];
         $annualTotals = [
@@ -529,14 +531,14 @@ class HcmEmployeeController extends Controller
         ];
 
         for ($m = 1; $m <= 12; $m++) {
-            $rec = $monthlyAggregates->get($m);
-            $t = (int) ($rec->count_terlambat ?? 0);
-            $i = (int) ($rec->count_izin ?? 0);
-            $s = (int) ($rec->count_sakit ?? 0);
-            $c = (int) ($rec->count_cuti ?? 0);
-            $a = (int) ($rec->count_alpha ?? 0);
-            $pc = (int) ($rec->count_pulang_cepat ?? 0);
-            $exc = (int) ($rec->count_exceptions ?? ($t + $i + $s + $c + $a + $pc));
+            $rec = $monthlyCounts->get($m, collect());
+            $t = $rec->get('Telat', 0);
+            $i = $rec->get('Izin', 0);
+            $s = $rec->get('Sakit', 0);
+            $c = $rec->get('Cuti', 0) + $rec->get('Libur', 0);
+            $a = $rec->get('Alpha', 0);
+            $pc = $rec->get('P. Cepat', 0);
+            $exc = $rec->except('Hadir')->sum();
 
             $annualTotals['terlambat'] += $t;
             $annualTotals['izin'] += $i;
@@ -580,8 +582,7 @@ class HcmEmployeeController extends Controller
         $attendanceRecords = $recordsQuery->orderBy('attendance_date', 'desc')->get();
 
         // Opsi tahun yang tersedia
-        $yearExpr = $isSqlite ? "strftime('%Y', attendance_date)" : "YEAR(attendance_date)";
-        $firstAttYear = HcmAttendance::where('employee_id', $employee->id)->min(DB::raw($yearExpr));
+        $firstAttYear = HcmAttendance::where('employee_id', $employee->id)->min('attendance_date');
         $joinYear = $employee->join_date ? Carbon::parse($employee->join_date)->year : now()->year;
         $minYear = (int) ($firstAttYear ?: $joinYear);
         $minYear = min($minYear, (int) now()->year);
@@ -656,15 +657,9 @@ class HcmEmployeeController extends Controller
             'address' => ['nullable', 'string', 'max:500'],
             'rt' => ['nullable', 'string', 'max:10'],
             'rw' => ['nullable', 'string', 'max:10'],
-            'provinsi_code' => ['nullable', 'string', 'max:10'],
-            'provinsi_nama' => ['nullable', 'string', 'max:100'],
-            'kabupaten_code' => ['nullable', 'string', 'max:10'],
-            'kabupaten_nama' => ['nullable', 'string', 'max:100'],
-            'kecamatan_code' => ['nullable', 'string', 'max:10'],
-            'kecamatan_nama' => ['nullable', 'string', 'max:100'],
-            'desa_code' => ['nullable', 'string', 'max:15'],
-            'desa_nama' => ['nullable', 'string', 'max:100'],
+            ...HcmEmployee::regionRules(),
             'kodepos' => ['nullable', 'string', 'max:10'],
+            ...HcmSocialMedia::rules(),
             'bank_account_no' => ['nullable', 'string', 'max:50'],
             'bank_name' => ['nullable', 'string', 'max:50'],
             'email' => ['required', 'email', 'max:100', 'unique:hcm_employees,email,' . $employee->id],
@@ -694,7 +689,7 @@ class HcmEmployeeController extends Controller
         $removePhoto = $request->boolean('remove_photo');
         $newPhotoPath = null;
         if (! $removePhoto && $request->hasFile('photo')) {
-            $newPhotoPath = $this->storeEmployeePhoto($request->file('photo'), $validated['name'] ?? $employee->name);
+            $newPhotoPath = $this->storeEmployeePhoto($request->file('photo'), $employee);
         }
 
         try {
@@ -763,6 +758,7 @@ class HcmEmployeeController extends Controller
                 'desa_code' => $validated['desa_code'] ?? null,
                 'desa_nama' => $validated['desa_nama'] ?? null,
                 'kodepos' => $validated['kodepos'] ?? null,
+                'social_media' => array_key_exists('social_media', $validated) ? HcmSocialMedia::clean($validated['social_media']) : $employee->social_media,
                 'bank_account_no' => $validated['bank_account_no'] ?? null,
                 'bank_name' => $validated['bank_name'] ?? 'Bank BRI',
                 'email' => $validated['email'] ?? null,
@@ -839,7 +835,7 @@ class HcmEmployeeController extends Controller
             $uploaded = HcmFileStorageService::uploadFile(
                 $request->file('file_contract'),
                 HcmFileStorageService::FOLDER_CONTRACTS,
-                $employee->name
+                $employee
             );
             $fileUrl = $uploaded['url'];
         }
@@ -1111,7 +1107,7 @@ class HcmEmployeeController extends Controller
         }
 
         if ($request->hasFile('photo')) {
-            $path = $this->storeEmployeePhoto($request->file('photo'), $employee->name);
+            $path = $this->storeEmployeePhoto($request->file('photo'), $employee);
             try {
                 $employee->update([
                     'photo' => $path,
@@ -1145,7 +1141,7 @@ class HcmEmployeeController extends Controller
             'address' => 'Jalan / Dusun', 'rt' => 'RT', 'rw' => 'RW', 'kodepos' => 'Kode Pos', 'provinsi_nama' => 'Provinsi',
             'kabupaten_nama' => 'Kabupaten / Kota', 'kecamatan_nama' => 'Kecamatan', 'desa_nama' => 'Desa / Kelurahan',
             'bank_name' => 'Bank', 'bank_account_no' => 'No. Rekening', 'intern_school_name' => 'Asal Sekolah', 'contract_start_date' => 'Mulai Kontrak', 'contract_end_date' => 'Akhir Kontrak',
-        ];
+        ] + HcmSocialMedia::labels();
     }
 
     /**
@@ -1162,14 +1158,14 @@ class HcmEmployeeController extends Controller
     }
 
     /**
-     * Simpan foto karyawan (diperkecil ke JPEG agar ringan dan tidak gagal karena batas upload).
-     * Foto disimpan di folder karyawan masing-masing: hcm/karyawan/{nama}/00-foto-karyawan/.
+     * Simpan foto karyawan sebagai JPEG 3x4 yang ringan.
+     * Foto disimpan di folder karyawan masing-masing: hcm/karyawan/{id-karyawan}-{nama}/00-foto-karyawan/.
      */
-    private function storeEmployeePhoto(UploadedFile $file, ?string $employeeName = null): string
+    private function storeEmployeePhoto(UploadedFile $file, HcmEmployee $employee): string
     {
-        $directory = HcmFileStorageService::directory(HcmFileStorageService::FOLDER_PHOTO, $employeeName);
+        $directory = HcmFileStorageService::directory(HcmFileStorageService::FOLDER_PHOTO, $employee);
         $path = $directory . '/' . Str::uuid() . '.jpg';
-        $processed = $this->resizeImageToJpeg($file);
+        $processed = HcmPhoto::toPortrait((string) $file->getRealPath());
 
         if ($processed !== null) {
             Storage::disk('public')->put($path, $processed);
@@ -1178,62 +1174,6 @@ class HcmEmployeeController extends Controller
         }
 
         return $file->store($directory, 'public');
-    }
-
-    /**
-     * Konversi & perkecil gambar unggahan menjadi JPEG (maks 800px, kualitas 85%).
-     */
-    private function resizeImageToJpeg(UploadedFile $file): ?string
-    {
-        if (! function_exists('imagecreatefromstring')) {
-            return null;
-        }
-
-        $realPath = $file->getRealPath();
-        if (! $realPath) {
-            return null;
-        }
-
-        $info = @getimagesize($realPath);
-        if (! $info || empty($info[0]) || empty($info[1])) {
-            return null;
-        }
-
-        [$width, $height] = $info;
-        if ($width * $height > 24_000_000) {
-            return null;
-        }
-
-        $contents = @file_get_contents($realPath);
-        if ($contents === false) {
-            return null;
-        }
-
-        $source = @imagecreatefromstring($contents);
-        if (! $source) {
-            return null;
-        }
-
-        try {
-            $maxDimension = 800;
-            $scale = min(1, $maxDimension / max($width, $height));
-            $targetWidth = max(1, (int) round($width * $scale));
-            $targetHeight = max(1, (int) round($height * $scale));
-
-            $canvas = imagecreatetruecolor($targetWidth, $targetHeight);
-            $white = imagecolorallocate($canvas, 255, 255, 255);
-            imagefilledrectangle($canvas, 0, 0, $targetWidth, $targetHeight, $white);
-            imagecopyresampled($canvas, $source, 0, 0, 0, 0, $targetWidth, $targetHeight, $width, $height);
-
-            ob_start();
-            imagejpeg($canvas, null, 85);
-            $jpeg = ob_get_clean();
-            imagedestroy($canvas);
-
-            return ($jpeg !== false && $jpeg !== '') ? $jpeg : null;
-        } finally {
-            imagedestroy($source);
-        }
     }
 
     /**
@@ -1247,6 +1187,11 @@ class HcmEmployeeController extends Controller
 
         $cleanPath = str_replace('/storage/', '', $path);
         if (str_starts_with($cleanPath, 'http')) {
+            return;
+        }
+
+        // Karyawan dari rekrutmen memakai file yang sama dengan data pelamarnya
+        if (HcmJobApplicant::where('photo', $cleanPath)->exists()) {
             return;
         }
 

@@ -180,6 +180,10 @@ class IdealNotificationService
                     'in_app' => true, 'whatsapp' => false, 'telegram' => false,
                     'os_desktop' => true, 'roles' => ['admin_hcm'], 'sound' => 'warning-alert',
                 ],
+                'hcm_leave_proof' => [
+                    'in_app' => true, 'whatsapp' => false, 'telegram' => false,
+                    'os_desktop' => true, 'roles' => ['admin_hcm'], 'sound' => 'warning-alert',
+                ],
                 'hcm_overtime_validation_reminder' => [
                     'in_app' => true, 'whatsapp' => true, 'telegram' => false,
                     'os_desktop' => true, 'roles' => ['admin_hcm'], 'sound' => 'bell-chime',

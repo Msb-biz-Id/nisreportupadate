@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 /**
  * @property int $id
  * @property string $batch_code
+ * @property string|null $name
  * @property Carbon|null $period_start
  * @property Carbon|null $period_end
  * @property Carbon|null $payout_date
@@ -41,8 +42,17 @@ class HcmOvertimeBatch extends Model
 
     protected $table = 'hcm_overtime_batches';
 
+    /** Pengajuan → Approval → Konfirmasi realisasi → Dibayar. */
+    public const STATUS_LABELS = [
+        'DRAFT' => 'Pengajuan (Draft)',
+        'APPROVED_BY_HCM' => 'Approved / Menunggu Konfirmasi',
+        'CONFIRMED' => 'Terkonfirmasi / Siap Dibayar',
+        'PAID_COMPLETED' => 'Lunas',
+    ];
+
     protected $fillable = [
         'batch_code',
+        'name',
         'period_start',
         'period_end',
         'payout_date',
@@ -76,6 +86,43 @@ class HcmOvertimeBatch extends Model
     public function overtimes(): HasMany
     {
         return $this->hasMany(HcmOvertime::class, 'batch_id')->orderBy('overtime_date')->orderBy('id');
+    }
+
+    /** Kode batch beserta namanya (bila diisi), untuk dokumen. */
+    public function label(): string
+    {
+        return $this->name ? "{$this->batch_code} - {$this->name}" : $this->batch_code;
+    }
+
+    /** Realisasi sudah dikonfirmasi semua (atau batch sudah dibayar). */
+    public function isConfirmed(): bool
+    {
+        return in_array($this->status, ['CONFIRMED', 'PAID_COMPLETED'], true);
+    }
+
+    /** Pengajuan (termasuk tambahan) masih boleh masuk selama batch belum dibayar. */
+    public function acceptsSubmissions(): bool
+    {
+        return $this->status !== 'PAID_COMPLETED';
+    }
+
+    /** Hitung ulang total, dan setelah approval sesuaikan status: siap dibayar hanya bila semua entri terkonfirmasi. */
+    public function refreshProgress(): void
+    {
+        $status = $this->status;
+        if (in_array($status, ['APPROVED_BY_HCM', 'CONFIRMED'], true)) {
+            $status = $this->overtimes()->whereNull('confirmed_at')->exists() ? 'APPROVED_BY_HCM' : 'CONFIRMED';
+        }
+        $this->recalculate(['status' => $status]);
+    }
+
+    /** Total batch: durasi pengajuan selama belum dikonfirmasi, durasi realisasi sesudahnya. */
+    public function recalculate(array $extra = []): void
+    {
+        $this->update($extra + [
+            'total_hours' => $this->overtimes()->sum('duration_hours'),
+            'total_amount' => $this->overtimes()->sum('total_amount'),
+        ]);
     }
 
     /**

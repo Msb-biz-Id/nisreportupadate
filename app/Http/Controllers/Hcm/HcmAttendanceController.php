@@ -109,6 +109,7 @@ class HcmAttendanceController extends Controller
             'divisions' => $divisions,
             'shifts' => $shifts,
             'attachmentStatuses' => $attachmentStatuses,
+            'attendanceCategories' => HcmAttendance::categories(),
             'activeEmployeesForGatePass' => $activeEmployeesForGatePass,
             'activeEmployeesForBulk' => $activeEmployeesForBulk,
             'metrics' => $metrics,
@@ -143,10 +144,11 @@ class HcmAttendanceController extends Controller
         // Harian: gunakan hasil matriks harian agar hari libur rutin tiap karyawan
         // tidak dihitung otomatis hadir atau belum diabsen.
         $dailyRows = $dailyMatrixData;
-        $dailyHadir = $dailyRows->whereIn('attendance_category', ['Hadir', 'Terlambat', 'Pulang Cepat'])->count();
-        $dailyTerlambat = $dailyRows->where('attendance_category', 'Terlambat')->count();
-        $dailyCutiIzinSakit = $dailyRows->whereIn('attendance_category', ['Cuti', 'Izin', 'Sakit', 'Dinas Luar', 'Libur/Cuti Bersama'])->count();
-        $dailyAlpha = $dailyRows->where('attendance_category', 'Alpha/Mangkir')->count();
+        $dailyCount = $dailyRows->countBy(fn ($r) => HcmAttendanceYearService::label($r['attendance_category']) ?? '');
+        $dailyTerlambat = $dailyCount->get('Telat', 0);
+        $dailyHadir = $dailyCount->get('Hadir', 0) + $dailyTerlambat + $dailyCount->get('P. Cepat', 0);
+        $dailyCutiIzinSakit = $dailyCount->only(['Cuti', 'Izin', 'Sakit', 'Libur'])->sum();
+        $dailyAlpha = $dailyCount->get('Alpha', 0);
         $dailyLibur = $dailyRows->filter(fn ($r) => empty($r['attendance_category']) && !empty($r['is_off_day']))->count();
         $dailyBelum = $dailyRows->filter(fn ($r) => empty($r['attendance_category']) && empty($r['is_off_day']))->count();
         $isPastOrToday = $selectedDate <= Carbon::now()->toDateString();
@@ -277,7 +279,7 @@ class HcmAttendanceController extends Controller
             ->whereIn('employee_id', $employeeIds)
             ->get();
 
-        $monthlyLeaves = HcmLeaveRequest::where('status', 'APPROVED')
+        $monthlyLeaves = HcmLeaveRequest::approved()
             ->where(function ($q) use ($startOfMonth, $endOfMonth) {
                 $q->whereBetween('start_date', [$startOfMonth->toDateString(), $endOfMonth->toDateString()])
                     ->orWhereBetween('end_date', [$startOfMonth->toDateString(), $endOfMonth->toDateString()])
@@ -316,7 +318,7 @@ class HcmAttendanceController extends Controller
             ];
         }
 
-        $labels = app(HcmAttendanceYearService::class)->dayLabels($employees, $startOfMonth, $endOfMonth);
+        $labels = app(HcmAttendanceYearService::class)->dayLabels($employees, $startOfMonth, $endOfMonth, true);
 
         return $employees->map(function ($emp) use ($daysList, $attKeyed, $monthlyLeaves, $monthlyRosters, $defaultGlobalShift, $labels) {
             $daysData = [];
@@ -334,7 +336,7 @@ class HcmAttendanceController extends Controller
                 $isOffForEmp = ($dayInfo['day_of_week'] ?? Carbon::parse($dateStr)->dayOfWeek) === $empOffDayNumber;
                 $dayShift = $rosterShift ?: ($isOffForEmp ? null : $empDefaultShift);
                 $isWorkingDay = !($dayShift?->is_off_day) && ($rosterShift !== null || !$isOffForEmp);
-                // Sudah lewat dan karyawannya sudah masuk kerja pada tanggal itu
+                // Karyawannya bekerja pada tanggal itu (sudah masuk dan belum keluar)
                 $isCounted = isset($empLabels[$dateStr]);
 
                 if (isset($attKeyed[$emp->id][$dayNum])) {
@@ -364,11 +366,13 @@ class HcmAttendanceController extends Controller
                         ];
                     } else {
                         // Kebijakan presensi: HANYA pengecualian (tidak masuk, terlambat, izin, sakit, cuti, alpha)
-                        // yang dicatat. Hari kerja yang sudah lewat tanpa entri otomatis dianggap HADIR.
+                        // yang dicatat. Semua hari kerja sebulan penuh berstatus awal HADIR; yang belum tiba
+                        // ditandai is_planned dan tidak masuk hitungan rekap.
                         if ($isCounted && $isWorkingDay) {
                             $record = [
                                 'id' => null,
                                 'category' => 'Hadir',
+                                'is_planned' => $dateStr > today()->toDateString(),
                                 'clock_in' => $dayShift?->start_time ? substr($dayShift->start_time, 0, 5) : null,
                                 'clock_out' => $dayShift?->end_time ? substr($dayShift->end_time, 0, 5) : null,
                                 'notes' => null,
@@ -541,7 +545,7 @@ class HcmAttendanceController extends Controller
             ->get()
             ->keyBy('employee_id');
 
-        $dailyLeaves = HcmLeaveRequest::where('status', 'APPROVED')
+        $dailyLeaves = HcmLeaveRequest::approved()
             ->whereDate('start_date', '<=', $selectedDate)
             ->whereDate('end_date', '>=', $selectedDate)
             ->whereIn('employee_id', $employeeIds)
@@ -557,10 +561,9 @@ class HcmAttendanceController extends Controller
         $defaultGlobalShift = HcmWorkShift::where('shift_code', 'REG')->first()
             ?: HcmWorkShift::where('is_off_day', false)->first();
 
-        $isPastOrToday = $selectedDate <= Carbon::now()->toDateString();
         $selectedDateCarbon = Carbon::parse($selectedDate);
 
-        $dailyMatrixData = $employees->map(function ($emp) use ($dailyAttendances, $dailyLeaves, $dailyRosters, $defaultGlobalShift, $isPastOrToday, $selectedDateCarbon) {
+        $dailyMatrixData = $employees->map(function ($emp) use ($dailyAttendances, $dailyLeaves, $dailyRosters, $defaultGlobalShift, $selectedDateCarbon) {
             $att = $dailyAttendances->get($emp->id);
             $leave = $dailyLeaves->get($emp->id);
             $roster = $dailyRosters->get($emp->id);
@@ -575,10 +578,11 @@ class HcmAttendanceController extends Controller
             $shiftStartTime = $assignedShift && $assignedShift->start_time ? substr($assignedShift->start_time, 0, 5) : '08:00';
             $shiftEndTime = $assignedShift && $assignedShift->end_time ? substr($assignedShift->end_time, 0, 5) : '17:00';
 
-            // Kebijakan: Hanya yang tidak masuk, izin, sakit yang dicatat; hari kerja tanpa entri otomatis Hadir
+            // Kebijakan: hanya yang tidak masuk, izin, sakit yang dicatat; hari kerja tanpa entri otomatis Hadir,
+            // termasuk tanggal yang belum tiba
             $joinedAt = $emp->join_date ?: $emp->original_join_date;
             $hasJoined = ! $joinedAt || Carbon::parse($joinedAt)->lte($selectedDateCarbon);
-            $isAutoPresent = !$att && !$leave && $isPastOrToday && !$isOffDay && $hasJoined;
+            $isAutoPresent = !$att && !$leave && !$isOffDay && $hasJoined;
             $category = $att?->attendance_category ?? ($leaveName ?? ($isAutoPresent ? 'Hadir' : null));
 
             return [
@@ -692,7 +696,7 @@ class HcmAttendanceController extends Controller
             'items.*.attendance_category' => [
                 'nullable',
                 'string',
-                'in:Hadir,Terlambat,Pulang Cepat,Cuti,Izin,Sakit,Dinas Luar,Alpha/Mangkir,Libur/Cuti Bersama',
+                HcmAttendance::categoryRule((string) $request->input('date')),
             ],
             'items.*.clock_in' => ['nullable', 'string', 'max:8'],
             'items.*.clock_out' => ['nullable', 'string', 'max:8'],
@@ -706,6 +710,12 @@ class HcmAttendanceController extends Controller
         $items = array_filter($validated['items'], fn ($item) => ! empty($item['attendance_category']));
         if (! $items) {
             return redirect()->back()->with('error', 'Belum ada yang disimpan. Pilih status kehadiran minimal satu karyawan dulu.');
+        }
+
+        $recorded = HcmAttendance::whereDate('attendance_date', $date)->pluck('employee_id')->flip();
+        $items = array_filter($items, fn ($item) => ! HcmAttendance::isAlreadyDefault($date, $item['attendance_category'], $recorded->has($item['employee_id'])));
+        if (! $items) {
+            return redirect()->back()->with('success', 'Tidak ada yang perlu disimpan: semua karyawan sudah Hadir otomatis pada tanggal ini.');
         }
 
         DB::transaction(function () use ($date, $items, $userId) {
@@ -749,146 +759,139 @@ class HcmAttendanceController extends Controller
 
         $validated = $request->validate([
             'date' => ['required', 'date'],
+            'end_date' => ['nullable', 'date', 'after_or_equal:date'],
             'department' => ['nullable', 'string'],
             'division' => ['nullable', 'string'],
             'position' => ['nullable', 'string'],
             'employee_ids' => ['nullable', 'array'],
             'employee_ids.*' => ['integer', 'exists:hcm_employees,id'],
             'shift_id' => ['nullable', 'exists:hcm_work_shifts,id'],
-            'attendance_category' => ['required', 'string', 'in:Hadir,Terlambat,Pulang Cepat,Izin,Sakit,Alpha/Mangkir,Cuti,Dinas Luar,Libur/Cuti Bersama'],
+            'attendance_category' => ['required', 'string', HcmAttendance::categoryRule((string) $request->input('date'))],
             'clock_in' => ['nullable', 'string'],
             'clock_out' => ['nullable', 'string'],
             'notes' => ['nullable', 'string', 'max:255'],
             'override_existing' => ['nullable', 'boolean'],
         ]);
 
-        $date = $validated['date'];
+        $start = Carbon::parse($validated['date'])->startOfDay();
+        $end = Carbon::parse($validated['end_date'] ?? $validated['date'])->startOfDay();
+        if ($start->diffInDays($end) > 61) {
+            return redirect()->back()->withErrors(['end_date' => 'Rentang tanggal paling lama 62 hari.']);
+        }
+
         $department = $validated['department'] ?? 'all';
         $division = $validated['division'] ?? ($validated['position'] ?? 'all');
         $employeeIds = $validated['employee_ids'] ?? [];
-        $shiftId = !empty($validated['shift_id']) ? (int) $validated['shift_id'] : null;
+        $selectedShift = ! empty($validated['shift_id']) ? HcmWorkShift::find($validated['shift_id']) : null;
         $category = $validated['attendance_category'];
         $notes = $validated['notes'] ?? null;
         $override = (bool) ($validated['override_existing'] ?? true);
-        $userId = Auth::id();
 
-        // 1. Ambil data shift kerja jika dipilih
-        $selectedShift = $shiftId ? HcmWorkShift::find($shiftId) : null;
+        // Kategori absensi tidak membutuhkan jam masuk/keluar
+        $isAbsence = ! HcmAttendance::isPresent($category) && ! str_contains(mb_strtolower($category), 'dinas');
 
-        // 2. Kategori absensi tidak membutuhkan jam masuk/keluar
-        $isAbsence = in_array($category, ['Izin', 'Sakit', 'Alpha/Mangkir', 'Cuti', 'Libur/Cuti Bersama']);
-        $customClockIn = !empty($validated['clock_in']) ? $validated['clock_in'] : null;
-        $customClockOut = !empty($validated['clock_out']) ? $validated['clock_out'] : null;
+        // Karyawan yang dipilih untuk satu tanggal selalu dicatat, walau tanggal itu hari liburnya.
+        $isExplicitDay = $employeeIds && $start->equalTo($end);
 
-        $affectedCount = 0;
+        $employees = HcmEmployee::with('defaultShift')
+            ->where('is_active', true)
+            ->when($employeeIds, fn ($q) => $q->whereIn('id', $employeeIds), fn ($q) => $q
+                ->when($department !== 'all', fn ($q) => $q->where('department', $department))
+                ->when($division !== 'all', fn ($q) => $q->where(fn ($sub) => $sub->where('division', $division)->orWhere('position', $division))))
+            ->get();
+        $ids = $employees->pluck('id');
+        $range = [$start->toDateString(), $end->toDateString()];
+        $dayKey = fn ($employeeId, $date) => $employeeId . '_' . Carbon::parse($date)->toDateString();
+
+        $leaves = HcmLeaveRequest::approved()
+            ->whereIn('employee_id', $ids)
+            ->whereDate('start_date', '<=', $range[1])
+            ->whereDate('end_date', '>=', $range[0])
+            ->get()
+            ->groupBy('employee_id');
+        $existing = HcmAttendance::whereIn('employee_id', $ids)
+            ->whereBetween('attendance_date', $range)
+            ->get(['employee_id', 'attendance_date'])
+            ->keyBy(fn ($a) => $dayKey($a->employee_id, $a->attendance_date));
+        $rosters = HcmShiftRoster::with('shift')
+            ->whereIn('employee_id', $ids)
+            ->whereDate('roster_date', '>=', $range[0])
+            ->whereDate('roster_date', '<=', $range[1])
+            ->get()
+            ->keyBy(fn ($r) => $dayKey($r->employee_id, $r->roster_date));
+
+        $savedDays = 0;
+        $savedEmployees = [];
 
         DB::transaction(function () use (
-            $date, $department, $division, $employeeIds, $selectedShift, $category,
-            $isAbsence, $customClockIn, $customClockOut, $notes, $override, $userId, &$affectedCount
+            $start, $end, $validated, $employees, $employeeIds, $selectedShift, $category, $isAbsence, $isExplicitDay,
+            $notes, $override, $leaves, $existing, $rosters, $dayKey, &$savedDays, &$savedEmployees
         ) {
-            $query = HcmEmployee::with('defaultShift')->where('is_active', true);
-
-            if (!empty($employeeIds)) {
-                $query->whereIn('id', $employeeIds);
-            } else {
-                if ($department && $department !== 'all') {
-                    $query->where('department', $department);
-                }
-                if ($division && $division !== 'all') {
-                    $query->where(function ($sub) use ($division) {
-                        $sub->where('division', $division)->orWhere('position', $division);
-                    });
-                }
-            }
-
-            $employees = $query->get();
-
-            // Cek cuti/izin aktif pada tanggal bersangkutan
-            $activeLeaveIds = HcmLeaveRequest::where('status', 'APPROVED')
-                ->whereDate('start_date', '<=', $date)
-                ->whereDate('end_date', '>=', $date)
-                ->pluck('employee_id')
-                ->toArray();
-
-            // Record yang sudah terisi presensinya
-            $existingAttendanceIds = HcmAttendance::whereDate('attendance_date', $date)
-                ->whereIn('employee_id', $employees->pluck('id'))
-                ->pluck('employee_id')
-                ->toArray();
-
-            // Roster shift per karyawan pada tanggal tersebut (untuk jam masuk/pulang otomatis)
-            $rosters = HcmShiftRoster::with('shift')
-                ->whereDate('roster_date', $date)
-                ->whereIn('employee_id', $employees->pluck('id'))
-                ->get()
-                ->keyBy('employee_id');
-
             foreach ($employees as $emp) {
-                // Untuk pencatatan massal berbasis departemen/divisi, lewati karyawan yang sedang
-                // menjalani libur rutin mingguan pada tanggal tersebut (target spesifik tetap diproses).
-                if (empty($employeeIds) && $emp->isWeeklyOffDay($date)) {
-                    continue;
+                $joined = $emp->join_date ?: $emp->original_join_date;
+
+                for ($day = $start->copy(); $day <= $end; $day->addDay()) {
+                    $date = $day->toDateString();
+                    $key = $dayKey($emp->id, $date);
+                    $rosterShift = $rosters->get($key)?->shift;
+
+                    if (! $isExplicitDay) {
+                        $isOffDay = $rosterShift ? (bool) $rosterShift->is_off_day : $emp->isWeeklyOffDay($day);
+                        if ($isOffDay || ($joined && Carbon::parse($joined)->toDateString() > $date)) {
+                            continue;
+                        }
+                    }
+
+                    // Cuti/izin resmi yang sudah disetujui tidak ditimpa, kecuali karyawannya memang dipilih.
+                    if (! $employeeIds && $leaves->get($emp->id)?->contains(
+                        fn ($l) => Carbon::parse($l->start_date)->toDateString() <= $date && Carbon::parse($l->end_date)->toDateString() >= $date
+                    )) {
+                        continue;
+                    }
+
+                    if (! $override && $existing->has($key)) {
+                        continue;
+                    }
+
+                    if (HcmAttendance::isAlreadyDefault($date, $category, $existing->has($key))) {
+                        continue;
+                    }
+
+                    $shift = $selectedShift ?: ($rosterShift ?: $emp->defaultShift);
+                    $clockIn = $clockOut = null;
+                    if (! $isAbsence) {
+                        $clockIn = Carbon::parse(($validated['clock_in'] ?? null) ?: ($shift?->start_time ?: '08:00'))->format('H:i:s');
+                        $clockOut = Carbon::parse(($validated['clock_out'] ?? null) ?: ($shift?->end_time ?: '17:00'))->format('H:i:s');
+                    }
+
+                    HcmAttendance::updateOrCreate(
+                        ['attendance_date' => $date, 'employee_id' => $emp->id],
+                        [
+                            'position' => $emp->division ?: $emp->position,
+                            'shift_id' => $shift?->id,
+                            'attendance_category' => $category,
+                            'clock_in' => $clockIn,
+                            'clock_out' => $clockOut,
+                            'notes' => $notes ?: ($shift && ! $isAbsence ? "Shift: {$shift->name}" : null),
+                            'attachment_status' => 'Tidak Terlampir',
+                            'created_by' => Auth::id(),
+                        ]
+                    );
+                    $savedDays++;
+                    $savedEmployees[$emp->id] = true;
                 }
-
-                // Jangan timpa jika sedang cuti/izin resmi yang telah disetujui di portal cuti (kecuali ditarget spesifik)
-                if (empty($employeeIds) && in_array($emp->id, $activeLeaveIds)) {
-                    continue;
-                }
-
-                // Jika tidak override dan sudah terisi presensinya, lewati
-                if (!$override && in_array($emp->id, $existingAttendanceIds)) {
-                    continue;
-                }
-
-                $rosterShift = $rosters->get($emp->id)?->shift;
-                $assignedShift = $selectedShift ?: ($rosterShift ?: $emp->defaultShift);
-                $assignedShiftId = $assignedShift?->id ?: ($emp->default_shift_id ?? null);
-
-                if ($isAbsence) {
-                    $clockIn = null;
-                    $clockOut = null;
-                } else {
-                    $shiftStartTime = $assignedShift && $assignedShift->start_time ? substr($assignedShift->start_time, 0, 5) : '08:00';
-                    $shiftEndTime = $assignedShift && $assignedShift->end_time ? substr($assignedShift->end_time, 0, 5) : '17:00';
-                    $rawClockIn = $customClockIn ?: $shiftStartTime;
-                    $rawClockOut = $customClockOut ?: $shiftEndTime;
-                    $clockIn = Carbon::parse($rawClockIn)->format('H:i:s');
-                    $clockOut = Carbon::parse($rawClockOut)->format('H:i:s');
-                }
-
-                $employeeNotes = $notes;
-                if (empty($employeeNotes) && $assignedShift && !$isAbsence) {
-                    $employeeNotes = "Shift: {$assignedShift->name}";
-                }
-
-                HcmAttendance::updateOrCreate(
-                    [
-                        'attendance_date' => $date,
-                        'employee_id' => $emp->id,
-                    ],
-                    [
-                        'position' => $emp->division ?: $emp->position,
-                        'shift_id' => $assignedShiftId,
-                        'attendance_category' => $category,
-                        'clock_in' => $clockIn,
-                        'clock_out' => $clockOut,
-                        'notes' => $employeeNotes,
-                        'attachment_status' => 'Tidak Terlampir',
-                        'created_by' => $userId,
-                    ]
-                );
-                $affectedCount++;
             }
         });
 
-        $targetDesc = !empty($employeeIds)
-            ? "{$affectedCount} karyawan terpilih"
-            : (($department !== 'all' ? "Departemen {$department}" : "Semua Departemen") . ($division !== 'all' ? " / Divisi {$division}" : ""));
+        if ($savedDays === 0) {
+            return redirect()->back()->with('error', 'Tidak ada yang diubah: tanggalnya hari libur, sudah tercatat, atau memang sudah Hadir otomatis.');
+        }
 
-        return redirect()->back()->with(
-            'success',
-            "Presensi massal ({$affectedCount} karyawan) untuk {$targetDesc} pada {$date} berhasil dicatat ({$category})."
-        );
+        $period = $start->equalTo($end)
+            ? HcmDateHelper::formatDateShort($start)
+            : HcmDateHelper::formatDateShort($start) . ' s.d. ' . HcmDateHelper::formatDateShort($end);
+
+        return redirect()->back()->with('success', "{$category} dicatat untuk " . count($savedEmployees) . " karyawan, {$period} ({$savedDays} hari kerja).");
     }
 
     /**
@@ -957,7 +960,7 @@ class HcmAttendanceController extends Controller
             'attendance_category' => [
                 'required',
                 'string',
-                'in:Hadir,Terlambat,Pulang Cepat,Cuti,Izin,Sakit,Dinas Luar,Alpha/Mangkir,Libur/Cuti Bersama',
+                HcmAttendance::categoryRule((string) $request->input('date')),
             ],
             'clock_in' => ['nullable', 'string'],
             'clock_out' => ['nullable', 'string'],
@@ -986,10 +989,10 @@ class HcmAttendanceController extends Controller
                 'position' => $emp->division ?: $emp->position,
                 'shift_id' => $shiftId,
                 'attendance_category' => $validated['attendance_category'],
-                'clock_in' => in_array($validated['attendance_category'], ['Hadir', 'Terlambat', 'Pulang Cepat']) ? ($clockIn ?: $defaultIn) : null,
-                'clock_out' => match ($validated['attendance_category']) {
-                    'Hadir', 'Terlambat' => $clockOut ?: $defaultOut,
-                    'Pulang Cepat' => $clockOut,
+                'clock_in' => HcmAttendance::isPresent($validated['attendance_category']) ? ($clockIn ?: $defaultIn) : null,
+                'clock_out' => match (HcmAttendanceYearService::label($validated['attendance_category'])) {
+                    'Hadir', 'Telat' => $clockOut ?: $defaultOut,
+                    'P. Cepat' => $clockOut,
                     default => null,
                 },
                 'notes' => $validated['notes'] ?? null,

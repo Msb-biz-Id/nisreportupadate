@@ -45,6 +45,7 @@ class HcmEmployeeSeeder extends Seeder
                 'bank_account_no' => '0011-01-098765-50-1',
                 'bank_name' => 'Bank BRI',
                 'email' => 'bambang.sadewo@gmail.com',
+                'social_media' => ['instagram' => 'bambang.contoh', 'facebook' => 'bambang.contoh'],
                 'join_date' => '2024-08-01',
                 'is_active' => true,
                 'contract' => [

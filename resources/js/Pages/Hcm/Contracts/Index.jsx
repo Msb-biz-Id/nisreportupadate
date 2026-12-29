@@ -17,6 +17,7 @@ import {
     TrendingUp,
 } from 'lucide-react';
 import AppLayout from '@/Layouts/AppLayout';
+import { EmployeeAvatar } from '@/Components/Hcm/EmployeePhoto';
 import { toDateInput } from '@/lib/utils';
 import UniversalDocumentViewer from '@/Components/Hcm/UniversalDocumentViewer';
 import { useCan } from '@/lib/permissions';
@@ -324,17 +325,7 @@ export default function ContractIndex({ contracts, filters, metrics, dropdowns }
                 const c = row.original;
                 return (
                     <div className="flex items-center gap-2 min-w-[170px]">
-                        {c.employee?.photo_url ? (
-                            <img
-                                src={c.employee.photo_url}
-                                alt={c.employee.name}
-                                className="w-7 h-7 rounded-full object-cover border border-zinc-200 dark:border-zinc-700 shrink-0"
-                            />
-                        ) : (
-                            <div className="w-7 h-7 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 font-bold flex items-center justify-center text-xs shrink-0">
-                                {c.employee?.name?.charAt(0) || 'E'}
-                            </div>
-                        )}
+                        <EmployeeAvatar src={c.employee?.photo_url} name={c.employee?.name} />
                         <div className="min-w-0">
                             <div className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">{c.employee?.name || '-'}</div>
                             <div className="text-[10px] font-mono text-zinc-400">{c.employee?.employee_code || '-'}</div>

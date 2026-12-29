@@ -93,9 +93,12 @@
         </td>
         <td style="width: 50%; vertical-align: top; padding-left: 8px;">
             <table class="kv-table">
-                <tr><td class="lb">Nomor Telepon / WA</td><td class="cl">:</td><td class="vl">{{ $applicant->phone ?: '-' }}</td></tr>
+                <tr><td class="lb">Nomor Telepon / WA</td><td class="cl">:</td><td class="vl">{{ $applicant->phone_number ?: '-' }}</td></tr>
                 <tr><td class="lb">Alamat Email</td><td class="cl">:</td><td class="vl">{{ $applicant->email ?: '-' }}</td></tr>
-                <tr><td class="lb">Alamat Domisili</td><td class="cl">:</td><td class="vl">{{ $applicant->address ?: '-' }}</td></tr>
+                <tr><td class="lb">Alamat Domisili</td><td class="cl">:</td><td class="vl">{{ $applicant->full_address ?: '-' }}</td></tr>
+                @foreach(\App\Support\HcmSocialMedia::details($applicant->social_media) as [$platform, $account])
+                <tr><td class="lb">{{ $platform }}</td><td class="cl">:</td><td class="vl">{{ $account }}</td></tr>
+                @endforeach
                 <tr><td class="lb">Tanggal Melamar</td><td class="cl">:</td><td class="vl">{{ $applicant->apply_date ? $applicant->apply_date->isoFormat('D MMMM Y') : '-' }}</td></tr>
                 <tr><td class="lb">Sumber Informasi</td><td class="cl">:</td><td class="vl">{{ $applicant->source ?: 'Website Karir' }}</td></tr>
             </table>

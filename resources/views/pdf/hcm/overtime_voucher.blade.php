@@ -72,6 +72,7 @@
                 {{ \Carbon\Carbon::parse($batch->period_start)->isoFormat('D MMM') }} –
                 {{ \Carbon\Carbon::parse($batch->period_end)->isoFormat('D MMM Y') }}
             </div>
+            @if($batch->name)<div class="vm-sub">{{ $batch->name }}</div>@endif
             <div class="vm-sub">Total: {{ $batch->items->pluck('employee_id')->unique()->count() }} orang, {{ $batch->items->count() }} catatan lembur</div>
         </td>
         <td class="vm-col" style="width: 34%;">
@@ -79,19 +80,19 @@
             <div class="vm-val">{{ $batch->department ?? 'Semua Departemen' }}</div>
         </td>
         <td class="vm-col" style="width: 34%; text-align: right;">
-            <div class="vm-label">Total Pengeluaran Lembur</div>
+            <div class="vm-label">{{ $batch->isConfirmed() ? 'Total Pengeluaran Lembur' : 'Estimasi Biaya Lembur' }}</div>
             <div class="vm-val" style="color: {{ $profile['theme_color'] }}; font-size: 11pt;">
                 Rp {{ number_format($batch->total_amount, 0, ',', '.') }}
             </div>
             <div style="margin-top: 3px;">
                 @if($batch->status === 'PAID_COMPLETED')
                     <span class="status-pill status-paid">&#10003; LUNAS TERBAYAR</span>
-                @elseif($batch->status === 'PENDING_FINANCE_SIGN')
-                    <span class="status-pill status-approved">&#9679; DISETUJUI HCM (BELUM DIBAYAR)</span>
+                @elseif($batch->status === 'CONFIRMED')
+                    <span class="status-pill status-approved">&#9679; TERKONFIRMASI (SIAP DIBAYAR)</span>
                 @elseif($batch->status === 'APPROVED_BY_HCM')
-                    <span class="status-pill status-approved">&#9679; DISETUJUI HCM</span>
+                    <span class="status-pill status-approved">&#9679; MENUNGGU KONFIRMASI</span>
                 @else
-                    <span class="status-pill status-draft">&#9675; DRAFT</span>
+                    <span class="status-pill status-draft">&#9675; PENGAJUAN (DRAFT)</span>
                 @endif
             </div>
         </td>
@@ -108,7 +109,8 @@
             <th>Nama Lengkap</th>
             <th>Divisi / Jabatan</th>
             <th style="width: 70px; text-align: center;">Tgl Lembur</th>
-            <th style="width: 50px; text-align: center;">Durasi</th>
+            <th style="width: 66px; text-align: center;">Pengajuan</th>
+            <th style="width: 66px; text-align: center;">Realisasi</th>
             <th style="width: 75px; text-align: right;">Tarif / Jam</th>
             <th style="width: 85px; text-align: right;">Total Upah</th>
         </tr>
@@ -121,20 +123,22 @@
             <td><strong>{{ $item->employee?->name ?? $item->employee_name }}</strong></td>
             <td>{{ $item->employee?->department ?? '-' }} - {{ $item->employee?->position ?? '-' }}</td>
             <td class="center">{{ \Carbon\Carbon::parse($item->overtime_date)->isoFormat('D MMM Y') }}</td>
-            <td class="center">{{ number_format($item->duration_hours, 1) }} jam</td>
+            <td class="center" style="white-space: nowrap;">{{ $item->plannedTime() }}<br>{{ \App\Models\Hcm\HcmOvertime::hoursText((float) $item->planned_hours) }}</td>
+            <td class="center" style="white-space: nowrap;">@if($item->confirmed_at){{ $item->actualTime() }}<br>{{ \App\Models\Hcm\HcmOvertime::hoursText((float) $item->duration_hours) }}@else Menunggu @endif</td>
             <td class="right">Rp {{ number_format($item->hourly_rate, 0, ',', '.') }}</td>
             <td class="right" style="font-weight: 700; color: #0f172a;">Rp {{ number_format($item->total_amount, 0, ',', '.') }}</td>
         </tr>
         @empty
         <tr>
-            <td colspan="8" class="center" style="padding: 12px; color: #64748b;">Tidak ada rincian data lembur pada batch ini.</td>
+            <td colspan="9" class="center" style="padding: 12px; color: #64748b;">Tidak ada rincian data lembur pada batch ini.</td>
         </tr>
         @endforelse
     </tbody>
     <tfoot>
         <tr class="total-row">
             <td colspan="5" style="text-align: right; padding-right: 10px;">TOTAL BIAYA UPAH LEMBUR:</td>
-            <td class="center">{{ number_format($batch->items->sum('duration_hours'), 1) }} jam</td>
+            <td class="center">{{ \App\Models\Hcm\HcmOvertime::hoursText((float) $batch->items->sum('planned_hours')) }}</td>
+            <td class="center">{{ \App\Models\Hcm\HcmOvertime::hoursText((float) $batch->items->whereNotNull('confirmed_at')->sum('duration_hours')) }}</td>
             <td></td>
             <td class="right" style="font-size: 9.5pt; color: {{ $profile['theme_color'] }};">Rp {{ number_format($batch->total_amount, 0, ',', '.') }}</td>
         </tr>

@@ -1,0 +1,1 @@
+import{dm as e,di as l,bQ as a}from"./vendor-DvVcOqYc.js";import{c as m}from"./utils-CPsbXeXi.js";const i=e.forwardRef(({className:o,orientation:r="horizontal",decorative:s=!0,...t},p)=>l.jsx(a,{ref:p,decorative:s,orientation:r,className:m("shrink-0 bg-border",r==="horizontal"?"h-px w-full":"h-full w-px",o),...t}));i.displayName=a.displayName;export{i as S};

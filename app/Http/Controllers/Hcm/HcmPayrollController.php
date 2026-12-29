@@ -258,12 +258,12 @@ class HcmPayrollController extends Controller
         // Yang masih draf tidak ikut dihitung: beri tahu agar tidak terlewat.
         $start = Carbon::parse($validated['work_period_month'] . '-01');
         $drafts = collect()
-            ->merge($includeOvertime ? HcmOvertimeBatch::where('status', 'DRAFT')->whereHas('overtimes', fn ($q) => $q->whereBetween('overtime_date', [$start->toDateString(), $start->copy()->endOfMonth()->toDateString()]))->pluck('batch_code') : [])
+            ->merge($includeOvertime ? HcmOvertimeBatch::whereHas('overtimes', fn ($q) => $q->whereNull('confirmed_at')->whereBetween('overtime_date', [$start->toDateString(), $start->copy()->endOfMonth()->toDateString()]))->pluck('batch_code') : [])
             ->merge($includeMeal ? HcmMealAllowanceBatch::where('status', 'DRAFT')->where('period_year', $start->year)->where('period_month', $start->month)->pluck('batch_code') : []);
 
         return redirect()->route('hcm.payroll.show', $periodCode)
             ->with('success', "Batch penggajian periode {$periodCode} berhasil digenerate.")
-            ->with('warning', $drafts->isEmpty() ? null : 'Belum ikut dihitung karena masih draf: ' . $drafts->implode(', ') . '. Setujui dulu, lalu generate ulang.');
+            ->with('warning', $drafts->isEmpty() ? null : 'Belum ikut dihitung karena masih draf atau realisasi lemburnya belum dikonfirmasi: ' . $drafts->implode(', ') . '. Selesaikan dulu, lalu generate ulang.');
     }
 
     /**

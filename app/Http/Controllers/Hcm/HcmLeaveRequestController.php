@@ -7,10 +7,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Hcm\HcmAttendance;
 use App\Models\Hcm\HcmEmployee;
 use App\Models\Hcm\HcmLeaveRequest;
-use App\Models\Hcm\HcmMasterOption;
 use App\Services\ActivityLogger;
+use App\Services\HcmFileStorageService;
 use Carbon\Carbon;
-use Carbon\CarbonPeriod;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -22,17 +21,6 @@ use Inertia\Response;
 
 class HcmLeaveRequestController extends Controller
 {
-    private const DEFAULT_TYPES = ['Cuti Tahunan', 'Izin', 'Sakit', 'Dinas Luar', 'Cuti Bersama'];
-
-    /** Jenis pengajuan mengikuti Master Data; yang bukan ketidakhadiran resmi tidak bisa diajukan. */
-    private static function leaveTypes(): array
-    {
-        return array_values(array_diff(
-            HcmMasterOption::getOptions('kategori_kehadiran'),
-            ['Hadir', 'Terlambat', 'Pulang Cepat', 'Alpha/Mangkir']
-        )) ?: self::DEFAULT_TYPES;
-    }
-
     /**
      * Tampilkan daftar tiket permohonan Cuti / Izin / Sakit.
      */
@@ -58,7 +46,7 @@ class HcmLeaveRequestController extends Controller
                 })->orWhere('reason', 'like', "%{$term}%"));
             })
             ->when($statusFilter !== 'all', fn ($q) => $q->where('status', $statusFilter))
-            ->when($typeFilter !== 'all', fn ($q) => $q->where('leave_type', $typeFilter))
+            ->when($typeFilter !== 'all', fn ($q) => $q->whereIn('leave_type', [$typeFilter, ...array_keys(HcmLeaveRequest::LEGACY_TYPES, $typeFilter, true)]))
             ->orderBy('id', 'desc');
 
         $perPage = (int) $request->query('per_page', 15);
@@ -66,20 +54,16 @@ class HcmLeaveRequestController extends Controller
 
         $leaveRequests = $query->paginate($perPage)->withQueryString();
 
-        // Metrics statistik tiket
-        $currentMonth = date('m');
-        $currentYear = date('Y');
+        $thisMonth = [now()->startOfMonth()->toDateString(), now()->endOfMonth()->toDateString()];
+        $monthly = HcmLeaveRequest::whereBetween('start_date', $thisMonth)->groupBy('status')->selectRaw('status, COUNT(*) as total')->pluck('total', 'status');
 
+        // Yang masih perlu dikerjakan dihitung semua; yang sudah selesai hanya bulan ini.
         $metrics = [
-            'total_pending' => HcmLeaveRequest::where('status', 'PENDING_REVIEW')->count(),
-            'approved_this_month' => HcmLeaveRequest::where('status', 'APPROVED')
-                ->whereMonth('start_date', $currentMonth)
-                ->whereYear('start_date', $currentYear)
-                ->count(),
-            'rejected_this_month' => HcmLeaveRequest::where('status', 'REJECTED')
-                ->whereMonth('start_date', $currentMonth)
-                ->whereYear('start_date', $currentYear)
-                ->count(),
+            'PENDING_REVIEW' => HcmLeaveRequest::pending()->count(),
+            'APPROVED' => HcmLeaveRequest::where('status', 'APPROVED')->count(),
+            'CONFIRMED' => $monthly['CONFIRMED'] ?? 0,
+            'EXPIRED' => $monthly['EXPIRED'] ?? 0,
+            'REJECTED' => $monthly['REJECTED'] ?? 0,
         ];
 
         // Daftar karyawan aktif untuk dropdown form pengajuan
@@ -97,7 +81,8 @@ class HcmLeaveRequestController extends Controller
             ],
             'metrics' => $metrics,
             'employees' => $employees,
-            'leaveTypes' => self::leaveTypes(),
+            'leaveTypes' => HcmAttendance::categories(),
+            'proofDays' => HcmLeaveRequest::proofDays(),
         ]);
     }
 
@@ -110,25 +95,13 @@ class HcmLeaveRequestController extends Controller
 
         $validated = $request->validate([
             'employee_id' => ['required', 'exists:hcm_employees,id'],
-            'leave_type' => ['required', 'string', Rule::in([...self::leaveTypes(), ...self::DEFAULT_TYPES])],
+            'leave_type' => ['required', 'string', Rule::in(HcmAttendance::categories())],
             'start_date' => ['required', 'date'],
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
             'reason' => ['required', 'string', 'max:500'],
-            'attachment_file' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:5120'], // Max 5MB
-            'attachment_url' => ['nullable', 'string', 'max:255'],
         ]);
 
         $employee = HcmEmployee::find($validated['employee_id']);
-
-        $attachmentUrl = $validated['attachment_url'] ?? null;
-        if ($request->hasFile('attachment_file')) {
-            $uploaded = \App\Services\HcmFileStorageService::uploadFile(
-                $request->file('attachment_file'),
-                \App\Services\HcmFileStorageService::FOLDER_ATTENDANCE,
-                $employee?->name
-            );
-            $attachmentUrl = $uploaded['url'];
-        }
 
         $startDate = Carbon::parse($validated['start_date']);
         $endDate = Carbon::parse($validated['end_date']);
@@ -141,7 +114,6 @@ class HcmLeaveRequestController extends Controller
             'end_date' => $validated['end_date'],
             'total_days' => $totalDays,
             'reason' => $validated['reason'],
-            'attachment_url' => $attachmentUrl,
             'status' => 'PENDING_REVIEW',
             'created_by' => Auth::id(),
         ]);
@@ -158,55 +130,62 @@ class HcmLeaveRequestController extends Controller
     {
         Gate::authorize('hcm.manage-attendance');
 
-        if ($leaveRequest->status === 'APPROVED') {
-            return redirect()->back()->with('error', 'Tiket ini sudah disetujui sebelumnya.');
+        if ($leaveRequest->status !== 'PENDING_REVIEW') {
+            return redirect()->back()->with('error', 'Hanya pengajuan yang masih menunggu persetujuan yang bisa disetujui.');
         }
 
-        DB::transaction(function () use ($leaveRequest) {
-            $leaveRequest->update([
-                'status' => 'APPROVED',
+        // Bukti ditunggu sejak izin selesai, atau sejak disetujui bila persetujuannya menyusul.
+        $needsProof = $leaveRequest->needsProof();
+        $dueDate = $needsProof ? $leaveRequest->end_date->max(today())->addDays(HcmLeaveRequest::proofDays()) : null;
+
+        DB::transaction(function () use ($leaveRequest, $needsProof, $dueDate) {
+            $leaveRequest->moveTo('APPROVED', [
                 'reviewed_by' => Auth::id(),
                 'reviewed_at' => now(),
                 'rejection_reason' => null,
+                'proof_due_date' => $dueDate,
             ]);
-
-            // Sinkronisasi otomatis ke tabel hcm_attendances untuk rentang tanggal izin
-            $period = CarbonPeriod::create($leaveRequest->start_date, $leaveRequest->end_date);
-            $employee = $leaveRequest->employee;
-
-            $attendanceCategory = $leaveRequest->attendanceCategory();
-
-            foreach ($period as $date) {
-                $dateStr = $date->format('Y-m-d');
-
-                // Hari libur rutin mingguan karyawan tidak perlu dicatat sebagai cuti/izin.
-                if ($employee && $employee->isWeeklyOffDay($dateStr)) {
-                    continue;
-                }
-
-                HcmAttendance::updateOrCreate(
-                    [
-                        'attendance_date' => $dateStr,
-                        'employee_id' => $leaveRequest->employee_id,
-                    ],
-                    [
-                        'position' => $employee?->division ?: $employee?->position,
-                        'attendance_category' => $attendanceCategory,
-                        'clock_in' => null,
-                        'clock_out' => null,
-                        'notes' => "Disetujui: {$leaveRequest->reason}",
-                        'attachment_status' => $leaveRequest->attachment_url ? 'Terlampir' : 'Tidak Terlampir',
-                        'attachment_url' => $leaveRequest->attachment_url,
-                        'leave_request_id' => $leaveRequest->id,
-                        'created_by' => Auth::id(),
-                    ]
-                );
+            $leaveRequest->syncAttendance($leaveRequest->attendanceCategory(), "Disetujui: {$leaveRequest->reason}");
+            if (! $needsProof) {
+                $leaveRequest->moveTo('CONFIRMED', note: 'Jenis ini tidak memerlukan bukti');
             }
         });
 
         ActivityLogger::log('approve', 'hcm', $leaveRequest, "Menyetujui {$leaveRequest->leave_type} {$leaveRequest->employee?->name} ({$leaveRequest->start_date} s/d {$leaveRequest->end_date})");
 
-        return redirect()->back()->with('success', "Permohonan {$leaveRequest->leave_type} berhasil disetujui dan disinkronkan ke presensi harian.");
+        return redirect()->back()->with('success', "Permohonan {$leaveRequest->leave_type} disetujui dan tercatat di presensi." . ($dueDate ? " Unggah buktinya paling lambat {$dueDate->translatedFormat('d M Y')}." : ''));
+    }
+
+    /**
+     * Konfirmasi: unggah bukti pelaksanaan izin. Bukti yang menyusul mengembalikan Alpha menjadi izin.
+     */
+    public function confirm(Request $request, HcmLeaveRequest $leaveRequest): RedirectResponse
+    {
+        Gate::authorize('hcm.manage-attendance');
+
+        if (! in_array($leaveRequest->status, ['APPROVED', 'EXPIRED'], true)) {
+            return redirect()->back()->with('error', 'Bukti hanya bisa diunggah untuk izin yang sudah disetujui.');
+        }
+
+        $request->validate([
+            'attachment_file' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'note' => ['nullable', 'string', 'max:255'],
+        ], ['attachment_file.required' => 'Bukti foto wajib diunggah.'], ['attachment_file' => 'Bukti foto', 'note' => 'Catatan']);
+
+        $url = HcmFileStorageService::uploadFile($request->file('attachment_file'), HcmFileStorageService::FOLDER_ATTENDANCE, $leaveRequest->employee)['url'];
+
+        DB::transaction(function () use ($request, $leaveRequest, $url) {
+            $wasExpired = $leaveRequest->status === 'EXPIRED';
+            $leaveRequest->moveTo('CONFIRMED', ['attachment_url' => $url], $request->input('note'));
+            if ($wasExpired) {
+                $leaveRequest->syncAttendance($leaveRequest->attendanceCategory(), "Disetujui: {$leaveRequest->reason}", HcmAttendance::alphaCategory());
+            }
+            HcmAttendance::where('leave_request_id', $leaveRequest->id)->update(['attachment_status' => 'Terlampir', 'attachment_url' => $url]);
+        });
+
+        ActivityLogger::log('confirm', 'hcm', $leaveRequest, "Mengonfirmasi bukti {$leaveRequest->leave_type} {$leaveRequest->employee?->name}");
+
+        return redirect()->back()->with('success', "Bukti {$leaveRequest->leave_type} {$leaveRequest->employee?->name} tersimpan. Izin selesai dikonfirmasi.");
     }
 
     /**
@@ -220,6 +199,10 @@ class HcmLeaveRequestController extends Controller
             'rejection_reason' => ['required', 'string', 'max:500'],
         ]);
 
+        if (! in_array($leaveRequest->status, ['PENDING_REVIEW', 'APPROVED'], true)) {
+            return redirect()->back()->with('error', 'Pengajuan ini sudah selesai diproses dan tidak bisa ditolak.');
+        }
+
         $removed = 0;
         DB::transaction(function () use ($leaveRequest, $validated, &$removed) {
             // Membatalkan persetujuan: catatan presensi yang dibuat oleh tiket ini ikut dihapus.
@@ -232,27 +215,27 @@ class HcmLeaveRequestController extends Controller
                     ->delete();
             }
 
-            $leaveRequest->update([
-                'status' => 'REJECTED',
+            $leaveRequest->moveTo('REJECTED', [
                 'rejection_reason' => $validated['rejection_reason'],
                 'reviewed_by' => Auth::id(),
                 'reviewed_at' => now(),
-            ]);
+                'proof_due_date' => null,
+            ], $validated['rejection_reason']);
         });
 
         ActivityLogger::log('reject', 'hcm', $leaveRequest, "Menolak {$leaveRequest->leave_type} {$leaveRequest->employee?->name}. Alasan: {$validated['rejection_reason']}");
 
-        return redirect()->back()->with('success', 'Permohonan Cuti/Izin telah ditolak.' . ($removed ? " {$removed} catatan presensinya dibatalkan." : ''));
+        return redirect()->back()->with('success', 'Permohonan ditolak dan tidak masuk rekap izin.' . ($removed ? " {$removed} catatan presensinya dibatalkan." : '') . ' Catat status kehadirannya di Presensi bila tetap tidak masuk.');
     }
 
     /**
-     * Hapus tiket pengajuan cuti (Hanya jika masih PENDING_REVIEW).
+     * Hapus tiket yang tidak pernah berlaku di rekap (masih menunggu atau ditolak).
      */
     public function destroy(HcmLeaveRequest $leaveRequest): RedirectResponse
     {
         Gate::authorize('hcm.manage-attendance');
 
-        if ($leaveRequest->status === 'APPROVED') {
+        if (! in_array($leaveRequest->status, ['PENDING_REVIEW', 'REJECTED'], true)) {
             return redirect()->back()->with('error', 'Tiket yang telah disetujui tidak dapat dihapus.');
         }
 

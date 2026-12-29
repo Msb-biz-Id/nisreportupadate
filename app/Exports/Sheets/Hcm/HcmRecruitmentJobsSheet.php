@@ -38,7 +38,7 @@ class HcmRecruitmentJobsSheet implements FromArray, WithTitle, ShouldAutoSize, W
 
         // Header Tabel
         $out[] = [
-            'No', 'Kode Loker', 'Posisi / Judul Lowongan', 'Departemen', 'Entitas (CV)',
+            'No', 'Kode Loker', 'Posisi / Judul Lowongan', 'Departemen', 'Jabatan',
             'Target Kuota', 'Total Pelamar', 'Screening', 'Interview', 'Diterima',
             'Ditolak', 'Hired', 'Pemenuhan (%)', 'Konversi (%)', 'TT Hire (hari)', 'Status',
         ];
@@ -51,7 +51,7 @@ class HcmRecruitmentJobsSheet implements FromArray, WithTitle, ShouldAutoSize, W
                 $r['job_code'] ?: '-',
                 $r['title'],
                 $r['department'] ?: '-',
-                $r['legal_entity'] ?: '-',
+                $r['position'] ?: '-',
                 (int) ($r['quota'] ?? 0),
                 (int) ($r['total_applicants'] ?? 0),
                 (int) ($r['screening'] ?? 0),

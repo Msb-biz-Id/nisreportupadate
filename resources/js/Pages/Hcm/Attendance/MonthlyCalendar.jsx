@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import WhatsAppSummaryModal from './Components/WhatsAppSummaryModal';
 import AppLayout from '@/Layouts/AppLayout';
+import { attendanceCode, ATTENDANCE_COLORS } from '@/lib/attendance';
 import { toDateInput } from '@/lib/utils';
 import { Card, CardContent } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
@@ -90,35 +91,15 @@ export default function MonthlyCalendar({
         }
 
         const cat = record.category;
-        let badgeChar = '-';
-        let badgeColor = 'bg-zinc-100 text-zinc-500';
+        const badgeChar = attendanceCode(cat);
+        const badgeColor = `${ATTENDANCE_COLORS[badgeChar]} font-bold`;
 
-        if (cat === 'Hadir') {
-            badgeChar = 'H';
-            badgeColor = 'bg-emerald-500 text-white font-bold';
-        } else if (cat === 'Terlambat') {
-            badgeChar = 'T';
-            badgeColor = 'bg-amber-500 text-white font-bold';
-        } else if (cat === 'Izin' || cat === 'Dinas Luar') {
-            badgeChar = 'I';
-            badgeColor = 'bg-sky-500 text-white font-bold';
-        } else if (cat === 'Sakit') {
-            badgeChar = 'S';
-            badgeColor = 'bg-purple-600 text-white font-bold';
-        } else if (cat.includes('Cuti')) {
-            badgeChar = 'C';
-            badgeColor = 'bg-indigo-500 text-white font-bold';
-        } else if (cat === 'Alpha/Mangkir') {
-            badgeChar = 'A';
-            badgeColor = 'bg-rose-600 text-white font-bold';
-        }
-
-        const tooltip = `${cat}${record.clock_in ? ` (${record.clock_in} - ${record.clock_out || '?'})` : ''}${record.notes ? ` : ${record.notes}` : ''}`;
+        const tooltip = `${cat}${record.is_planned ? ' - status awal, belum dihitung di rekap' : ''}${record.clock_in ? ` (${record.clock_in} - ${record.clock_out || '?'})` : ''}${record.notes ? ` : ${record.notes}` : ''}`;
 
         return (
             <span
                 title={tooltip}
-                className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-[10px] shadow-xs cursor-default ${badgeColor}`}
+                className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-[10px] shadow-xs cursor-default ${badgeColor} ${record.is_planned ? 'opacity-40' : ''}`}
             >
                 {badgeChar}
             </span>

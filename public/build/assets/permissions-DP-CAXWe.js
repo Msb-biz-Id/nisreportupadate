@@ -1,0 +1,1 @@
+import{dz as r}from"./vendor-DvVcOqYc.js";function i(s,n){return!!s&&(s.is_superadmin||(s.permissions||[]).includes(n))}function u(...s){const n=r().props.auth?.user;return s.some(e=>i(n,e))}export{u};

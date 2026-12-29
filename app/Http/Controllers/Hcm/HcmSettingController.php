@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Hcm;
 
 use App\Http\Controllers\Controller;
+use App\Models\Hcm\HcmLeaveRequest;
 use App\Models\Settings\SystemSetting;
 use App\Services\ActivityLogger;
 use App\Support\UrlHelper;
@@ -85,6 +86,7 @@ class HcmSettingController extends Controller
                 'half_day_deduction_rate' => (float) SystemSetting::get('hcm_meal_allowance', 'half_day_deduction_rate', 7000),
                 'max_late_tolerance' => (int) SystemSetting::get('hcm_meal_allowance', 'max_late_tolerance', 3),
                 'max_permit_bonus_limit' => (int) SystemSetting::get('hcm_meal_allowance', 'max_permit_bonus_limit', 2),
+                'leave_proof_days' => HcmLeaveRequest::proofDays(),
             ],
             'payroll' => [
                 'cutoff_day' => (int) SystemSetting::get('hcm_payroll', 'cutoff_day', 25),
@@ -242,6 +244,7 @@ class HcmSettingController extends Controller
             'max_late_tolerance' => ['required', 'integer', 'min:0'],
             'max_permit_bonus_limit' => ['required', 'integer', 'min:0'],
             'cutoff_day' => ['nullable', 'integer', 'between:1,31'],
+            'leave_proof_days' => ['nullable', 'integer', 'between:1,3'],
         ]);
 
         SystemSetting::set('hcm_meal_allowance', 'monthly_rate', (string) $validated['monthly_rate'], false, 'Tarif standar uang makan per bulan');
@@ -252,6 +255,10 @@ class HcmSettingController extends Controller
 
         if (!empty($validated['cutoff_day'])) {
             SystemSetting::set('hcm_payroll', 'cutoff_day', (string) $validated['cutoff_day'], false, 'Tanggal batas cut-off payroll bulanan');
+        }
+
+        if (! empty($validated['leave_proof_days'])) {
+            SystemSetting::set('hcm_attendance', 'leave_proof_days', (string) $validated['leave_proof_days'], false, 'Batas hari unggah bukti izin sebelum menjadi Alpha');
         }
 
         ActivityLogger::log('update', 'hcm', null, 'Memperbarui konfigurasi uang makan dan cut-off payroll dari modul Pengaturan HCM.');

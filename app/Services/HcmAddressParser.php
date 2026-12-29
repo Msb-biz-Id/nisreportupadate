@@ -39,10 +39,8 @@ class HcmAddressParser
         }
         $out = [];
 
-        if (preg_match('/\bRT\s*[.:]?\s*(\d{1,3})\s*[,\/.-]?\s*(?:RW\s*[.:]?\s*)?(\d{1,3})\b(?!\s*(?:Kav|Blok))/i', $rest, $m)) {
-            [$out['rt'], $out['rw']] = [str_pad($m[1], 3, '0', STR_PAD_LEFT), str_pad($m[2], 3, '0', STR_PAD_LEFT)];
-            $rest = $this->cut($rest, $m[0]);
-        }
+        ['address' => $rest] = $rtRw = $this->splitRtRw($rest);
+        $out += array_diff_key($rtRw, ['address' => 0]);
         if (preg_match('/(?:kode\s*pos\s*[.:]?\s*)?\b(\d{5})\s*$/i', $rest, $m)) {
             $out['kodepos'] = $m[1];
             $rest = $this->cut($rest, $m[0]);
@@ -55,6 +53,17 @@ class HcmAddressParser
         }
 
         return $out ? $out + ['address' => $rest === '' ? null : $rest] : [];
+    }
+
+    /** Pisahkan RT/RW dari alamat detail. @return array{address: string, rt?: string, rw?: string} */
+    public function splitRtRw(?string $address): array
+    {
+        $text = trim(preg_replace('/\s+/u', ' ', (string) $address));
+        if (! preg_match('/\bRT\s*[.:]?\s*(\d{1,3})\s*[,\/.-]?\s*(?:RW\s*[.:]?\s*)?(\d{1,3})\b(?!\s*(?:Kav|Blok))/i', $text, $m)) {
+            return ['address' => $text];
+        }
+
+        return ['address' => $this->cut($text, $m[0]), 'rt' => str_pad($m[1], 3, '0', STR_PAD_LEFT), 'rw' => str_pad($m[2], 3, '0', STR_PAD_LEFT)];
     }
 
     /** @return array{0: array<string, object>, 1: string} */

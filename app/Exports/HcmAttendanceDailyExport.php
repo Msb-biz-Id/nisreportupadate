@@ -55,14 +55,14 @@ class HcmAttendanceDailyExport implements FromArray, WithTitle, ShouldAutoSize, 
             ->keyBy('employee_id');
 
         // 3. Fetch Leaves on this date
-        $leaves = HcmLeaveRequest::where('status', 'APPROVED')
+        $leaves = HcmLeaveRequest::approved()
             ->where('start_date', '<=', $this->date)
             ->where('end_date', '>=', $this->date)
             ->whereIn('employee_id', $employeeIds)
             ->get()
             ->keyBy('employee_id');
 
-        $overtimes = HcmOvertime::whereIn('employee_id', $employeeIds)->where('overtime_date', $this->date)
+        $overtimes = HcmOvertime::confirmed()->whereIn('employee_id', $employeeIds)->where('overtime_date', $this->date)
             ->groupBy('employee_id')->selectRaw('employee_id, SUM(duration_hours) as hours')->pluck('hours', 'employee_id');
 
         // Labels
@@ -131,7 +131,7 @@ class HcmAttendanceDailyExport implements FromArray, WithTitle, ShouldAutoSize, 
 
             if ($att) {
                 $label = HcmAttendanceYearService::label($att->attendance_category);
-                $statusText = ['Hadir' => 'Hadir Tepat', 'Telat' => 'Terlambat', 'P. Cepat' => 'Pulang Cepat', 'Alpha' => 'Alpha/Mangkir', 'Libur' => 'Libur Bersama'][$label] ?? $label ?? $att->attendance_category;
+                $statusText = $att->attendance_category;
                 $checkIn = $att->clock_in ? Carbon::parse($att->clock_in)->format('H:i') : '-';
                 $checkOut = $att->clock_out ? Carbon::parse($att->clock_out)->format('H:i') : '-';
                 $lateMinutes = (int) ($att->late_minutes ?? 0);
@@ -152,9 +152,17 @@ class HcmAttendanceDailyExport implements FromArray, WithTitle, ShouldAutoSize, 
                 $label = HcmAttendanceYearService::label($leave->attendanceCategory());
                 $statusText = "{$leave->leave_type} (Disetujui)";
                 $notes = $leave->reason ?? 'Disetujui di Portal HCM';
-                if ($label === 'Sakit') $cntSakit++;
-                elseif ($label === 'Izin') $cntIzin++;
-                else $cntCuti++;
+                match ($label) {
+                    'Hadir' => $cntHadir++,
+                    'Telat' => $cntTerlambat++,
+                    'P. Cepat' => $cntPulangCepat++,
+                    'Izin' => $cntIzin++,
+                    'Sakit' => $cntSakit++,
+                    'Cuti' => $cntCuti++,
+                    'Alpha' => $cntAlpha++,
+                    'Libur' => $cntLibur++,
+                    default => null,
+                };
             } else {
                 $isPastOrToday = $this->date <= Carbon::today()->toDateString();
                 $isOffForEmp = $emp->isWeeklyOffDay($this->date);

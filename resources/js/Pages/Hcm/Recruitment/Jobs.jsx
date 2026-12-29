@@ -11,7 +11,6 @@ import {
     QrCode,
     X,
     CheckCircle2,
-    Building2,
     ExternalLink,
 } from 'lucide-react';
 import AppLayout from '@/Layouts/AppLayout';
@@ -31,6 +30,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/Components/ui/dialog';
+import Checkbox from '@/Components/Checkbox';
 import { SearchableSelect } from '@/Components/ui/searchable-select';
 
 export default function JobsIndex({
@@ -39,7 +39,7 @@ export default function JobsIndex({
     metrics = {},
     departments = [],
     positions = [],
-    legalEntities = [],
+    benefitOptions = [],
     channels = [],
 }) {
     const [search, setSearch] = useState(filters.search || '');
@@ -55,7 +55,7 @@ export default function JobsIndex({
     const form = useForm({
         title: '',
         department: departments[0] || 'Produksi',
-        position: positions[0] || 'Staff',
+        position: '',
         job_type: 'Penuh Waktu (Full Time)',
         location: 'Pabrik Klaten',
         quota: 1,
@@ -63,11 +63,8 @@ export default function JobsIndex({
         min_experience_years: 0,
         description: '',
         requirements: '',
-        benefits: '',
+        benefits: [],
         deadline: '',
-        legal_entity: legalEntities[0] || '',
-        salary_range_min: '',
-        salary_range_max: '',
         start_date: toDateInput(),
         end_date: '',
         recruitment_channel: channels[0] || 'Instagram',
@@ -113,7 +110,7 @@ export default function JobsIndex({
         form.setData({
             title: '',
             department: departments[0] || 'Produksi',
-            position: positions[0] || 'Staff',
+            position: '',
             job_type: 'Penuh Waktu (Full Time)',
             location: 'Pabrik Klaten',
             quota: 1,
@@ -121,17 +118,15 @@ export default function JobsIndex({
             min_experience_years: 0,
             description: '',
             requirements: '',
-            benefits: '',
+            benefits: [],
             deadline: '',
-            legal_entity: legalEntities[0] || '',
-            salary_range_min: '',
-            salary_range_max: '',
             start_date: toDateInput(),
             end_date: '',
             recruitment_channel: channels[0] || 'Instagram',
             status: 'Aktif',
             is_active: true,
         });
+        form.clearErrors();
         setIsFormModalOpen(true);
     };
 
@@ -140,7 +135,8 @@ export default function JobsIndex({
         form.setData({
             title: job.title,
             department: job.department,
-            position: job.position,
+            // Lowongan lama mengisi jabatan dengan nama divisi: minta dipilih ulang dari jenjang jabatan.
+            position: positions.includes(job.position) ? job.position : '',
             job_type: job.job_type || 'Penuh Waktu (Full Time)',
             location: job.location || 'Pabrik Klaten',
             quota: job.quota || 1,
@@ -148,17 +144,15 @@ export default function JobsIndex({
             min_experience_years: job.min_experience_years ?? 0,
             description: job.description || '',
             requirements: job.requirements || '',
-            benefits: job.benefits || '',
+            benefits: benefitOptions.filter((option) => job.benefits?.includes(option)),
             deadline: job.deadline || '',
-            legal_entity: job.legal_entity || legalEntities[0] || '',
-            salary_range_min: job.salary_range_min ?? '',
-            salary_range_max: job.salary_range_max ?? '',
             start_date: job.start_date || '',
             end_date: job.end_date || '',
             recruitment_channel: job.recruitment_channel || channels[0] || 'Instagram',
             status: job.status || (job.is_active ? 'Aktif' : 'Ditutup'),
             is_active: Boolean(job.is_active),
         });
+        form.clearErrors();
         setIsFormModalOpen(true);
     };
 
@@ -264,7 +258,7 @@ export default function JobsIndex({
                 accessorKey: 'department',
                 size: 160,
                 minSize: 140,
-                header: ({ column }) => <DataTableColumnHeader column={column} title="Divisi & Entitas" />,
+                header: ({ column }) => <DataTableColumnHeader column={column} title="Departemen & Jabatan" />,
                 cell: ({ row }) => {
                     const job = row.original;
                     return (
@@ -273,13 +267,13 @@ export default function JobsIndex({
                                 {job.department}
                             </div>
                             <div className="text-[10px] text-zinc-500 flex items-center gap-1 mt-0.5">
-                                <Building2 className="w-3 h-3 text-zinc-400" />
-                                {job.legal_entity || 'NISGroup'}
+                                <Briefcase className="w-3 h-3 text-zinc-400" />
+                                {job.position}
                             </div>
                         </div>
                     );
                 },
-                meta: { title: 'Divisi & Entitas' },
+                meta: { title: 'Departemen & Jabatan' },
             },
             {
                 accessorKey: 'quota',
@@ -622,24 +616,15 @@ export default function JobsIndex({
                                     value={form.data.position}
                                     onValueChange={(val) => form.setData('position', val)}
                                     options={positions.map((p) => ({ label: p, value: p }))}
-                                    placeholder="Pilih posisi"
+                                    placeholder="Pilih jenjang jabatan"
+                                    clearable={false}
                                     className="text-xs"
                                 />
+                                {form.errors.position && <p className="text-[11px] text-rose-500">{form.errors.position}</p>}
                             </div>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                            <div className="space-y-1">
-                                <Label className="text-xs font-medium">Entitas Legal (CV) *</Label>
-                                <SearchableSelect
-                                    value={form.data.legal_entity}
-                                    onValueChange={(val) => form.setData('legal_entity', val)}
-                                    options={legalEntities.map((cv) => ({ label: cv, value: cv }))}
-                                    placeholder="Pilih entitas CV"
-                                    className="text-xs"
-                                />
-                            </div>
-
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div className="space-y-1">
                                 <Label className="text-xs font-medium">Jenis Pekerjaan *</Label>
                                 <SearchableSelect
@@ -750,32 +735,6 @@ export default function JobsIndex({
                             </div>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div className="space-y-1">
-                                <Label className="text-xs font-medium">Rentang Gaji Min (Rp)</Label>
-                                <Input
-                                    type="number"
-                                    min="0"
-                                    value={form.data.salary_range_min}
-                                    onChange={(e) => form.setData('salary_range_min', e.target.value)}
-                                    placeholder="Contoh: 2000000"
-                                    className="h-8 text-xs font-mono"
-                                />
-                            </div>
-
-                            <div className="space-y-1">
-                                <Label className="text-xs font-medium">Rentang Gaji Max (Rp)</Label>
-                                <Input
-                                    type="number"
-                                    min="0"
-                                    value={form.data.salary_range_max}
-                                    onChange={(e) => form.setData('salary_range_max', e.target.value)}
-                                    placeholder="Contoh: 3000000"
-                                    className="h-8 text-xs font-mono"
-                                />
-                            </div>
-                        </div>
-
                         <div className="space-y-1">
                             <Label className="text-xs font-medium">Deskripsi Pekerjaan *</Label>
                             <Textarea
@@ -800,15 +759,26 @@ export default function JobsIndex({
                             />
                         </div>
 
-                        <div className="space-y-1">
-                            <Label className="text-xs font-medium">Fasilitas & Benefit (Opsional)</Label>
-                            <Input
-                                value={form.data.benefits}
-                                onChange={(e) => form.setData('benefits', e.target.value)}
-                                placeholder="Uang makan, bonus target lembur, BPJS, dll..."
-                                className="h-8 text-xs"
-                            />
-                        </div>
+                        <fieldset className="space-y-2">
+                            <legend className="text-xs font-medium">Fasilitas & Benefit</legend>
+                            <div className="flex flex-wrap gap-x-5 gap-y-2">
+                                {benefitOptions.map((option) => (
+                                    <label key={option} className="flex cursor-pointer items-center gap-2 text-xs">
+                                        <Checkbox
+                                            checked={form.data.benefits.includes(option)}
+                                            onChange={(e) =>
+                                                form.setData(
+                                                    'benefits',
+                                                    benefitOptions.filter((item) => (item === option ? e.target.checked : form.data.benefits.includes(item))),
+                                                )
+                                            }
+                                        />
+                                        {option}
+                                    </label>
+                                ))}
+                            </div>
+                            <p className="text-[11px] text-zinc-500">Pilihan ini tampil di halaman lowongan yang dilihat pelamar.</p>
+                        </fieldset>
 
                         <DialogFooter className="pt-2">
                             <Button

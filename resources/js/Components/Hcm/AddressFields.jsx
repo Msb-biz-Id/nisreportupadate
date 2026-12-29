@@ -1,8 +1,6 @@
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
-import RegionPicker from '@/Components/RegionPicker';
-
-const REGION_KEYS = ['provinsi', 'kabupaten', 'kecamatan', 'desa'].flatMap((level) => [`${level}_code`, `${level}_nama`]);
+import RegionPicker, { REGION_KEYS } from '@/Components/RegionPicker';
 
 /** Alamat domisili per kolom: Provinsi s.d. Desa, RT, RW, jalan, kode pos. Dipakai form tambah & edit karyawan. */
 export default function AddressFields({ form }) {

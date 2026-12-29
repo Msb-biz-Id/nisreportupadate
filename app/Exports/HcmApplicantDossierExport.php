@@ -65,9 +65,12 @@ class HcmApplicantDossierExport implements WithMultipleSheets
                     $out[] = ['Pendidikan Terakhir', $this->applicant->education ?: '-', 'Kualifikasi', ''];
                     $out[] = ['Institusi / Kampus / Sekolah', $this->applicant->institution ?: '-', 'Kualifikasi', ''];
                     $out[] = ['Jurusan / Bidang Keahlian', $this->applicant->major ?: '-', 'Kualifikasi', ''];
-                    $out[] = ['Nomor WhatsApp / HP', $this->applicant->phone ?: '-', 'Kontak', ''];
+                    $out[] = ['Nomor WhatsApp / HP', $this->applicant->phone_number ?: '-', 'Kontak', ''];
                     $out[] = ['Alamat Email Aktif', $this->applicant->email ?: '-', 'Kontak', ''];
-                    $out[] = ['Alamat Domisili', $this->applicant->address ?: '-', 'Domisili', ''];
+                    $out[] = ['Alamat Domisili', $this->applicant->full_address ?: '-', 'Domisili', ''];
+                    foreach (\App\Support\HcmSocialMedia::details($this->applicant->social_media) as [$platform, $account]) {
+                        $out[] = [$platform, $account, 'Media Sosial', ''];
+                    }
                     $out[] = ['Tanggal Melamar', $this->applicant->apply_date ? $this->applicant->apply_date->isoFormat('D MMMM Y') : '-', 'Riwayat', ''];
                     $out[] = ['Sumber Informasi Loker', $this->applicant->source ?: 'Website Karir', 'Akuisisi', ''];
                     $this->bioEndRow = count($out);

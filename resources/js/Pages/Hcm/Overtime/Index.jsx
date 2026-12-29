@@ -1,13 +1,11 @@
+import { hoursText, OVERTIME_STATUS } from '@/lib/overtime';
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import { formatDate, toDateInput } from '@/lib/utils';
 import { useState, useMemo } from 'react';
 import {
     Clock,
     Plus,
-    ShieldCheck,
     Coins,
-    Lock,
-    Unlock,
     SlidersHorizontal,
     Eye,
     Pencil,
@@ -55,6 +53,7 @@ export default function OvertimeIndex({
     // Form Buat Batch Mingguan Baru
     const today = new Date();
     const batchForm = useForm({
+        name: '',
         period_start: toDateInput(new Date(today.setDate(today.getDate() - today.getDay() - 1))), // Sabtu lalu
         period_end: toDateInput(new Date(today.setDate(today.getDate() + 6))), // Jumat ini
         payout_date: toDateInput(new Date(today.setDate(today.getDate() + 1))), // Sabtu payout
@@ -62,6 +61,7 @@ export default function OvertimeIndex({
 
     // Form Edit Batch
     const editForm = useForm({
+        name: '',
         period_start: '',
         period_end: '',
         payout_date: '',
@@ -81,6 +81,7 @@ export default function OvertimeIndex({
         e.preventDefault();
         batchForm.post(route('hcm.overtime.batches.store'), {
             onSuccess: () => {
+                batchForm.reset('name');
                 setIsCreateBatchModalOpen(false);
             },
         });
@@ -89,6 +90,7 @@ export default function OvertimeIndex({
     const openEditModal = (b) => {
         setEditBatchModal({ isOpen: true, batch: b });
         editForm.setData({
+            name: b.name || '',
             period_start: b.period_start,
             period_end: b.period_end,
             payout_date: b.payout_date,
@@ -146,9 +148,7 @@ export default function OvertimeIndex({
 
     const statusOptions = [
         { value: 'all', label: 'Semua Status Batch' },
-        { value: 'DRAFT', label: 'Draf (Sedang Disusun HCM)' },
-        { value: 'APPROVED_BY_HCM', label: 'Belum Dibayar' },
-        { value: 'PAID_COMPLETED', label: 'Selesai Dibayarkan' },
+        ...Object.entries(OVERTIME_STATUS).map(([value, s]) => ({ value, label: s.label })),
     ];
 
     const monthOptions = [
@@ -177,38 +177,53 @@ export default function OvertimeIndex({
 
     const isFiltered = status !== 'all' || search !== '' || month !== 'all' || year !== 'all';
 
-    const STATUS_BADGES = {
-        DRAFT: {
-            label: 'Draf (Penyusunan)',
-            class: 'bg-zinc-500/10 text-zinc-600 border-zinc-300 dark:border-zinc-800',
-            icon: Unlock,
-        },
-        APPROVED_BY_HCM: {
-            label: 'Belum Dibayar',
-            class: 'bg-amber-500/10 text-amber-600 border-amber-300 dark:border-amber-800',
-            icon: ShieldCheck,
-        },
-        PAID_COMPLETED: {
-            label: 'Lunas & Ditutup',
-            class: 'bg-emerald-500/10 text-emerald-600 border-emerald-300 dark:border-emerald-800',
-            icon: Lock,
-        },
-    };
-
     const columns = useMemo(() => [
         {
-            accessorKey: 'batch_code',
-            size: 160,
-            minSize: 150,
-            header: ({ column }) => <DataTableColumnHeader column={column} title="Kode Batch" />,
+            id: 'batch_code',
+            accessorFn: (b) => (b.name ? `${b.name} (${b.batch_code})` : b.batch_code),
+            size: 230,
+            minSize: 180,
+            meta: { title: 'Batch' },
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Batch" />,
             cell: ({ row }) => (
                 <Link
                     href={route('hcm.overtime.show', row.original.batch_code || row.original.id)}
-                    className="font-mono font-bold text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
+                    className="block text-xs font-bold text-indigo-600 hover:underline dark:text-indigo-400"
                 >
-                    {row.original.batch_code}
+                    {row.original.name || row.original.batch_code}
+                    {row.original.name && <span className="block font-mono text-[10px] font-normal text-zinc-400">{row.original.batch_code}</span>}
                 </Link>
             ),
+        },
+        {
+            accessorKey: 'status',
+            size: 160,
+            minSize: 150,
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Status" className="justify-center" />,
+            cell: ({ row }) => {
+                const b = row.original;
+                const badgeConfig = OVERTIME_STATUS[b.status] || OVERTIME_STATUS.DRAFT;
+                return (
+                    <div className="flex flex-col items-center">
+                        <Badge variant="outline" className={`text-xs ${badgeConfig.class}`}>
+                            {badgeConfig.short}
+                        </Badge>
+                        {b.hcm_signer && (
+                            <div className="text-[10px] text-zinc-400 mt-0.5">
+                                {b.status === 'APPROVED_BY_HCM' ? `${b.confirmed_count} dari ${b.overtimes_count} terkonfirmasi` : `Disetujui: ${b.hcm_signer.name}`}
+                            </div>
+                        )}
+                        {b.status === 'APPROVED_BY_HCM' && b.unapproved_count > 0 && (
+                            <div className="text-[10px] text-amber-600">{b.unapproved_count} tambahan belum disetujui</div>
+                        )}
+                        {b.finance_signer && (
+                            <div className="text-[10px] text-emerald-600 dark:text-emerald-400">
+                                Dibayar: {b.finance_signer.name}
+                            </div>
+                        )}
+                    </div>
+                );
+            },
         },
         {
             id: 'period',
@@ -233,17 +248,23 @@ export default function OvertimeIndex({
             ),
         },
         {
-            accessorKey: 'total_hours',
-            size: 120,
-            minSize: 110,
-            header: ({ column }) => <DataTableColumnHeader column={column} title="Total Jam" className="justify-center" />,
-            cell: ({ row }) => (
-                <div className="text-center">
-                    <Badge variant="outline" className="text-xs font-mono">
-                        {parseFloat(row.original.total_hours || 0).toFixed(1)} Jam
-                    </Badge>
-                </div>
-            ),
+            accessorKey: 'planned_hours',
+            size: 110,
+            minSize: 100,
+            meta: { title: 'Pengajuan (jam)', cellClassName: 'text-center' },
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Pengajuan" className="justify-center" />,
+            cell: ({ row }) => <span className="text-xs text-zinc-500">{hoursText(row.original.planned_hours)}</span>,
+        },
+        {
+            id: 'actual_hours',
+            size: 110,
+            minSize: 100,
+            accessorFn: (b) => (['CONFIRMED', 'PAID_COMPLETED'].includes(b.status) ? parseFloat(b.total_hours) : ''),
+            meta: { title: 'Realisasi (jam)', cellClassName: 'text-center' },
+            header: ({ column }) => <DataTableColumnHeader column={column} title="Realisasi" className="justify-center" />,
+            cell: ({ getValue }) => (getValue() === ''
+                ? <span className="text-xs text-zinc-400">-</span>
+                : <span className="text-xs font-semibold">{hoursText(getValue())}</span>),
         },
         {
             accessorKey: 'total_amount',
@@ -255,37 +276,9 @@ export default function OvertimeIndex({
                     <span className="font-bold text-xs text-zinc-900 dark:text-zinc-100 font-mono">
                         {formatRp(row.original.total_amount)}
                     </span>
+                    {!['CONFIRMED', 'PAID_COMPLETED'].includes(row.original.status) && <div className="text-[10px] text-zinc-400">estimasi</div>}
                 </div>
             ),
-        },
-        {
-            accessorKey: 'status',
-            size: 160,
-            minSize: 150,
-            header: ({ column }) => <DataTableColumnHeader column={column} title="Status" className="justify-center" />,
-            cell: ({ row }) => {
-                const b = row.original;
-                const badgeConfig = STATUS_BADGES[b.status] || STATUS_BADGES.DRAFT;
-                const BadgeIcon = badgeConfig.icon;
-                return (
-                    <div className="flex flex-col items-center">
-                        <Badge className={`text-xs gap-1 py-0.5 ${badgeConfig.class}`}>
-                            <BadgeIcon className="h-3 w-3" />
-                            {badgeConfig.label}
-                        </Badge>
-                        {b.hcm_signer && (
-                            <div className="text-[10px] text-zinc-400 mt-0.5">
-                                Sign HCM: {b.hcm_signer.name}
-                            </div>
-                        )}
-                        {b.finance_signer && (
-                            <div className="text-[10px] text-emerald-600 dark:text-emerald-400">
-                                Paid: {b.finance_signer.name}
-                            </div>
-                        )}
-                    </div>
-                );
-            },
         },
         {
             id: 'actions',
@@ -333,7 +326,7 @@ export default function OvertimeIndex({
                 );
             },
         },
-    ], [STATUS_BADGES]);
+    ], []);
 
     return (
         <AppLayout
@@ -353,7 +346,7 @@ export default function OvertimeIndex({
                 {/* Clean Top Action Bar */}
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        Kalkulasi upah lembur reguler &amp; akhir pekan dengan persetujuan HCM.
+                        Pengajuan, approval, lalu konfirmasi realisasi. Upah dibayar menurut jam realisasi.
                     </p>
 
                     <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
@@ -378,36 +371,19 @@ export default function OvertimeIndex({
                     </div>
                 </div>
 
-                {/* 1. Baris Metrik Ringkasan */}
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                    <Card className="border border-zinc-200/80 dark:border-zinc-800/80 bg-white dark:bg-zinc-900 shadow-sm p-4">
-                        <span className="text-xs text-zinc-500 font-medium uppercase tracking-wider">Draf Aktif HCM</span>
-                        <div className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 mt-1 font-mono">
-                            {metrics.draft_batches || 0} Batch
+                <Card className="grid grid-cols-2 divide-zinc-100 dark:divide-zinc-800 lg:grid-cols-4 lg:divide-x">
+                    {[
+                        ['Pengajuan (Draft)', `${metrics.draft_batches || 0} batch`],
+                        ['Menunggu Konfirmasi', `${metrics.pending_confirmation || 0} batch`],
+                        ['Siap Dibayar', `${metrics.pending_payment || 0} batch`],
+                        [`Lunas (${metrics.paid_completed || 0} batch)`, formatRp(metrics.total_paid_amount)],
+                    ].map(([label, value]) => (
+                        <div key={label} className="px-4 py-3">
+                            <div className="text-xs text-zinc-500">{label}</div>
+                            <div className="mt-0.5 text-lg font-semibold text-zinc-900 dark:text-zinc-100">{value}</div>
                         </div>
-                    </Card>
-
-                    <Card className="border border-amber-200/80 dark:border-amber-900/40 bg-amber-50/30 dark:bg-amber-950/20 shadow-sm p-4">
-                        <span className="text-xs text-amber-600 dark:text-amber-400 font-medium uppercase tracking-wider">Belum Dibayar</span>
-                        <div className="text-2xl font-bold text-amber-700 dark:text-amber-300 mt-1 font-mono">
-                            {metrics.pending_payment || 0} Batch
-                        </div>
-                    </Card>
-
-                    <Card className="border border-emerald-200/80 dark:border-emerald-900/40 bg-emerald-50/30 dark:bg-emerald-950/20 shadow-sm p-4">
-                        <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium uppercase tracking-wider">Selesai Dibayarkan</span>
-                        <div className="text-2xl font-bold text-emerald-700 dark:text-emerald-300 mt-1 font-mono">
-                            {metrics.paid_completed || 0} Batch
-                        </div>
-                    </Card>
-
-                    <Card className="border border-indigo-200/80 dark:border-indigo-900/40 bg-indigo-50/30 dark:bg-indigo-950/20 shadow-sm p-4">
-                        <span className="text-xs text-indigo-600 dark:text-indigo-400 font-medium uppercase tracking-wider">Total Dana Lembur Lunas</span>
-                        <div className="text-2xl font-bold text-indigo-700 dark:text-indigo-300 mt-1 font-mono">
-                            {formatRp(metrics.total_paid_amount)}
-                        </div>
-                    </Card>
-                </div>
+                    ))}
+                </Card>
 
                 {/* 2. Banner Indikator Tarif Dinamis yang Berlaku Saat Ini */}
                 <Card className="border border-indigo-100 dark:border-indigo-950 bg-gradient-to-r from-indigo-50/60 to-purple-50/40 dark:from-indigo-950/20 dark:to-purple-950/10 p-3">
@@ -445,7 +421,7 @@ export default function OvertimeIndex({
                         handleApplyFilter(status, val, month, year, 1);
                     }}
                     searchValue={search}
-                    searchPlaceholder="Cari kode batch..."
+                    searchPlaceholder="Cari nama / kode batch..."
                     exportFileName={`Batch_Lembur_${toDateInput()}`}
                     filterSlot={
                         <div className="flex flex-wrap items-center gap-2">
@@ -513,6 +489,17 @@ export default function OvertimeIndex({
                     </DialogHeader>
 
                     <form onSubmit={handleCreateBatchSubmit} className="space-y-3 pt-2">
+                        <div className="space-y-1">
+                            <Label className="text-xs font-medium">Nama Batch</Label>
+                            <Input
+                                value={batchForm.data.name}
+                                maxLength={100}
+                                onChange={(e) => batchForm.setData('name', e.target.value)}
+                                placeholder="Opsional, contoh: Lembur Kejar Order Jersey"
+                                className="text-xs"
+                            />
+                        </div>
+
                         <div className="grid grid-cols-2 gap-3">
                             <div className="space-y-1">
                                 <Label className="text-xs font-medium">Cut-Off Mulai (Sabtu) *</Label>
@@ -578,11 +565,22 @@ export default function OvertimeIndex({
                             Edit Batch Lembur {editBatchModal.batch?.batch_code}
                         </DialogTitle>
                         <DialogDescription className="text-xs">
-                            Perbarui periode cut-off dan jadwal pencairan untuk batch lembur berstatus Draf.
+                            Perbarui nama, periode cut-off, dan jadwal pencairan untuk batch lembur berstatus Draf.
                         </DialogDescription>
                     </DialogHeader>
 
                     <form onSubmit={handleEditBatchSubmit} className="space-y-3 pt-2">
+                        <div className="space-y-1">
+                            <Label className="text-xs font-medium">Nama Batch</Label>
+                            <Input
+                                value={editForm.data.name}
+                                maxLength={100}
+                                onChange={(e) => editForm.setData('name', e.target.value)}
+                                placeholder="Opsional, contoh: Lembur Kejar Order Jersey"
+                                className="text-xs"
+                            />
+                        </div>
+
                         <div className="grid grid-cols-2 gap-3">
                             <div className="space-y-1">
                                 <Label className="text-xs font-medium">Periode Mulai *</Label>

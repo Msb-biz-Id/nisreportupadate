@@ -46,7 +46,7 @@ class RegionController extends Controller
     public function cities(Request $request): JsonResponse
     {
         $province = $request->string('province')->toString();
-        if (! $province) return response()->json([]);
+        if (! preg_match('/^[\d.]{1,15}$/', $province)) return response()->json([]);
 
         $prefix = config('laravolt.indonesia.table_prefix', 'indonesia_');
         $tableName = $prefix . 'cities';
@@ -73,7 +73,7 @@ class RegionController extends Controller
     public function districts(Request $request): JsonResponse
     {
         $city = $request->string('city')->toString();
-        if (! $city) return response()->json([]);
+        if (! preg_match('/^[\d.]{1,15}$/', $city)) return response()->json([]);
 
         $prefix = config('laravolt.indonesia.table_prefix', 'indonesia_');
         $tableName = $prefix . 'districts';
@@ -100,7 +100,7 @@ class RegionController extends Controller
     public function villages(Request $request): JsonResponse
     {
         $district = $request->string('district')->toString();
-        if (! $district) return response()->json([]);
+        if (! preg_match('/^[\d.]{1,15}$/', $district)) return response()->json([]);
 
         $prefix = config('laravolt.indonesia.table_prefix', 'indonesia_');
         $tableName = $prefix . 'villages';

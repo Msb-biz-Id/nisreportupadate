@@ -213,18 +213,12 @@ export default function CareerIndex({ jobs = [], departments = [], company = {} 
                                 </div>
 
                                 <div className="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between">
-                                    <div className="text-xs font-semibold text-slate-700">
-                                        {job.salary_range ? (
-                                            <span className="text-emerald-700 font-bold">{job.salary_range}</span>
-                                        ) : (
-                                            <span className="text-slate-400 font-normal">Gaji Kompetitif</span>
-                                        )}
-                                    </div>
+                                    <div className="pr-3 text-xs text-slate-500">{(job.benefits || []).join(', ')}</div>
 
                                     <Link
                                         href={`/karir/${job.slug}`}
                                         style={{ color: company?.theme_color || '#a8001c' }}
-                                        className="inline-flex items-center gap-1 text-xs font-bold hover:opacity-85 group-hover:translate-x-0.5 transition"
+                                        className="inline-flex shrink-0 items-center gap-1 text-xs font-bold hover:opacity-85 group-hover:translate-x-0.5 transition"
                                     >
                                         Lihat Rincian & Daftar
                                         <ChevronRight className="w-4 h-4" />

@@ -13,13 +13,16 @@ use App\Models\Hcm\HcmMasterOption;
 use App\Models\Hcm\HcmOffboarding;
 use App\Models\Hcm\HcmOnboarding;
 use App\Services\ActivityLogger;
+use App\Services\HcmFileStorageService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -66,10 +69,8 @@ class HcmRecruitmentController extends Controller
             'hired_applicants' => HcmJobApplicant::where('status', 'ACCEPTED')->count(),
         ];
 
-        // Ambil opsi master departemen, posisi, CV, & saluran rekrutmen
+        // Ambil opsi master departemen, jenjang jabatan, & saluran rekrutmen
         $departments = HcmMasterOption::getOptions('departemen') ?: HcmMasterOption::getOptions('divisi');
-        $divisions = HcmMasterOption::getOptions('divisi');
-        $legalEntities = HcmMasterOption::getOptions('entitas_cv');
 
         $channels = [
             'Instagram',
@@ -91,10 +92,45 @@ class HcmRecruitmentController extends Controller
             ],
             'metrics' => $metrics,
             'departments' => $departments,
-            'positions' => $divisions,
-            'legalEntities' => $legalEntities,
+            'positions' => HcmMasterOption::getOptions('job_level'),
+            'benefitOptions' => HcmJobPosting::benefitOptions(),
             'channels' => $channels,
         ]);
+    }
+
+    /** Jabatan lowongan memakai master Job Level yang sama dengan form karyawan. */
+    private function jobRules(): array
+    {
+        return [
+            'title' => ['required', 'string', 'max:150'],
+            'department' => ['required', 'string', 'max:100'],
+            'position' => ['required', 'string', Rule::in(HcmMasterOption::getOptions('job_level'))],
+            'job_type' => ['required', 'string', 'max:50'],
+            'location' => ['required', 'string', 'max:100'],
+            'quota' => ['required', 'integer', 'min:1'],
+            'min_education' => ['required', 'string', 'max:50'],
+            'min_experience_years' => ['required', 'integer', 'min:0'],
+            'start_date' => ['nullable', 'date'],
+            'end_date' => ['nullable', 'date'],
+            'recruitment_channel' => ['nullable', 'string', 'max:100'],
+            'recruiter_id' => ['nullable', 'integer', 'exists:users,id'],
+            'status' => ['nullable', 'string', 'max:50'],
+            'description' => ['required', 'string'],
+            'requirements' => ['required', 'string'],
+            'benefits' => ['nullable', 'array'],
+            'benefits.*' => ['string', 'distinct', Rule::in(HcmJobPosting::benefitOptions())],
+            'deadline' => ['nullable', 'date'],
+            'is_active' => ['boolean'],
+        ];
+    }
+
+    private function jobMessages(): array
+    {
+        return [
+            'position.required' => 'Pilih Posisi / Jabatan.',
+            'position.in' => 'Posisi / Jabatan harus dipilih dari jenjang jabatan di Master Data.',
+            'benefits.*.in' => 'Fasilitas & Benefit hanya boleh dari pilihan yang tersedia.',
+        ];
     }
 
     /**
@@ -104,30 +140,7 @@ class HcmRecruitmentController extends Controller
     {
         Gate::authorize('hcm.manage-recruitment');
 
-        $validated = $request->validate([
-            'title' => ['required', 'string', 'max:150'],
-            'department' => ['required', 'string', 'max:100'],
-            'position' => ['required', 'string', 'max:100'],
-            'job_type' => ['required', 'string', 'max:50'],
-            'location' => ['required', 'string', 'max:100'],
-            'quota' => ['required', 'integer', 'min:1'],
-            'min_education' => ['required', 'string', 'max:50'],
-            'min_experience_years' => ['required', 'integer', 'min:0'],
-            'legal_entity' => ['nullable', 'string', 'max:100'],
-            'salary_range' => ['nullable', 'string', 'max:100'],
-            'salary_range_min' => ['nullable', 'numeric', 'min:0'],
-            'salary_range_max' => ['nullable', 'numeric', 'min:0'],
-            'start_date' => ['nullable', 'date'],
-            'end_date' => ['nullable', 'date'],
-            'recruitment_channel' => ['nullable', 'string', 'max:100'],
-            'recruiter_id' => ['nullable', 'integer', 'exists:users,id'],
-            'status' => ['nullable', 'string', 'max:50'],
-            'description' => ['required', 'string'],
-            'requirements' => ['required', 'string'],
-            'benefits' => ['nullable', 'string'],
-            'deadline' => ['nullable', 'date'],
-            'is_active' => ['boolean'],
-        ]);
+        $validated = $request->validate($this->jobRules(), $this->jobMessages());
 
         $slug = Str::slug($validated['title']) . '-' . Str::random(5);
 
@@ -150,30 +163,7 @@ class HcmRecruitmentController extends Controller
     {
         Gate::authorize('hcm.manage-recruitment');
 
-        $validated = $request->validate([
-            'title' => ['required', 'string', 'max:150'],
-            'department' => ['required', 'string', 'max:100'],
-            'position' => ['required', 'string', 'max:100'],
-            'job_type' => ['required', 'string', 'max:50'],
-            'location' => ['required', 'string', 'max:100'],
-            'quota' => ['required', 'integer', 'min:1'],
-            'min_education' => ['required', 'string', 'max:50'],
-            'min_experience_years' => ['required', 'integer', 'min:0'],
-            'legal_entity' => ['nullable', 'string', 'max:100'],
-            'salary_range' => ['nullable', 'string', 'max:100'],
-            'salary_range_min' => ['nullable', 'numeric', 'min:0'],
-            'salary_range_max' => ['nullable', 'numeric', 'min:0'],
-            'start_date' => ['nullable', 'date'],
-            'end_date' => ['nullable', 'date'],
-            'recruitment_channel' => ['nullable', 'string', 'max:100'],
-            'recruiter_id' => ['nullable', 'integer', 'exists:users,id'],
-            'status' => ['nullable', 'string', 'max:50'],
-            'description' => ['required', 'string'],
-            'requirements' => ['required', 'string'],
-            'benefits' => ['nullable', 'string'],
-            'deadline' => ['nullable', 'date'],
-            'is_active' => ['boolean'],
-        ]);
+        $validated = $request->validate($this->jobRules(), $this->jobMessages());
 
         $validated['status'] = $validated['status'] ?? $job->status ?? 'Aktif';
 
@@ -355,6 +345,7 @@ class HcmRecruitmentController extends Controller
             'department' => ['required', 'string', 'max:100'],
             'division' => ['nullable', 'string', 'max:100'],
             'position' => ['nullable', 'string', 'max:100'],
+            'legal_entity' => ['nullable', 'string', 'max:100'],
             'join_date' => ['required', 'date'],
         ]);
 
@@ -382,7 +373,17 @@ class HcmRecruitmentController extends Controller
         $code = HcmEmployee::generateEmployeeCode($joinYear);
 
         $department = $overrides['department'] ?? ($posting?->department ?: 'Umum');
-        $div = $overrides['division'] ?? $overrides['position'] ?? ($posting?->position ?: ($posting?->title ?: 'Umum'));
+        // Jabatan lowongan = Job Level. Lowongan lama masih mengisinya dengan nama divisi.
+        $postingIsLevel = in_array($posting?->position, HcmMasterOption::getOptions('job_level'), true);
+        $div = $overrides['division'] ?? $overrides['position'] ?? ($postingIsLevel ? $department : ($posting?->position ?: $department));
+        $jobLevel = $overrides['job_level'] ?? ($postingIsLevel ? $posting->position : 'Staff');
+        $legalEntity = $overrides['legal_entity'] ?? $posting?->legal_entity;
+
+        // Alamat pelamar per kolom disalin apa adanya; alamat lama satu baris dipecah dulu.
+        $parser = app(\App\Services\HcmAddressParser::class);
+        $address = $applicant->kabupaten_code
+            ? $applicant->only([...array_keys(HcmJobApplicant::regionRules()), 'kodepos']) + $parser->splitRtRw($applicant->address)
+            : ($parser->parse($applicant->address) ?: ['address' => $applicant->address, 'kodepos' => $applicant->kodepos]);
 
         // NIK yang sama = orang yang sama. Mantan karyawan diaktifkan kembali dengan ID & riwayat lamanya.
         $former = $applicant->nik_ktp ? HcmEmployee::where('nik_ktp', $applicant->nik_ktp)->first() : null;
@@ -394,11 +395,13 @@ class HcmRecruitmentController extends Controller
                 'department' => $department,
                 'division' => $div,
                 'position' => $div,
-                'job_level' => $overrides['job_level'] ?? 'Staff',
+                'job_level' => $jobLevel,
                 'employment_status' => $overrides['employment_status'] ?? 'Trainee (Probation)',
-                'legal_entity' => $posting?->legal_entity,
+                'legal_entity' => $legalEntity,
                 'phone_number' => $applicant->phone_number,
                 'email' => $applicant->email,
+                'social_media' => array_merge($former->social_media ?? [], $applicant->social_media ?? []),
+                ...($applicant->kabupaten_code ? $address : []),
                 'join_date' => $joinDate,
                 'is_active' => true,
                 'notes' => trim("{$former->notes}\nBergabung kembali {$joinDate} lewat rekrutmen {$applicant->applicant_code}."),
@@ -416,24 +419,29 @@ class HcmRecruitmentController extends Controller
             'phone_number' => $applicant->phone_number ?: '-',
             'email' => $applicant->email,
             'education' => $applicant->education ?: 'SMA Sederajat',
-            // Alamat pelamar satu baris: pecah ke kolom RT/RW & wilayah.
-            ...(app(\App\Services\HcmAddressParser::class)->parse($applicant->address) ?: ['address' => $applicant->address]),
+            ...$address,
+            'social_media' => $applicant->social_media,
             'nik_ktp' => $applicant->nik_ktp ?: ('AUTO-' . Str::random(10)),
             'marital_status' => $applicant->marital_status ?? 'Belum Menikah',
             'shirt_size' => $applicant->shirt_size ?? 'L',
             'department' => $department,
             'division' => $div,
             'position' => $div,
-            'job_level' => $overrides['job_level'] ?? 'Staff',
+            'job_level' => $jobLevel,
             'employment_status' => $overrides['employment_status'] ?? 'Trainee (Probation)',
-            'legal_entity' => $posting?->legal_entity,
+            'legal_entity' => $legalEntity,
             'join_date' => $joinDate,
             'original_join_date' => $joinDate,
             'is_active' => true,
-            'photo' => $applicant->photo,
-            'photo_url' => $applicant->photo_url,
             'notes' => "Dikonversi otomatis dari rekrutmen pelamar #{$applicant->applicant_code}. Posisi lamaran: {$posting?->title}",
         ]);
+
+        // Foto disalin ke folder karyawan, tidak menumpang folder pelamar.
+        if (! $former && $applicant->photo && Storage::disk('public')->exists($applicant->photo)) {
+            $photo = HcmFileStorageService::directory(HcmFileStorageService::FOLDER_PHOTO, $employee) . '/' . basename($applicant->photo);
+            Storage::disk('public')->copy($applicant->photo, $photo);
+            $employee->update(['photo' => $photo, 'photo_url' => '/storage/' . $photo]);
+        }
 
         $applicant->update([
             'status' => 'ACCEPTED',
@@ -674,7 +682,7 @@ class HcmRecruitmentController extends Controller
                 'job_code' => $job->job_code,
                 'title' => $job->title,
                 'department' => $job->department,
-                'legal_entity' => $job->legal_entity,
+                'position' => $job->position,
                 'status' => $job->status ?? ($job->is_active ? 'Aktif' : 'Ditutup'),
                 'quota' => $quota,
                 'target_hires' => $quota,

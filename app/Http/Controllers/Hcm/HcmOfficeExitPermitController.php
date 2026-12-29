@@ -41,7 +41,7 @@ class HcmOfficeExitPermitController extends Controller
             $fileUrl = HcmFileStorageService::uploadFile(
                 $request->file('file_attachment'),
                 HcmFileStorageService::FOLDER_GATEPASS,
-                $employee?->name
+                $employee
             )['url'];
             $validated['attachment_status'] = 'Terlampir';
         }
@@ -98,7 +98,7 @@ class HcmOfficeExitPermitController extends Controller
             $fileUrl = HcmFileStorageService::uploadFile(
                 $request->file('file_attachment'),
                 HcmFileStorageService::FOLDER_GATEPASS,
-                $exitPermit->employee?->name
+                $exitPermit->employee
             )['url'];
             $validated['attachment_status'] = 'Terlampir';
         }

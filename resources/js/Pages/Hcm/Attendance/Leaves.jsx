@@ -1,9 +1,10 @@
-import { Head, router, useForm } from '@inertiajs/react';
-import { formatDate, toDateInput } from '@/lib/utils';
+import { Head, Link, router, useForm } from '@inertiajs/react';
+import { cn, formatDate, formatDateTime, toDateInput } from '@/lib/utils';
 import { useState, useMemo } from 'react';
-import { CalendarDays, CheckCircle2, Clock, XCircle, Plus, AlertCircle, Check, X, Trash2, Upload, Eye } from 'lucide-react';
+import { CalendarDays, Plus, AlertCircle, Check, X, Trash2, Upload, Eye, History } from 'lucide-react';
 import { useCan } from '@/lib/permissions';
 import AppLayout from '@/Layouts/AppLayout';
+import { attendanceCode, LEAVE_STATUS } from '@/lib/attendance';
 import UniversalDocumentViewer from '@/Components/Hcm/UniversalDocumentViewer';
 import { Card } from '@/Components/ui/card';
 import { Button } from '@/Components/ui/button';
@@ -28,6 +29,7 @@ export default function LeavesIndex({
     metrics,
     employees,
     leaveTypes,
+    proofDays,
 }) {
     const canManage = useCan('hcm.manage-attendance');
     // State Filter
@@ -39,17 +41,17 @@ export default function LeavesIndex({
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
     const [isRejectModalOpen, setIsRejectModalOpen] = useState(false);
     const [selectedRequest, setSelectedRequest] = useState(null);
-    const [previewFile, setPreviewFile] = useState(null); // { url, name, isPdf }
+    const [previewFile, setPreviewFile] = useState(null); // { url, name }
+    const [proofRequest, setProofRequest] = useState(null);
+    const [historyRequest, setHistoryRequest] = useState(null);
 
     // Form Pengajuan Cuti / Izin Baru
     const createForm = useForm({
         employee_id: employees?.[0]?.id || '',
-        leave_type: 'Cuti Tahunan',
+        leave_type: leaveTypes.find((t) => attendanceCode(t) === 'C') || leaveTypes[0] || '',
         start_date: toDateInput(),
         end_date: toDateInput(),
         reason: '',
-        attachment_file: null,
-        attachment_url: '',
     });
 
     // Form Penolakan Cuti / Izin
@@ -57,11 +59,29 @@ export default function LeavesIndex({
         rejection_reason: '',
     });
 
+    const proofForm = useForm({ attachment_file: null, note: '' });
+
+    const openProofModal = (req) => {
+        proofForm.reset();
+        proofForm.clearErrors();
+        setProofRequest(req);
+    };
+
+    const handleProofSubmit = (e) => {
+        e.preventDefault();
+        proofForm.post(route('hcm.leaves.confirm', proofRequest.uuid), {
+            forceFormData: true,
+            preserveScroll: true,
+            onSuccess: () => setProofRequest(null),
+        });
+    };
+
+    const previewAttachment = (req) => setPreviewFile({ url: req.attachment_url, name: `Bukti - ${req.employee?.name} (${req.leave_type})` });
+
     // Handle submit pengajuan cuti
     const handleCreateSubmit = (e) => {
         e.preventDefault();
         createForm.post(route('hcm.leaves.store'), {
-            forceFormData: true,
             onSuccess: () => {
                 setIsCreateModalOpen(false);
                 createForm.reset();
@@ -72,7 +92,7 @@ export default function LeavesIndex({
     // Handle persetujuan cuti
     const handleApprove = (req) => {
         const key = req?.uuid || req?.id || req;
-        if (confirm('Setujui permohonan izin ini? Seluruh tanggal pada durasi izin akan otomatis tercatat di log presensi harian.')) {
+        if (confirm('Setujui permohonan izin ini? Tanggalnya langsung tercatat di presensi, lalu menunggu bukti foto.')) {
             router.post(route('hcm.leaves.approve', key));
         }
     };
@@ -139,29 +159,8 @@ export default function LeavesIndex({
 
     const statusOptions = [
         { value: 'all', label: 'Semua Status' },
-        { value: 'PENDING_REVIEW', label: 'Menunggu Persetujuan' },
-        { value: 'APPROVED', label: 'Disetujui' },
-        { value: 'REJECTED', label: 'Ditolak' },
+        ...Object.entries(LEAVE_STATUS).map(([value, { label }]) => ({ value, label })),
     ];
-
-    // Status styling badge
-    const STATUS_BADGES = {
-        PENDING_REVIEW: {
-            label: 'Menunggu Review',
-            class: 'bg-amber-500/10 text-amber-600 border-amber-300 dark:border-amber-800',
-            icon: Clock,
-        },
-        APPROVED: {
-            label: 'Disetujui',
-            class: 'bg-emerald-500/10 text-emerald-600 border-emerald-300 dark:border-emerald-800',
-            icon: CheckCircle2,
-        },
-        REJECTED: {
-            label: 'Ditolak',
-            class: 'bg-rose-500/10 text-rose-600 border-rose-300 dark:border-rose-800',
-            icon: XCircle,
-        },
-    };
 
     const columns = useMemo(
         () => [
@@ -186,6 +185,27 @@ export default function LeavesIndex({
                 meta: { title: 'Karyawan' },
             },
             {
+                accessorKey: 'status',
+                size: 170,
+                minSize: 140,
+                header: ({ column }) => <DataTableColumnHeader column={column} title="Status" className="justify-center" />,
+                cell: ({ row }) => {
+                    const req = row.original;
+                    const badge = LEAVE_STATUS[req.status] || LEAVE_STATUS.PENDING_REVIEW;
+                    return (
+                        <div className="text-center">
+                            <Badge className={`text-xs border whitespace-nowrap ${badge.class}`}>{badge.label}</Badge>
+                            {req.status === 'APPROVED' && req.proof_due_date && (
+                                <div className={cn('mt-1 text-[11px]', req.proof_due_date <= toDateInput() ? 'text-rose-600 font-medium' : 'text-zinc-500')}>
+                                    Batas {formatDate(req.proof_due_date)}
+                                </div>
+                            )}
+                        </div>
+                    );
+                },
+                meta: { title: 'Status' },
+            },
+            {
                 accessorKey: 'leave_type',
                 size: 140,
                 minSize: 130,
@@ -208,24 +228,11 @@ export default function LeavesIndex({
                         <div className="text-xs font-mono font-medium text-zinc-700 dark:text-zinc-300 whitespace-nowrap">
                             {formatDate(req.start_date)}
                             {req.start_date !== req.end_date && ` s.d. ${formatDate(req.end_date)}`}
+                            <div className="font-sans font-normal text-[11px] text-zinc-500">{req.total_days} hari</div>
                         </div>
                     );
                 },
                 meta: { title: 'Periode Tanggal' },
-            },
-            {
-                accessorKey: 'total_days',
-                size: 100,
-                minSize: 90,
-                header: ({ column }) => <DataTableColumnHeader column={column} title="Durasi" className="justify-center" />,
-                cell: ({ row }) => (
-                    <div className="text-center">
-                        <Badge className="bg-indigo-500/10 text-indigo-600 border-indigo-200 text-xs">
-                            {row.original.total_days} Hari
-                        </Badge>
-                    </div>
-                ),
-                meta: { title: 'Durasi' },
             },
             {
                 accessorKey: 'reason',
@@ -243,14 +250,7 @@ export default function LeavesIndex({
                                 <div className="flex items-center gap-1.5 mt-1">
                                     <button
                                         type="button"
-                                        onClick={() => {
-                                            const isPdf = req.attachment_url.toLowerCase().endsWith('.pdf') || req.attachment_url.includes('.pdf');
-                                            setPreviewFile({
-                                                url: req.attachment_url,
-                                                name: `Surat/Bukti - ${req.employee?.name} (${req.leave_type})`,
-                                                isPdf: isPdf,
-                                            });
-                                        }}
+                                        onClick={() => previewAttachment(req)}
                                         className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-300 hover:underline bg-indigo-50 dark:bg-indigo-950/40 px-2 py-0.5 rounded border border-indigo-200 dark:border-indigo-800"
                                     >
                                         <Eye className="h-3 w-3" />
@@ -264,26 +264,6 @@ export default function LeavesIndex({
                 meta: { title: 'Alasan / Catatan' },
             },
             {
-                accessorKey: 'status',
-                size: 150,
-                minSize: 140,
-                header: ({ column }) => <DataTableColumnHeader column={column} title="Status" className="justify-center" />,
-                cell: ({ row }) => {
-                    const req = row.original;
-                    const badgeConfig = STATUS_BADGES[req.status] || STATUS_BADGES.PENDING_REVIEW;
-                    const BadgeIcon = badgeConfig.icon;
-                    return (
-                        <div className="text-center">
-                            <Badge className={`inline-flex items-center gap-1 text-xs border ${badgeConfig.class}`}>
-                                <BadgeIcon className="h-3 w-3" />
-                                <span>{badgeConfig.label}</span>
-                            </Badge>
-                        </div>
-                    );
-                },
-                meta: { title: 'Status' },
-            },
-            {
                 id: 'actions',
                 size: 190,
                 minSize: 180,
@@ -293,40 +273,49 @@ export default function LeavesIndex({
                     const req = row.original;
                     return (
                         <div className="flex items-center justify-center gap-1">
-                            {req.status === 'PENDING_REVIEW' ? (
+                            {canManage && req.status === 'PENDING_REVIEW' && (
                                 <>
-                                    {canManage && (<Button
-                                        size="sm"
-                                        onClick={() => handleApprove(req)}
-                                        className="h-7 px-2 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1"
-                                        title="Setujui permohonan"
-                                    >
+                                    <Button size="sm" onClick={() => handleApprove(req)} className="h-7 px-2 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1">
                                         <Check className="h-3 w-3" />
                                         Setujui
-                                    </Button>)}
-                                    {canManage && (<Button
-                                        size="sm"
-                                        variant="outline"
-                                        onClick={() => openRejectModal(req)}
-                                        className="h-7 px-2 text-xs border-rose-300 text-rose-600 hover:bg-rose-50 dark:border-rose-800 gap-1"
-                                        title="Tolak permohonan"
-                                    >
+                                    </Button>
+                                    <Button size="sm" variant="outline" onClick={() => openRejectModal(req)} className="h-7 px-2 text-xs border-rose-300 text-rose-600 hover:bg-rose-50 dark:border-rose-800 gap-1">
                                         <X className="h-3 w-3" />
                                         Tolak
-                                    </Button>)}
+                                    </Button>
                                 </>
-                            ) : (
-                                <span className="text-[11px] text-zinc-400 italic">Selesai Ditinjau</span>
                             )}
-                            {canManage && (<Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => handleDelete(req)}
-                                className="h-7 px-1.5 text-zinc-400 hover:text-rose-600"
-                                title="Hapus permohonan"
-                            >
-                                <Trash2 className="h-3.5 w-3.5" />
-                            </Button>)}
+                            {canManage && ['APPROVED', 'EXPIRED'].includes(req.status) && (
+                                <Button
+                                    size="sm"
+                                    variant={req.status === 'APPROVED' ? 'default' : 'outline'}
+                                    onClick={() => openProofModal(req)}
+                                    className={cn('h-7 px-2 text-xs gap-1', req.status === 'APPROVED' && 'bg-indigo-600 hover:bg-indigo-700 text-white')}
+                                >
+                                    <Upload className="h-3 w-3" />
+                                    {req.status === 'APPROVED' ? 'Unggah Bukti' : 'Bukti Susulan'}
+                                </Button>
+                            )}
+                            {canManage && req.status === 'REJECTED' && (
+                                <Button asChild size="sm" variant="outline" className="h-7 px-2 text-xs">
+                                    <Link href={route('hcm.attendance.index', { tab: 'daily', date: req.start_date, month: req.start_date.slice(0, 7), search: req.employee?.name })}>
+                                        Catat Kehadiran
+                                    </Link>
+                                </Button>
+                            )}
+                            <Button size="sm" variant="ghost" onClick={() => setHistoryRequest(req)} className="h-7 px-1.5 text-zinc-400 hover:text-indigo-600" title="Riwayat status">
+                                <History className="h-3.5 w-3.5" />
+                            </Button>
+                            {canManage && req.status === 'APPROVED' && (
+                                <Button size="sm" variant="ghost" onClick={() => openRejectModal(req)} className="h-7 px-1.5 text-zinc-400 hover:text-rose-600" title="Batalkan persetujuan">
+                                    <X className="h-3.5 w-3.5" />
+                                </Button>
+                            )}
+                            {canManage && ['PENDING_REVIEW', 'REJECTED'].includes(req.status) && (
+                                <Button size="sm" variant="ghost" onClick={() => handleDelete(req)} className="h-7 px-1.5 text-zinc-400 hover:text-rose-600" title="Hapus permohonan">
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                            )}
                         </div>
                     );
                 },
@@ -355,7 +344,7 @@ export default function LeavesIndex({
                 {/* Clean Top Action Bar */}
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                        Manajemen pengajuan cuti tahunan, izin sakit, dinas luar, dan persetujuan atasan.
+                        Pengajuan, persetujuan, lalu bukti foto. Tanpa bukti sampai {proofDays} hari setelah izin selesai, statusnya menjadi Alpha.
                     </p>
 
                     {canManage && (<Button
@@ -367,50 +356,26 @@ export default function LeavesIndex({
                         <span>Ajukan Cuti / Izin Baru</span>
                     </Button>)}
                 </div>
-                {/* 1. Baris Metrik Ringkasan */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <Card className="border border-amber-200/80 dark:border-amber-900/40 bg-amber-50/30 dark:bg-amber-950/20 shadow-sm p-4">
-                        <div className="flex items-center justify-between">
-                            <div>
-                                <span className="text-xs text-amber-600 dark:text-amber-400 font-medium uppercase tracking-wider">
-                                    Menunggu Persetujuan
-                                </span>
-                                <div className="text-2xl font-bold text-amber-700 dark:text-amber-300 mt-1">
-                                    {metrics.total_pending || 0}
-                                </div>
-                            </div>
-                            <Clock className="h-8 w-8 text-amber-500/40" />
-                        </div>
-                    </Card>
-
-                    <Card className="border border-emerald-200/80 dark:border-emerald-900/40 bg-emerald-50/30 dark:bg-emerald-950/20 shadow-sm p-4">
-                        <div className="flex items-center justify-between">
-                            <div>
-                                <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium uppercase tracking-wider">
-                                    Disetujui Bulan Ini
-                                </span>
-                                <div className="text-2xl font-bold text-emerald-700 dark:text-emerald-300 mt-1">
-                                    {metrics.approved_this_month || 0}
-                                </div>
-                            </div>
-                            <CheckCircle2 className="h-8 w-8 text-emerald-500/40" />
-                        </div>
-                    </Card>
-
-                    <Card className="border border-rose-200/80 dark:border-rose-900/40 bg-rose-50/30 dark:bg-rose-950/20 shadow-sm p-4">
-                        <div className="flex items-center justify-between">
-                            <div>
-                                <span className="text-xs text-rose-600 dark:text-rose-400 font-medium uppercase tracking-wider">
-                                    Ditolak Bulan Ini
-                                </span>
-                                <div className="text-2xl font-bold text-rose-700 dark:text-rose-300 mt-1">
-                                    {metrics.rejected_this_month || 0}
-                                </div>
-                            </div>
-                            <XCircle className="h-8 w-8 text-rose-500/40" />
-                        </div>
-                    </Card>
-                </div>
+                {/* 1. Ringkasan per tahap, klik untuk menyaring */}
+                <Card className="grid grid-cols-2 sm:grid-cols-5 divide-x divide-zinc-100 dark:divide-zinc-800 overflow-hidden shadow-sm">
+                    {Object.entries(LEAVE_STATUS).map(([key, { label }]) => (
+                        <button
+                            key={key}
+                            type="button"
+                            aria-pressed={status === key}
+                            onClick={() => {
+                                const next = status === key ? 'all' : key;
+                                setStatus(next);
+                                handleApplyFilter(next, leaveType, search, 1);
+                            }}
+                            className={cn('px-4 py-3 text-left hover:bg-zinc-50 dark:hover:bg-zinc-800/50', status === key && 'bg-indigo-50 dark:bg-indigo-950/40')}
+                        >
+                            <div className="text-xs text-zinc-500">{label}</div>
+                            <div className="text-xl font-semibold text-zinc-900 dark:text-zinc-100">{metrics[key]}</div>
+                            <div className="text-[11px] text-zinc-400">{['PENDING_REVIEW', 'APPROVED'].includes(key) ? 'perlu diproses' : 'bulan ini'}</div>
+                        </button>
+                    ))}
+                </Card>
 
                 {/* 2. Riwayat Pengajuan Cuti DataTable */}
                 <DataTable
@@ -469,7 +434,7 @@ export default function LeavesIndex({
                             Formulir Pengajuan Cuti / Izin / Sakit
                         </DialogTitle>
                         <DialogDescription className="text-xs">
-                            Pencatatan tiket permohonan ketidakhadiran kerja karyawan.
+                            Tersimpan sebagai draft sampai disetujui HCM. Bukti foto diunggah setelah disetujui.
                         </DialogDescription>
                     </DialogHeader>
 
@@ -538,37 +503,6 @@ export default function LeavesIndex({
                             />
                         </div>
 
-                        {/* Upload Berkas Bukti / Surat Dokter */}
-                        <div className="space-y-1.5 p-3 rounded-lg border border-dashed border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-900/50">
-                            <Label className="text-xs font-semibold flex items-center gap-1.5 text-zinc-800 dark:text-zinc-200">
-                                <Upload className="h-3.5 w-3.5 text-indigo-500" />
-                                Unggah Berkas Bukti / Surat Dokter Fisik (Opsional)
-                            </Label>
-                            <Input
-                                type="file"
-                                accept=".pdf,.png,.jpg,.jpeg,.webp"
-                                onChange={(e) => {
-                                    if (e.target.files && e.target.files[0]) {
-                                        createForm.setData('attachment_file', e.target.files[0]);
-                                    }
-                                }}
-                                className="text-xs file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 file:border-0 file:rounded file:px-2 file:py-1 hover:file:bg-indigo-100"
-                            />
-                            <p className="text-[10px] text-zinc-500">
-                                Format: PDF, PNG, JPG (Maks. 5MB). Otomatis diarsipkan ke penyimpanan sistem.
-                            </p>
-
-                            <div className="pt-1.5 border-t border-zinc-200/60 dark:border-zinc-800">
-                                <Label className="text-[11px] text-zinc-500">Atau Tautan Berkas Eksternal (Opsional)</Label>
-                                <Input
-                                    value={createForm.data.attachment_url}
-                                    onChange={(e) => createForm.setData('attachment_url', e.target.value)}
-                                    placeholder="https://..."
-                                    className="text-xs h-7 mt-0.5"
-                                />
-                            </div>
-                        </div>
-
                         <DialogFooter className="gap-2 pt-2">
                             <Button
                                 type="button"
@@ -583,7 +517,7 @@ export default function LeavesIndex({
                                 disabled={createForm.processing}
                                 className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs"
                             >
-                                {createForm.processing ? 'Menyimpan...' : 'Ajukan Permohonan'}
+                                {createForm.processing ? 'Menyimpan...' : 'Simpan Pengajuan'}
                             </Button>
                         </DialogFooter>
                     </form>
@@ -638,7 +572,67 @@ export default function LeavesIndex({
                 </DialogContent>
             </Dialog>
 
-            {/* MODAL 3: In-App Document Preview Modal */}
+            {/* MODAL 3: Konfirmasi dengan bukti foto */}
+            <Dialog open={!!proofRequest} onOpenChange={(open) => !open && setProofRequest(null)}>
+                <DialogContent className="max-w-md">
+                    <DialogHeader>
+                        <DialogTitle className="text-base">Konfirmasi Bukti Izin</DialogTitle>
+                        <DialogDescription className="text-xs">
+                            {proofRequest?.employee?.name}, {proofRequest?.leave_type}, {formatDate(proofRequest?.start_date)}
+                            {proofRequest?.start_date !== proofRequest?.end_date && ` s.d. ${formatDate(proofRequest?.end_date)}`}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <form onSubmit={handleProofSubmit} className="space-y-3 pt-2">
+                        {proofRequest?.status === 'EXPIRED' && (
+                            <p className="text-xs text-amber-600">Setelah bukti disimpan, Alpha di presensi kembali menjadi {proofRequest.leave_type}.</p>
+                        )}
+                        <div className="space-y-1">
+                            <Label htmlFor="proof_file" className="text-xs font-medium">Bukti foto *</Label>
+                            <Input
+                                id="proof_file"
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                required
+                                onChange={(e) => proofForm.setData('attachment_file', e.target.files?.[0] || null)}
+                                className="text-xs"
+                            />
+                            <p className="text-[11px] text-zinc-500">JPG, PNG, atau WEBP, maksimal 5 MB.</p>
+                            {proofForm.errors.attachment_file && <p className="text-xs text-rose-600">{proofForm.errors.attachment_file}</p>}
+                        </div>
+                        <div className="space-y-1">
+                            <Label htmlFor="proof_note" className="text-xs font-medium">Catatan</Label>
+                            <Input id="proof_note" maxLength={255} value={proofForm.data.note} onChange={(e) => proofForm.setData('note', e.target.value)} className="text-xs" />
+                        </div>
+                        <DialogFooter className="gap-2 pt-2">
+                            <Button type="button" variant="outline" onClick={() => setProofRequest(null)} className="text-xs">Batal</Button>
+                            <Button type="submit" disabled={proofForm.processing} className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs">
+                                {proofForm.processing ? 'Menyimpan...' : 'Simpan & Konfirmasi'}
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+
+            {/* MODAL 4: Riwayat perubahan status */}
+            <Dialog open={!!historyRequest} onOpenChange={(open) => !open && setHistoryRequest(null)}>
+                <DialogContent className="max-w-md">
+                    <DialogHeader>
+                        <DialogTitle className="text-base">Riwayat Status</DialogTitle>
+                        <DialogDescription className="text-xs">{historyRequest?.employee?.name}, {historyRequest?.leave_type}, {formatDate(historyRequest?.start_date)}</DialogDescription>
+                    </DialogHeader>
+                    <ol className="space-y-3 border-l border-zinc-200 dark:border-zinc-800 pl-4">
+                        {(historyRequest?.history || []).map((entry, index) => (
+                            <li key={index} className="text-xs">
+                                <div className="font-medium text-zinc-900 dark:text-zinc-100">{LEAVE_STATUS[entry.status]?.label || entry.status}</div>
+                                <div className="text-zinc-500">{formatDateTime(entry.at)}, {entry.by}</div>
+                                {entry.note && <div className="text-zinc-600 dark:text-zinc-400">{entry.note}</div>}
+                            </li>
+                        ))}
+                    </ol>
+                </DialogContent>
+            </Dialog>
+
+            {/* MODAL 5: In-App Document Preview Modal */}
             <UniversalDocumentViewer
                 isOpen={!!previewFile}
                 onClose={() => setPreviewFile(null)}

@@ -52,7 +52,7 @@
 
     .hero { margin-bottom: 16px; }
     .hero .photo { width: 98px; padding-right: 18px; }
-    .hero .photo img { width: 96px; height: 124px; }
+    .hero .photo img { width: 96px; height: 128px; }
     .name { font-size: 17pt; font-weight: 700; line-height: 1.15; }
     .role { font-size: 9pt; color: #475569; margin-top: 3px; }
     .facts { margin-top: 14px; border-top: 0.8px solid #cbd5e1; }
@@ -143,6 +143,13 @@
     <h2>Alamat Domisili</h2>
     {!! $fields($employee->address_details) !!}
 </div>
+
+@if($employee->social_media)
+<div class="section">
+    <h2>Media Sosial</h2>
+    {!! $fields(\App\Support\HcmSocialMedia::details($employee->social_media)) !!}
+</div>
+@endif
 
 <div class="section">
     <h2>Kepegawaian</h2>

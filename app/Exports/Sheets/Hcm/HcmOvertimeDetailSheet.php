@@ -34,7 +34,7 @@ class HcmOvertimeDetailSheet implements FromArray, WithTitle, ShouldAutoSize, Wi
         $out[] = [$companyName . ' — SISTEM HCM'];
         $out[] = ['RINCIAN KOMPENSASI LEMBUR KARYAWAN'];
         $out[] = [
-            'Batch: ' . $this->batch->batch_code
+            'Batch: ' . $this->batch->label()
             . '  |  Periode: ' . $this->batch->period_start?->format('d/m/Y') . ' s.d. ' . $this->batch->period_end?->format('d/m/Y')
             . '  |  Waktu Unduh: ' . now()->translatedFormat('d F Y, H:i') . ' WIB',
         ];
@@ -43,8 +43,8 @@ class HcmOvertimeDetailSheet implements FromArray, WithTitle, ShouldAutoSize, Wi
         // Header Kolom Tabel
         $out[] = [
             'No', 'NIP / NIK', 'Nama Karyawan', 'Departemen', 'Posisi / Jabatan',
-            'Tanggal Lembur', 'Jenis Hari', 'Jam Mulai', 'Jam Selesai',
-            'Durasi (Jam)', 'Tarif / Jam (Rp)', 'Total Upah Lembur (Rp)',
+            'Tanggal Lembur', 'Jenis Hari', 'Jam Pengajuan', 'Durasi Pengajuan (Jam)', 'Jam Realisasi', 'Durasi Realisasi (Jam)',
+            'Selisih (Jam)', 'Tarif / Jam (Rp)', 'Total Upah Lembur (Rp)',
         ];
         $this->headerRow = count($out);
 
@@ -59,9 +59,11 @@ class HcmOvertimeDetailSheet implements FromArray, WithTitle, ShouldAutoSize, Wi
                 $ot->position ?: ($ot->employee?->position ?: '-'),
                 $ot->overtime_date ? \Carbon\Carbon::parse($ot->overtime_date)->format('d/m/Y') : '-',
                 $ot->day_type ?: 'Hari Kerja',
-                substr((string) ($ot->start_time ?? ''), 0, 5) ?: '-',
-                substr((string) ($ot->end_time ?? ''), 0, 5) ?: '-',
-                (float) ($ot->duration_hours ?? 0),
+                $ot->plannedTime(),
+                (float) $ot->planned_hours,
+                $ot->actualTime(),
+                $ot->confirmed_at ? (float) $ot->duration_hours : 'Menunggu',
+                $ot->confirmed_at ? (float) $ot->duration_hours - (float) $ot->planned_hours : '-',
                 (float) ($ot->hourly_rate ?? 0),
                 (float) ($ot->total_pay ?? ($ot->total_amount ?? 0)),
             ];
@@ -69,12 +71,13 @@ class HcmOvertimeDetailSheet implements FromArray, WithTitle, ShouldAutoSize, Wi
         $this->endRow = count($out);
 
         // Baris Total
-        $totalHours = (float) ($this->batch->total_hours ?? $items->sum('duration_hours'));
+        $actual = $items->whereNotNull('confirmed_at');
         $totalPay = (float) ($this->batch->total_amount ?? $items->sum('total_pay'));
 
         $out[] = [
-            'TOTAL PENGELUARAN', '', '', '', '', '', '', '', '',
-            $totalHours, '', $totalPay,
+            $this->batch->isConfirmed() ? 'TOTAL PENGELUARAN' : 'TOTAL (ESTIMASI, REALISASI BELUM LENGKAP)', '', '', '', '', '', '', '',
+            (float) $items->sum('planned_hours'), '', (float) $actual->sum('duration_hours'),
+            (float) $actual->sum('duration_hours') - (float) $actual->sum('planned_hours'), '', $totalPay,
         ];
 
         return $out;
@@ -94,7 +97,7 @@ class HcmOvertimeDetailSheet implements FromArray, WithTitle, ShouldAutoSize, Wi
                 $sheet->getStyle('A3')->getFont()->setSize(9)->getColor()->setRGB('64748B');
 
                 // Header Baris Tabel
-                $sheet->getStyle("A{$this->headerRow}:L{$this->headerRow}")->applyFromArray([
+                $sheet->getStyle("A{$this->headerRow}:N{$this->headerRow}")->applyFromArray([
                     'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF'], 'size' => 9],
                     'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '1E293B']],
                     'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER],
@@ -102,27 +105,27 @@ class HcmOvertimeDetailSheet implements FromArray, WithTitle, ShouldAutoSize, Wi
 
                 // Body Data
                 if ($this->endRow >= $this->headerRow) {
-                    $sheet->getStyle("A{$this->headerRow}:L{$this->endRow}")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN)->getColor()->setRGB('CBD5E1');
+                    $sheet->getStyle("A{$this->headerRow}:N{$this->endRow}")->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN)->getColor()->setRGB('CBD5E1');
 
                     for ($r = $this->headerRow + 1; $r <= $this->endRow; $r++) {
                         $sheet->getStyle("A{$r}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
                         $sheet->getStyle("B{$r}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-                        $sheet->getStyle("F{$r}:I{$r}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-                        $sheet->getStyle("J{$r}:L{$r}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+                        $sheet->getStyle("F{$r}:H{$r}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                        $sheet->getStyle("I{$r}:N{$r}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
 
                         // Format Currency
-                        $sheet->getStyle("K{$r}:L{$r}")->getNumberFormat()->setFormatCode('#,##0');
+                        $sheet->getStyle("M{$r}:N{$r}")->getNumberFormat()->setFormatCode('#,##0');
 
                         if ($r % 2 === 0) {
-                            $sheet->getStyle("A{$r}:L{$r}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('F8FAFC');
+                            $sheet->getStyle("A{$r}:N{$r}")->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('F8FAFC');
                         }
                     }
                 }
 
                 // Total Row
                 $totalRow = $this->endRow + 1;
-                $sheet->mergeCells("A{$totalRow}:I{$totalRow}");
-                $sheet->getStyle("A{$totalRow}:L{$totalRow}")->applyFromArray([
+                $sheet->mergeCells("A{$totalRow}:H{$totalRow}");
+                $sheet->getStyle("A{$totalRow}:N{$totalRow}")->applyFromArray([
                     'font' => ['bold' => true, 'size' => 9.5, 'color' => ['rgb' => '0F172A']],
                     'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'F1F5F9']],
                     'borders' => [
@@ -131,8 +134,8 @@ class HcmOvertimeDetailSheet implements FromArray, WithTitle, ShouldAutoSize, Wi
                     ],
                 ]);
                 $sheet->getStyle("A{$totalRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-                $sheet->getStyle("J{$totalRow}:L{$totalRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-                $sheet->getStyle("L{$totalRow}")->getNumberFormat()->setFormatCode('#,##0');
+                $sheet->getStyle("I{$totalRow}:N{$totalRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+                $sheet->getStyle("N{$totalRow}")->getNumberFormat()->setFormatCode('#,##0');
             },
         ];
     }

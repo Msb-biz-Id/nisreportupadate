@@ -35,6 +35,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/Components/ui/dialog';
+import { SocialLinks } from '@/Components/Hcm/SocialMediaFields';
 import { SearchableSelect } from '@/Components/ui/searchable-select';
 
 export default function ApplicantsIndex({
@@ -75,7 +76,8 @@ export default function ApplicantsIndex({
         employment_status: 'Trainee (Probation)',
         job_level: 'Staff',
         department: '',
-        position: '',
+        division: '',
+        legal_entity: '',
         join_date: toDateInput(),
     });
 
@@ -144,14 +146,21 @@ export default function ApplicantsIndex({
         setIsStatusModalOpen(true);
     };
 
+    const divisionsOf = (department) => dropdowns.department_division_map?.[department] || dropdowns.divisions || [];
+
     const openConvertModal = (app) => {
         setSelectedApplicant(app);
         const defaultTrainingStatus = dropdowns.employment_statuses?.find((s) => /trainee|probation|training/i.test(s)) || 'Trainee (Probation)';
+        const posting = app.job_posting?.position;
+        const department = dropdowns.departments?.includes(app.job_posting?.department) ? app.job_posting.department : '';
+        convertForm.clearErrors();
         convertForm.setData({
             employment_status: defaultTrainingStatus,
-            job_level: dropdowns.job_levels?.[0] || 'Staff',
-            department: app.job_posting?.department || dropdowns.departments?.[0] || 'Produksi',
-            position: app.job_posting?.position || dropdowns.positions?.[0] || 'Operator',
+            job_level: dropdowns.job_levels?.includes(posting) ? posting : 'Staff',
+            department,
+            // Lowongan lama mengisi jabatan dengan nama divisi; dipakai bila memang ada di departemennya.
+            division: divisionsOf(department).includes(posting) ? posting : '',
+            legal_entity: dropdowns.legal_entities?.[0] || '',
             join_date: toDateInput(),
         });
         setIsConvertModalOpen(true);
@@ -1017,7 +1026,11 @@ export default function ApplicantsIndex({
                                 </div>
                                 <div className="col-span-2">
                                     <div className="text-[10px] text-zinc-400">Alamat Tempat Tinggal</div>
-                                    <div>{selectedApplicant.address || '-'}</div>
+                                    <div>{selectedApplicant.full_address || '-'}</div>
+                                </div>
+                                <div className="col-span-2">
+                                    <div className="text-[10px] text-zinc-400">Media Sosial</div>
+                                    <SocialLinks accounts={selectedApplicant.social_media} />
                                 </div>
                             </div>
 
@@ -1041,6 +1054,22 @@ export default function ApplicantsIndex({
                                         </button>
                                     ) : (
                                         <span className="text-zinc-400 italic text-xs">CV tidak dilampirkan</span>
+                                    )}
+
+                                    {selectedApplicant.cover_letter_url && (
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                setPreviewDoc({
+                                                    url: selectedApplicant.cover_letter_url,
+                                                    name: `Surat Lamaran - ${selectedApplicant.name}`,
+                                                })
+                                            }
+                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 bg-zinc-50 text-zinc-700 font-semibold hover:bg-zinc-100 text-xs transition"
+                                        >
+                                            <Eye className="w-3.5 h-3.5" />
+                                            Lihat Surat Lamaran
+                                        </button>
                                     )}
 
                                     {selectedApplicant.ktp_file_url && (
@@ -1383,7 +1412,7 @@ export default function ApplicantsIndex({
 
                     <form onSubmit={handleConvertSubmit} className="space-y-3 pt-1">
                         <div className="p-2.5 rounded-lg border border-indigo-200 bg-indigo-50/50 text-xs text-indigo-900 leading-relaxed">
-                            💡 Data biodata, kontak, dan foto pelamar akan disalin ke Master Karyawan. Kuota loker otomatis bertambah 1.
+                            💡 Data biodata, kontak, alamat, media sosial, dan foto pelamar akan disalin ke Master Karyawan. Kuota loker otomatis bertambah 1.
                         </div>
 
                         <div className="space-y-1">
@@ -1416,32 +1445,41 @@ export default function ApplicantsIndex({
 
                         <div className="grid grid-cols-2 gap-3">
                             <div className="space-y-1">
-                                <Label className="text-xs font-semibold">Divisi / Departemen *</Label>
+                                <Label className="text-xs font-semibold">Departemen *</Label>
                                 <SearchableSelect
                                     value={convertForm.data.department}
-                                    onValueChange={(val) => convertForm.setData('department', val)}
+                                    onValueChange={(val) => convertForm.setData((current) => ({ ...current, department: val, division: '' }))}
                                     options={(dropdowns.departments || ['Produksi', 'Marketing', 'HCM']).map((d) => ({
                                         label: d,
                                         value: d,
                                     }))}
-                                    placeholder="Departemen"
+                                    placeholder="Pilih departemen"
                                     className="text-xs"
                                 />
+                                {convertForm.errors.department && <p className="text-[11px] text-rose-500">{convertForm.errors.department}</p>}
                             </div>
 
                             <div className="space-y-1">
-                                <Label className="text-xs font-semibold">Posisi / Jabatan *</Label>
+                                <Label className="text-xs font-semibold">Divisi Kerja *</Label>
                                 <SearchableSelect
-                                    value={convertForm.data.position}
-                                    onValueChange={(val) => convertForm.setData('position', val)}
-                                    options={(dropdowns.positions || ['Operator', 'Staff', 'Jahit']).map((p) => ({
-                                        label: p,
-                                        value: p,
-                                    }))}
-                                    placeholder="Posisi"
+                                    value={convertForm.data.division}
+                                    onValueChange={(val) => convertForm.setData('division', val)}
+                                    options={divisionsOf(convertForm.data.department).map((d) => ({ label: d, value: d }))}
+                                    placeholder="Pilih divisi"
                                     className="text-xs"
                                 />
                             </div>
+                        </div>
+
+                        <div className="space-y-1">
+                            <Label className="text-xs font-semibold">Badan Usaha</Label>
+                            <SearchableSelect
+                                value={convertForm.data.legal_entity}
+                                onValueChange={(val) => convertForm.setData('legal_entity', val)}
+                                options={(dropdowns.legal_entities || []).map((cv) => ({ label: cv, value: cv }))}
+                                placeholder="Pilih badan usaha"
+                                className="text-xs"
+                            />
                         </div>
 
                         <div className="space-y-1">
@@ -1467,7 +1505,7 @@ export default function ApplicantsIndex({
                             </Button>
                             <Button
                                 type="submit"
-                                disabled={convertForm.processing}
+                                disabled={convertForm.processing || !convertForm.data.department || !convertForm.data.division}
                                 className="bg-indigo-600 hover:bg-indigo-700 text-white text-xs gap-1.5 font-semibold"
                             >
                                 <Rocket className="w-3.5 h-3.5" />
