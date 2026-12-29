@@ -9,6 +9,7 @@ use App\Models\Hcm\HcmEmployeeFieldHistory;
 use App\Models\Hcm\HcmMasterOption;
 use App\Models\Hcm\HcmOnboarding;
 use App\Models\User;
+use App\Support\HcmSocialMedia;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
@@ -49,6 +50,15 @@ class HcmEmployeeImportService
 
         'phone_number' => ['label' => 'No. HP / WhatsApp', 'group' => 'Kontak', 'required' => true, 'type' => 'phone', 'max' => 25, 'example' => '081200000001'],
         'email' => ['label' => 'Email', 'group' => 'Kontak', 'required' => true, 'max' => 100, 'example' => 'siti.contoh@example.com', 'help' => 'Tidak boleh sama dengan karyawan lain.'],
+
+        'social_media.instagram' => ['label' => 'Instagram', 'group' => 'Media Sosial', 'max' => 150, 'example' => 'siti.contoh', 'help' => 'Username atau tautan profil.'],
+        'social_media.facebook' => ['label' => 'Facebook', 'group' => 'Media Sosial', 'max' => 150],
+        'social_media.tiktok' => ['label' => 'TikTok', 'group' => 'Media Sosial', 'max' => 150],
+        'social_media.x' => ['label' => 'X (Twitter)', 'group' => 'Media Sosial', 'max' => 150],
+        'social_media.threads' => ['label' => 'Threads', 'group' => 'Media Sosial', 'max' => 150],
+        'social_media.youtube' => ['label' => 'YouTube', 'group' => 'Media Sosial', 'max' => 150],
+        'social_media.linkedin' => ['label' => 'LinkedIn', 'group' => 'Media Sosial', 'max' => 150],
+        'social_media.telegram' => ['label' => 'Telegram', 'group' => 'Media Sosial', 'max' => 150],
 
         'department' => ['label' => 'Departemen', 'group' => 'Pekerjaan', 'required' => true, 'type' => 'option', 'options' => 'departments', 'max' => 100],
         'division' => ['label' => 'Divisi', 'group' => 'Pekerjaan', 'required' => true, 'type' => 'option', 'options' => 'divisions', 'max' => 100, 'help' => 'Isi Departemen dulu; pilihan divisi mengikuti departemen.'],
@@ -216,6 +226,13 @@ class HcmEmployeeImportService
                 $changes[] = ['label' => self::COLUMNS[$key]['label'], 'old' => $old, 'new' => $new];
             }
         }
+        foreach (self::socialMedia($r) ?? [] as $platform => $account) {
+            $old = $employee->social_media[$platform] ?? null;
+            if ($old !== $account) {
+                $attributes['social_media'] = [...($attributes['social_media'] ?? $employee->social_media ?? []), $platform => $account];
+                $changes[] = ['label' => HcmSocialMedia::PLATFORMS[$platform], 'old' => $old, 'new' => $account];
+            }
+        }
         // Kode wilayah boleh terisi tanpa perubahan nama (data lama belum punya kode).
         if ($attributes && ! $changes) {
             $changes[] = ['label' => 'Kode wilayah', 'old' => null, 'new' => 'dilengkapi'];
@@ -275,7 +292,7 @@ class HcmEmployeeImportService
                     continue;
                 }
             }
-            $stored = self::display($key, $employee->{$key});
+            $stored = self::display($key, data_get($employee, $key));
             if ($stored !== null && is_string($value) && self::squish($stored) === $value) {
                 $same[] = $key;
             }
@@ -708,6 +725,7 @@ class HcmEmployeeImportService
         $employee = HcmEmployee::create([
             ...array_intersect_key($r, array_flip((new HcmEmployee())->getFillable())),
             'employee_code' => $code,
+            'social_media' => self::socialMedia($r),
             'employee_category' => 'REGULAR',
             'position' => $r['position'] ?? $r['division'],
             'religion' => $r['religion'] ?? 'Islam',
@@ -755,6 +773,17 @@ class HcmEmployeeImportService
                 'salary_status' => 'Telah Berlaku',
             ]);
         }
+    }
+
+    /** Kolom "social_media.*" menjadi satu daftar akun; null bila semuanya kosong. */
+    private static function socialMedia(array $r): ?array
+    {
+        $accounts = [];
+        foreach (array_keys(HcmSocialMedia::PLATFORMS) as $platform) {
+            $accounts[$platform] = $r["social_media.{$platform}"] ?? null;
+        }
+
+        return HcmSocialMedia::clean($accounts);
     }
 
     private static function isIntern(mixed $value): bool

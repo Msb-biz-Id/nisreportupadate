@@ -38,12 +38,9 @@ class HcmSocialMedia
         return $accounts ?: null;
     }
 
-    /** @return list<array{0: string, 1: string}> hanya akun yang terisi */
+    /** @return list<array{0: string, 1: ?string}> semua platform, supaya yang belum diisi terlihat */
     public static function details(?array $accounts): array
     {
-        return array_values(array_map(
-            fn ($key) => [self::PLATFORMS[$key], $accounts[$key]],
-            array_filter(array_keys(self::PLATFORMS), fn ($key) => filled($accounts[$key] ?? null)),
-        ));
+        return array_map(fn ($key) => [self::PLATFORMS[$key], $accounts[$key] ?? null], array_keys(self::PLATFORMS));
     }
 }

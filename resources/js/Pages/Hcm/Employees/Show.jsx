@@ -39,8 +39,7 @@ import {
     Filter,
     Share2,
 } from 'lucide-react';
-import { SocialLink } from '@/Components/Hcm/SocialMediaFields';
-import { socialAccounts } from '@/lib/socialMedia';
+import { socialItems } from '@/Components/Hcm/SocialMediaFields';
 import AppLayout from '@/Layouts/AppLayout';
 import { attendanceCode, LEAVE_STATUS } from '@/lib/attendance';
 import UniversalDocumentViewer from '@/Components/Hcm/UniversalDocumentViewer';
@@ -703,13 +702,7 @@ export default function EmployeeShow({
                                 icon={MapPin}
                                 items={employee.address_details || []}
                             />
-                            {employee.social_media && (
-                                <InfoCard
-                                    title="Media Sosial"
-                                    icon={Share2}
-                                    items={socialAccounts(employee.social_media).map((account) => [account.label, <SocialLink key={account.key} account={account} />])}
-                                />
-                            )}
+                            <InfoCard title="Media Sosial" icon={Share2} items={socialItems(employee.social_media)} />
                             {employee.job_applicant && (
                                 <InfoCard
                                     title="Riwayat Lamaran"

@@ -144,12 +144,10 @@
     {!! $fields($employee->address_details) !!}
 </div>
 
-@if($employee->social_media)
 <div class="section">
     <h2>Media Sosial</h2>
     {!! $fields(\App\Support\HcmSocialMedia::details($employee->social_media)) !!}
 </div>
-@endif
 
 <div class="section">
     <h2>Kepegawaian</h2>

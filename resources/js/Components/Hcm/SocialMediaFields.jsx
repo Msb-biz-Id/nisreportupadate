@@ -1,6 +1,6 @@
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
-import { SOCIAL_PLATFORMS } from '@/lib/socialMedia';
+import { SOCIAL_PLATFORMS, socialAccounts } from '@/lib/socialMedia';
 
 /** Isian media sosial. Dipakai form karyawan dan form lamaran publik. */
 export default function SocialMediaFields({ form }) {
@@ -32,7 +32,16 @@ export default function SocialMediaFields({ form }) {
     );
 }
 
-export function SocialLink({ account }) {
+/** Baris [label, tautan] semua platform, untuk halaman detail; yang belum diisi tampil "-". */
+export function socialItems(saved) {
+    const accounts = socialAccounts(saved);
+    return SOCIAL_PLATFORMS.map(({ key, label }) => {
+        const account = accounts.find((a) => a.key === key);
+        return [label, account && <SocialLink account={account} />];
+    });
+}
+
+function SocialLink({ account }) {
     if (!account.url) return account.value;
 
     return (

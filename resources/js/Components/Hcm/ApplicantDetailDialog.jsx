@@ -1,7 +1,7 @@
 import { router, useForm } from '@inertiajs/react';
 import { useState } from 'react';
 import { CheckCircle2, Clock, Edit2, Eye, FileSpreadsheet, FileText, Printer, Trash2, XCircle } from 'lucide-react';
-import { SocialLink } from '@/Components/Hcm/SocialMediaFields';
+import { socialItems } from '@/Components/Hcm/SocialMediaFields';
 import UniversalDocumentViewer from '@/Components/Hcm/UniversalDocumentViewer';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
@@ -9,7 +9,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/Components/ui/input';
 import { SearchableSelect } from '@/Components/ui/searchable-select';
 import { Textarea } from '@/Components/ui/textarea';
-import { SOCIAL_PLATFORMS, socialAccounts } from '@/lib/socialMedia';
 import { formatDate, toDateInput } from '@/lib/utils';
 
 export const applicantStatusBadge = (status) => {
@@ -213,13 +212,7 @@ export default function ApplicantDetailDialog({ applicant, onClose }) {
                             />
                             {/* RT/RW pelamar ditulis di kolom Jalan, jadi tidak punya baris sendiri */}
                             <DetailGrid title="Alamat Domisili" items={(applicant.address_details || []).filter(([label]) => !['RT', 'RW'].includes(label))} />
-                            <DetailGrid
-                                title="Media Sosial"
-                                items={SOCIAL_PLATFORMS.map(({ key, label }) => {
-                                    const account = socialAccounts(applicant.social_media).find((a) => a.key === key);
-                                    return [label, account && <SocialLink account={account} />];
-                                })}
-                            />
+                            <DetailGrid title="Media Sosial" items={socialItems(applicant.social_media)} />
                             {(applicant.interview_date || applicant.rejection_reason || applicant.hcm_notes || applicant.interviewer_notes) && (
                                 <DetailGrid
                                     title="Catatan Seleksi"

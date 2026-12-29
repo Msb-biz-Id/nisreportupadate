@@ -23,6 +23,7 @@ class HcmEmployeeImportTemplate
     private const GROUP_COLORS = [
         'Identitas' => '3730A3',
         'Kontak' => '0F766E',
+        'Media Sosial' => 'BE185D',
         'Pekerjaan' => '1D4ED8',
         'Alamat' => '4D7C0F',
         'Rekening & BPJS' => '9A3412',
@@ -95,7 +96,7 @@ class HcmEmployeeImportTemplate
             $c = 0;
             foreach ($columns as $key => $column) {
                 $c++;
-                $value = Import::display($key, $employee->{$key});
+                $value = Import::display($key, data_get($employee, $key));
                 if ($value === null) {
                     continue;
                 }
